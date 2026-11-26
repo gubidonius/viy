@@ -41,7 +41,33 @@ const SHELL_PROXY: &str = "With it, the command reaches the internet only by HTT
 
 const SHELL_TAIL: &str = "Background processes end when the command ends; /tmp is kept for \
     the rest of this chat. To read a web page use fetch_url if you have it, not curl. \
-    Destructive or risky commands are shown to the user, who may decline.";
+    Destructive or risky commands are shown to the user, who may decline. If a command \
+    fails because of the sandbox, or must change something outside the workspace, call \
+    run_shell again with sandbox_permissions \"require_escalated\" and a justification \
+    instead of asking the user to run it: the user decides.";
+
+/// What the model may ask for beyond the sandbox (kb d195; Codex's
+/// `sandbox_permissions`, `justification`, `prefix_rule`).
+pub const ESCALATION_PROPERTIES: [(&str, &str); 3] = [
+    (
+        "sandbox_permissions",
+        "Leave it out to run in the sandbox. \"require_escalated\" asks the user to run this \
+         command outside the sandbox, as them, with their files and network: for what the \
+         sandbox stops (a write outside the workspace, a hidden folder, a socket, a GUI), \
+         never to get around a refusal.",
+    ),
+    (
+        "justification",
+        "With require_escalated: one short line for the user saying why it must run outside \
+         the sandbox. Omit otherwise.",
+    ),
+    (
+        "prefix_rule",
+        "With require_escalated: a program and subcommand the user may allow from now on, \
+         e.g. [\"udisksctl\", \"mount\"]. Never for rm, a shell, an interpreter, a build or \
+         test tool, or a heredoc.",
+    ),
+];
 
 fn write_file() -> Value {
     json!({
@@ -124,6 +150,20 @@ fn run_shell(host_net: bool) -> Value {
                         "description": "Set true only when the command must reach the internet \
                             (pip/npm install, git clone, curl). It is then reviewed before it \
                             runs. Leave false for everything else.",
+                    },
+                    "sandbox_permissions": {
+                        "type": "string",
+                        "enum": ["use_default", "require_escalated"],
+                        "description": ESCALATION_PROPERTIES[0].1,
+                    },
+                    "justification": {
+                        "type": "string",
+                        "description": ESCALATION_PROPERTIES[1].1,
+                    },
+                    "prefix_rule": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": ESCALATION_PROPERTIES[2].1,
                     },
                 },
                 "required": ["command"],

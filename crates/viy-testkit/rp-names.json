@@ -1,5 +1,5 @@
 {
- "about": "rp's names in what the model sees, and viy's in their place (flags F21, kb d131): tests that compare viy with rpctl's fixtures, oracle and scenario recordings read rpctl's side through this map. Only what stays on this machine: ~/rp-work and RPCTL_SANDBOX on a lent server keep rp's names, and the pod side is rpctl's (kb d003). Besides names, one deliberate text: run_shell's sandbox sentence (kb d195).",
+ "about": "rp's names in what the model sees, and viy's in their place (flags F21, kb d131): tests that compare viy with rpctl's fixtures, oracle and scenario recordings read rpctl's side through this map. Only what stays on this machine: ~/rp-work and RPCTL_SANDBOX on a lent server keep rp's names, and the pod side is rpctl's (kb d003). Besides names, deliberate texts: run_shell's sandbox sentences (kb d195). `tool_properties`: parameters viy's tools add (kb d195), appended to rp's spec of `tool` after its own when it has the parameter `when` (the build run_shell, not explore's).",
  "map": [
   ["[rpctl: ", "[viy: "],
   ["[... truncated by rpctl ...]", "[... truncated by viy ...]"],
@@ -16,6 +16,34 @@
   ["RPCTL_SANDBOX", "VIY_SANDBOX"],
   ["/run/rpctl/host.git", "/run/viy/host.git"],
   ["rpctl's ask_claude tool", "viy's ask_claude tool"],
-  ["the workspace is writable, the home directory is empty, secret files", "the workspace is writable; without needs_network the rest of this machine is readable (credentials, browser data, downloads and other agents' folders hidden), with it only the workspace and the toolchains (cargo, rustup, nvm, ~/.local/bin); secret files"]
+  ["the workspace is writable, the home directory is empty, secret files", "the workspace is writable; without needs_network the rest of this machine is readable (credentials, browser data, downloads and other agents' folders hidden), with it only the workspace and the toolchains (cargo, rustup, nvm, ~/.local/bin); secret files"],
+  ["Destructive or risky commands are shown to the user, who may decline.", "Destructive or risky commands are shown to the user, who may decline. If a command fails because of the sandbox, or must change something outside the workspace, call run_shell again with sandbox_permissions \"require_escalated\" and a justification instead of asking the user to run it: the user decides."]
+ ],
+ "tool_properties": [
+  {
+   "tool": "run_shell",
+   "when": "needs_network",
+   "properties": {
+    "sandbox_permissions": {
+     "type": "string",
+     "enum": [
+      "use_default",
+      "require_escalated"
+     ],
+     "description": "Leave it out to run in the sandbox. \"require_escalated\" asks the user to run this command outside the sandbox, as them, with their files and network: for what the sandbox stops (a write outside the workspace, a hidden folder, a socket, a GUI), never to get around a refusal."
+    },
+    "justification": {
+     "type": "string",
+     "description": "With require_escalated: one short line for the user saying why it must run outside the sandbox. Omit otherwise."
+    },
+    "prefix_rule": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "With require_escalated: a program and subcommand the user may allow from now on, e.g. [\"udisksctl\", \"mount\"]. Never for rm, a shell, an interpreter, a build or test tool, or a heredoc."
+    }
+   }
+  }
  ]
 }

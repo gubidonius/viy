@@ -29,6 +29,39 @@ const NAMED_FILES: usize = 3;
 /// How long the login shell may take to say its `PATH`.
 const PATH_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Why a command that runs `files` asks (kb d149): they changed while the
+/// model was at work, or (with `unknown` saying why) viy cannot tell.
+pub(crate) fn changed_files_message(ws: &Path, files: &[PathBuf], unknown: Option<&str>) -> String {
+    let names: Vec<String> = files
+        .iter()
+        .take(NAMED_FILES)
+        .map(|p| {
+            p.strip_prefix(ws)
+                .map_or_else(|_| p.display().to_string(), |r| r.display().to_string())
+        })
+        .collect();
+    let more = files.len().saturating_sub(NAMED_FILES);
+    let mut listed = names.join(", ");
+    if more > 0 {
+        listed.push_str(&format!(" and {more} more"));
+    }
+    let (it, was) = if files.len() == 1 {
+        ("it", "was")
+    } else {
+        ("them", "were")
+    };
+    match unknown {
+        None => format!(
+            "  this runs {listed}, which {was} written or changed while the model was at \
+             work: {it} would run outside the sandbox, as you"
+        ),
+        Some(why) => format!(
+            "  this runs {listed}, and {why}, so viy cannot tell whether the model wrote \
+             {it}: {it} would run outside the sandbox, as you"
+        ),
+    }
+}
+
 /// Runs `argv` for the user (kb d149): its own session and group, stdin
 /// /dev/null, the output drained for [`shell::IO_DRAIN`] once it ends.
 async fn run_user_command(
@@ -47,7 +80,74 @@ async fn run_user_command(
     Ok(running.finish_draining(timeout, shell::IO_DRAIN).await)
 }
 
+/// Whether an environment variable's name looks like it holds a key, a
+/// secret, a token or a password: left out of a command the model asked to
+/// run outside the sandbox. Codex's default excludes (`*KEY*`, `*SECRET*`,
+/// `*TOKEN*`, protocol/src/shell_environment.rs) and more: passwords
+/// (`PGPASSWORD`, `MYSQL_PWD`), credentials, auth and cookies, personal
+/// access tokens (`GITHUB_PAT`), connection strings (`DATABASE_URL`,
+/// `*_DSN`). `PWD`, `OLDPWD`, `PATH` and `GIT_AUTHOR_*` stay.
+pub(crate) fn secret_env_name(name: &std::ffi::OsStr) -> bool {
+    let upper = name.to_string_lossy().to_uppercase();
+    let part = |w: &str| upper.split('_').any(|p| p == w);
+    [
+        "KEY",
+        "SECRET",
+        "TOKEN",
+        "PASSWORD",
+        "PASSWD",
+        "CREDENTIAL",
+        "COOKIE",
+    ]
+    .iter()
+    .any(|w| upper.contains(w))
+        || ["AUTH", "PAT", "PASS", "DSN"].iter().any(|w| part(w))
+        || (upper.ends_with("_PWD"))
+        || upper == "DATABASE_URL"
+}
+
 impl Chat {
+    /// For a command the model asked to run outside the sandbox (kb d195):
+    /// the files it runs that changed while the model was at work, and why
+    /// when viy cannot tell (d149's check, as before a `!`).
+    pub(crate) async fn changed_files_run(
+        &mut self,
+        command: &str,
+    ) -> Option<(Vec<PathBuf>, Option<String>)> {
+        let ws = self.places.workspace.clone();
+        let paths = self.command_paths().await;
+        let files = shell::run_files(command, &ws, &self.places.home, &paths);
+        self.doubted(&files)
+    }
+
+    /// Runs `command` for the model outside the sandbox, in the workspace:
+    /// `bash -c` (not a login shell, whose profile could export the tokens
+    /// left out again), `path` as PATH (the login shell's, kb d149), viy's
+    /// environment without the variables [`secret_env_name`] picks.
+    pub(crate) async fn run_for_model_unsandboxed(
+        &self,
+        command: &str,
+        timeout: std::time::Duration,
+        path: OsString,
+    ) -> std::io::Result<shell::Ran> {
+        let argv: Vec<OsString> = vec!["bash".into(), "-c".into(), command.into()];
+        let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
+            .filter(|(k, _)| !secret_env_name(k) && k != "PATH")
+            .collect();
+        if !path.is_empty() {
+            env.push(("PATH".into(), path));
+        }
+        let began = Instant::now();
+        let r = run_user_command(&argv, &self.places.workspace, env, timeout).await?;
+        Ok(shell::Ran {
+            exit_code: r.exit_code,
+            timed_out: r.timed_out,
+            duration: began.elapsed(),
+            stdout: r.stdout,
+            stderr: r.stderr,
+        })
+    }
+
     /// Runs `command` for the user in the workspace, outside the sandbox;
     /// with `model_sees`, its record goes to the model with the next
     /// message.
@@ -157,7 +257,7 @@ impl Chat {
 
     /// viy's `PATH` and the login shell's, asked once per chat: a profile
     /// may put folders on it that viy's lacks, and the command runs there.
-    async fn command_paths(&mut self) -> Vec<OsString> {
+    pub(crate) async fn command_paths(&mut self) -> Vec<OsString> {
         let mut paths = vec![std::env::var_os("PATH").unwrap_or_default()];
         if self.login_path.is_none() {
             let argv = shell::argv("printf %s \"$PATH\"", self.login_shell.as_deref());
@@ -223,34 +323,7 @@ impl Chat {
         files: &[PathBuf],
         unknown: Option<&str>,
     ) -> bool {
-        let names: Vec<String> = files
-            .iter()
-            .take(NAMED_FILES)
-            .map(|p| {
-                p.strip_prefix(ws)
-                    .map_or_else(|_| p.display().to_string(), |r| r.display().to_string())
-            })
-            .collect();
-        let more = files.len().saturating_sub(NAMED_FILES);
-        let mut listed = names.join(", ");
-        if more > 0 {
-            listed.push_str(&format!(" and {more} more"));
-        }
-        let (it, was) = if files.len() == 1 {
-            ("it", "was")
-        } else {
-            ("them", "were")
-        };
-        let message = match unknown {
-            None => format!(
-                "  this runs {listed}, which {was} written or changed while the model was at \
-                 work: {it} would run outside the sandbox, as you"
-            ),
-            Some(why) => format!(
-                "  this runs {listed}, and {why}, so viy cannot tell whether the model wrote \
-                 {it}: {it} would run outside the sandbox, as you"
-            ),
-        };
+        let message = changed_files_message(ws, files, unknown);
         let question = Question {
             reason: vec![NoticeEvent {
                 level: NoticeLevel::Warn,

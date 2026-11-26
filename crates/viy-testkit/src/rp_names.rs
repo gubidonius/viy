@@ -32,16 +32,34 @@ pub fn to_viy(text: &str) -> String {
         .fold(text.to_string(), |s, (rp, viy)| s.replace(rp.as_str(), viy))
 }
 
-/// Every string in `value` through [`to_viy`].
+/// The parameters viy's tools add to rp's (the map's `tool_properties`,
+/// kb d195): each `{tool, when, properties}`, added to rp's spec of `tool`
+/// when it has the parameter `when`.
+fn tool_properties() -> &'static [Value] {
+    static ADDED: OnceLock<Vec<Value>> = OnceLock::new();
+    ADDED.get_or_init(|| {
+        let doc: Value = serde_json::from_str(MAP).unwrap_or_default();
+        doc["tool_properties"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    })
+}
+
+/// Every string in `value` through [`to_viy`], and a tool spec of rp's with
+/// the parameters viy's adds after its own.
 pub fn value_to_viy(value: &Value) -> Value {
     match value {
         Value::String(s) => Value::String(to_viy(s)),
         Value::Array(items) => Value::Array(items.iter().map(value_to_viy).collect()),
-        Value::Object(map) => Value::Object(
-            map.iter()
+        Value::Object(map) => {
+            let mut out: serde_json::Map<String, Value> = map
+                .iter()
                 .map(|(k, v)| (to_viy(k), value_to_viy(v)))
-                .collect(),
-        ),
+                .collect();
+            add_tool_properties(&mut out);
+            Value::Object(out)
+        }
         other => other.clone(),
     }
 }
@@ -98,3 +116,35 @@ pub fn answer_to_viy(value: &Value) -> Value {
 #[cfg(test)]
 #[path = "rp_names_tests.rs"]
 mod tests;
+
+/// `{"type": "function", "function": {"name", "parameters": {"properties"}}}`
+/// gets the map's `tool_properties` for its name, after its own.
+fn add_tool_properties(spec: &mut serde_json::Map<String, Value>) {
+    if spec.get("type") != Some(&Value::String("function".into())) {
+        return;
+    }
+    let Some(f) = spec.get_mut("function").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let name = f
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let Some(props) = f
+        .get_mut("parameters")
+        .and_then(|p| p.get_mut("properties"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    for add in tool_properties() {
+        let when = add["when"].as_str().unwrap_or_default();
+        if add["tool"] != name.as_str() || !props.contains_key(when) {
+            continue;
+        }
+        for (k, v) in add["properties"].as_object().into_iter().flatten() {
+            props.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+}

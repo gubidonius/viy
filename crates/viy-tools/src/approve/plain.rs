@@ -162,10 +162,96 @@ fn is_python_versioned(prog: &str) -> bool {
 
 // ------------------------------------------------------------------- rules
 
+/// A rule's first word: network without review (rp's).
+pub const NET_ALLOW: &str = "net-allow";
+/// A rule's first word: outside the sandbox without a question, while the
+/// chat holds no untrusted text (kb d195).
+pub const UNSANDBOXED_ALLOW: &str = "unsandboxed-allow";
+
 /// The header a new rules file starts with.
 const RULES_HEADER: &str = "# viy chat approval rules. Only you edit this file; the model's\n\
 # tools cannot reach it. One rule per line:\n\
-#   net-allow <program> [subcommand]   network without review\n";
+#   net-allow <program> [subcommand]   network without review\n\
+#   unsandboxed-allow <program> <subcommand>   outside the sandbox without asking,\n\
+#       unless the chat holds untrusted text or the command runs a file the model changed\n";
+
+/// Programs "always" never saves a rule for to run outside the sandbox,
+/// besides [`NO_PREFIX`]'s (kb d195, WP 9.54's review): `rm`; build, test
+/// and package tools, which run code from the project the model writes
+/// (build.rs, tests, package.json scripts, setup.py, conftest.py), so a rule
+/// for one would run that code unasked, and d149's check sees only the
+/// command's own words; and wrappers, which run whatever follows them.
+pub const NO_UNSANDBOXED_PROGRAMS: [&str; 62] = [
+    "rm",
+    "cargo",
+    "rustc",
+    "go",
+    "npm",
+    "pnpm",
+    "yarn",
+    "corepack",
+    "pip",
+    "pip3",
+    "pytest",
+    "py.test",
+    "tox",
+    "nox",
+    "poetry",
+    "pipenv",
+    "hatch",
+    "pdm",
+    "conda",
+    "mamba",
+    "mvn",
+    "mvnw",
+    "gradle",
+    "gradlew",
+    "ant",
+    "sbt",
+    "lein",
+    "clojure",
+    "cmake",
+    "ninja",
+    "meson",
+    "bazel",
+    "bazelisk",
+    "buck2",
+    "just",
+    "task",
+    "rake",
+    "bundle",
+    "gem",
+    "composer",
+    "dotnet",
+    "swift",
+    "mix",
+    "stack",
+    "cabal",
+    "zig",
+    "dune",
+    "opam",
+    "command",
+    "builtin",
+    "busybox",
+    "stdbuf",
+    "setsid",
+    "ionice",
+    "chrt",
+    "taskset",
+    "flock",
+    "doas",
+    "pkexec",
+    "su",
+    "systemd-run",
+    "script",
+];
+
+/// More wrappers "always" never saves a rule for: tracers, debuggers and
+/// jails run the program after them.
+pub const NO_UNSANDBOXED_WRAPPERS: [&str; 13] = [
+    "strace", "ltrace", "gdb", "lldb", "valgrind", "unbuffer", "firejail", "bwrap", "chroot",
+    "nsenter", "unshare", "runuser", "sg",
+];
 
 /// The `net-allow` prefixes in a rules file's text, as lists of words.
 /// Lines whose words cannot be split, and prefixes `prefix_for` would not
@@ -173,6 +259,11 @@ const RULES_HEADER: &str = "# viy chat approval rules. Only you edit this file; 
 /// word starting with one as a comment, which would leave a shorter, wider
 /// rule than rpctl reads.
 pub fn parse_rules(text: &str) -> Vec<Vec<String>> {
+    parse_rules_for(text, NET_ALLOW)
+}
+
+/// [`parse_rules`] for rules starting with `verb`.
+pub fn parse_rules_for(text: &str, verb_wanted: &str) -> Vec<Vec<String>> {
     text.lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -180,24 +271,38 @@ pub fn parse_rules(text: &str) -> Vec<Vec<String>> {
                 return None;
             }
             let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
-            if verb != "net-allow" || rest.contains('#') {
+            if verb != verb_wanted || rest.contains('#') {
                 return None;
             }
-            shlex::split(rest).filter(|w| !w.is_empty() && prefix_for(w).is_some())
+            shlex::split(rest).filter(|w| {
+                !w.is_empty()
+                    && prefix_for(w).is_some()
+                    && (verb_wanted != UNSANDBOXED_ALLOW || unsandboxed_prefix_ok(w))
+            })
         })
         .collect()
 }
 
 /// The rules in `path`; none when it cannot be read.
 pub fn load_rules(path: &Path) -> Vec<Vec<String>> {
+    load_rules_for(path, NET_ALLOW)
+}
+
+/// [`load_rules`] for rules starting with `verb`.
+pub fn load_rules_for(path: &Path, verb: &str) -> Vec<Vec<String>> {
     fs::read_to_string(path)
-        .map(|t| parse_rules(&t))
+        .map(|t| parse_rules_for(&t, verb))
         .unwrap_or_default()
 }
 
 /// Appends `net-allow <words>` to `path`, creating it (mode 0600) with a
 /// header first.
 pub fn add_rule(path: &Path, words: &[String]) -> io::Result<()> {
+    add_rule_as(path, NET_ALLOW, words)
+}
+
+/// [`add_rule`] with `verb` as the rule's first word.
+pub fn add_rule_as(path: &Path, verb: &str, words: &[String]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -212,8 +317,51 @@ pub fn add_rule(path: &Path, words: &[String]) -> io::Result<()> {
     if f.metadata()?.len() == 0 {
         text.push_str(RULES_HEADER);
     }
-    text.push_str(&format!("net-allow {line}\n"));
+    text.push_str(&format!("{verb} {line}\n"));
     f.write_all(text.as_bytes())
+}
+
+/// The prefixes "always" may save for `cmd` run outside the sandbox (kb
+/// d195): the model's `proposed` one when it is a prefix of every segment
+/// and one [`prefix_for`] would offer, else each segment's own; `None` when
+/// the command is not plain (redirection, substitution, a heredoc), is
+/// destructive, or a prefix would be banned ([`NO_PREFIX`],
+/// [`NO_UNSANDBOXED_PREFIX`]).
+pub fn unsandboxed_prefixes(cmd: &str, proposed: Option<&[String]>) -> Option<Vec<Vec<String>>> {
+    if super::destructive_reason(cmd, None).is_some() {
+        return None;
+    }
+    let segments = plain_segments(cmd)?;
+    let allowed = |p: &[String]| unsandboxed_prefix_ok(p);
+    if let Some(p) = proposed.filter(|p| allowed(p))
+        && segments.iter().all(|s| s.starts_with(p))
+    {
+        return Some(vec![p.to_vec()]);
+    }
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for seg in &segments {
+        let p = prefix_for(seg).filter(|p| allowed(p))?;
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    Some(out)
+}
+
+/// Whether `p` may be an `unsandboxed-allow` rule: a program and a
+/// subcommand [`prefix_for`] would offer, the program not an assignment
+/// (`X=1 bash`) nor one of [`NO_UNSANDBOXED_PROGRAMS`] or
+/// [`NO_UNSANDBOXED_WRAPPERS`].
+pub fn unsandboxed_prefix_ok(p: &[String]) -> bool {
+    let Some(first) = p.first() else {
+        return false;
+    };
+    let prog = basename(first);
+    p.len() >= 2
+        && prefix_for(p).is_some()
+        && !first.contains('=')
+        && !NO_UNSANDBOXED_PROGRAMS.contains(&prog)
+        && !NO_UNSANDBOXED_WRAPPERS.contains(&prog)
 }
 
 /// Whether every segment of a plain command starts with an allowed prefix.

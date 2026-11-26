@@ -67,6 +67,22 @@ use crate::stream::ToolCall;
 /// A command that runs git, for run_shell's `git_note` (rp's `\bgit\b`).
 static GIT_WORD: LazyLock<Regex> = LazyLock::new(|| rx(r"\bgit\b"));
 
+/// A shell command's errors that the sandbox causes (kb d195): a write
+/// outside the workspace, a refused socket or syscall.
+static SANDBOX_ERROR: LazyLock<Regex> = LazyLock::new(|| {
+    rx(
+        r"Read-only file system|Address family not supported|Operation not permitted|Permission denied",
+    )
+});
+
+/// What the hint for a command the sandbox stopped says (kb d195, Codex's
+/// on_request.md: escalate rather than ask the user to run it).
+pub(crate) const ESCALATE_HINT: &str = "this ran in the sandbox. If the sandbox is what stopped it (a \
+     read-only file system outside the workspace, a hidden folder, a refused socket), call \
+     run_shell again with sandbox_permissions=\"require_escalated\" and a one-line \
+     justification: the user is asked, and it runs outside the sandbox. If not, fix the \
+     command. Do not ask the user to run it.";
+
 /// A shell command's errors that say it had no network.
 static NET_ERROR: LazyLock<Regex> = LazyLock::new(|| {
     rx(
@@ -145,6 +161,14 @@ pub(crate) fn args_ok(raw: &str) -> bool {
 /// How long a chat's first sandboxed command waits for the walk of the
 /// home (kb d195; 240-300 ms here, kb f203).
 pub(crate) const HOST_VIEW_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// run_shell's `sandbox_permissions` for a run outside the sandbox (Codex's
+/// name, kb d195).
+pub(crate) const ESCALATED: &str = "require_escalated";
+
+/// The longest command asked about outside the sandbox: the question shows
+/// all of it, so a longer one is refused rather than cut.
+pub(crate) const ESCALATED_SHOWN: usize = 4000;
 
 /// rp's `needs_network in (True, "true", "True", 1, "1")`.
 fn wants_network(v: Option<&Value>) -> bool {
@@ -682,6 +706,10 @@ impl Chat {
         if let Some((host, rcmd)) = lent {
             return self.run_remote(ctx, call_id, &cmd, host, &rcmd).await;
         }
+        // kb d195: the model asks to run it outside the sandbox.
+        if args.get("sandbox_permissions").and_then(Value::as_str) == Some(ESCALATED) {
+            return self.run_escalated(ctx, call_id, &cmd, args).await;
+        }
         let need_net = wants_network(args.get("needs_network"));
         let ready = self.auto_ready().await;
         let boxed = ready.is_ok();
@@ -998,12 +1026,272 @@ impl Chat {
                  again with needs_network=true."
             );
         }
+        // A hidden dot-folder reads as missing.
+        let home_dot = format!("{}/.", self.places.home.display());
+        let hidden_read = ran.stderr.contains("No such file or directory")
+            && (cmd.contains("~/.") || cmd.contains("$HOME/.") || cmd.contains(&home_dot));
+        if boxed
+            && failed
+            && result.get("hint").is_none()
+            && (SANDBOX_ERROR.is_match(&ran.stderr) || hidden_read)
+        {
+            result["hint"] = json!(ESCALATE_HINT);
+        }
         if self.search_on && self.fetch_on && result.get("hint").is_none() && reads_a_page(&cmd) {
             result["hint"] = json!(
                 "to read a web page, call fetch_url: clean text, paged, and no network approval."
             );
         }
         (result, card)
+    }
+
+    /// A command the model asked to run outside the sandbox (kb d195, Codex's
+    /// `require_escalated`): asked of the user with the model's
+    /// justification, in every chat mode; or, with no untrusted text in the
+    /// chat, run by the user's `unsandboxed-allow` rule unless it is
+    /// destructive or runs a file the model changed. It runs as a `!`
+    /// command does, without the environment's keys and tokens; its output
+    /// is masked and fenced, and taints the chat.
+    async fn run_escalated(
+        &mut self,
+        ctx: &TurnContext,
+        call_id: &str,
+        cmd: &str,
+        args: &Map<String, Value>,
+    ) -> (Value, Card) {
+        let ws = self.places.workspace.clone();
+        let mut card = Card {
+            detail: None,
+            sandboxed: false,
+            network: true,
+        };
+        let justification = super::web::one_line(
+            args.get("justification")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+        let proposed: Option<Vec<String>> = args
+            .get("prefix_rule")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .filter(|p: &Vec<String>| !p.is_empty());
+        // The user must see all of what would run: nothing hidden or cut.
+        let refuse = if untrusted::clean(cmd) != cmd {
+            Some(
+                "the command holds invisible or control characters, which the question could not show",
+            )
+        } else if cmd.chars().count() > ESCALATED_SHOWN {
+            Some(
+                "the command is too long to show in full; put it in a script in the workspace and run that",
+            )
+        } else {
+            None
+        };
+        if let Some(why) = refuse {
+            card.detail = Some("refused".into());
+            return (
+                json!({"command": cmd, "error": format!("not run outside the sandbox: {why}")}),
+                card,
+            );
+        }
+        let changed = self.changed_files_run(cmd).await;
+        let taint = self.web_taint.clone();
+        // It runs on the host: a delete in /tmp is the host's (rp's rule:
+        // the sandbox's workspace only for a sandboxed command).
+        let destructive = approve::destructive_reason(cmd, None);
+        // The toolbox's tools, by name: labelled, and on its PATH.
+        let kit = self.live_toolbox();
+        let labels: Vec<String> = crate::toolbox::used_in(cmd, &kit)
+            .into_iter()
+            .map(|t| format!("  [toolbox] {}", crate::toolbox::label(t)))
+            .collect();
+        let rules_path = self.rules_path();
+        let rules = approve::load_rules_for(&rules_path, approve::UNSANDBOXED_ALLOW);
+        let by_rule = taint.is_none()
+            && changed.is_none()
+            && destructive.is_none()
+            && approve::rules_allow_net(cmd, &rules);
+        let line = |level, text: String| NoticeEvent {
+            level,
+            code: "run_shell".into(),
+            message: text,
+        };
+        if by_rule {
+            notice(
+                ctx,
+                NoticeLevel::Info,
+                "run_shell",
+                format!(
+                    "  outside the sandbox: allowed by your rule in {}",
+                    rules_path.display()
+                ),
+            );
+        } else {
+            let prefixes = approve::unsandboxed_prefixes(cmd, proposed.as_deref());
+            let prompt = "  run it outside the sandbox?";
+            let mut q = match &prefixes {
+                Some(_) => Question::yes_no_always(Some(QuestionKind::Unsandboxed), prompt),
+                None => Question::yes_no(Some(QuestionKind::Unsandboxed), prompt),
+            };
+            // Only the user answers: it runs as them, with their files and
+            // network (kb d195: never a chat mode, never the reviewer).
+            q.always_waits = true;
+            q.reason.push(line(
+                NoticeLevel::Warn,
+                "  [outside the sandbox] the model asks to run this as you, with your files and \
+                 network:"
+                    .into(),
+            ));
+            for l in cmd.lines() {
+                q.reason.push(line(
+                    NoticeLevel::Info,
+                    format!("    {}", untrusted::terminal_safe(l, None)),
+                ));
+            }
+            for l in &labels {
+                q.reason.push(line(NoticeLevel::Info, l.clone()));
+            }
+            if !justification.is_empty() {
+                q.reason.push(line(
+                    NoticeLevel::Info,
+                    format!(
+                        "  the model says: {}",
+                        untrusted::terminal_safe(&justification, Some(300))
+                    ),
+                ));
+            }
+            if let Some(why) = &destructive {
+                q.reason.push(line(
+                    NoticeLevel::Warn,
+                    format!("  looks destructive: {why}"),
+                ));
+            }
+            if let Some((files, unknown)) = &changed {
+                q.reason.push(line(
+                    NoticeLevel::Warn,
+                    crate::chat::user_shell::changed_files_message(&ws, files, unknown.as_deref()),
+                ));
+            }
+            if let Some(taint) = &taint {
+                q.reason.push(line(
+                    NoticeLevel::Warn,
+                    format!(
+                        "  untrusted text is in this chat ({taint}): a page may be what asked for \
+                         this, and your unsandboxed-allow rules are not used"
+                    ),
+                ));
+            }
+            if let Some(p) = &prefixes {
+                let shown: Vec<String> = p.iter().map(|w| w.join(" ")).collect();
+                q.reason.push(line(
+                    NoticeLevel::Info,
+                    format!("  always saves: unsandboxed-allow {}", shown.join(", ")),
+                ));
+            }
+            match ctx.ask(&q).await {
+                Answer::Yes => {}
+                Answer::Always if prefixes.is_some() => {
+                    for p in prefixes.into_iter().flatten() {
+                        if rules.contains(&p) {
+                            continue;
+                        }
+                        let said =
+                            match approve::add_rule_as(&rules_path, approve::UNSANDBOXED_ALLOW, &p)
+                            {
+                                Ok(()) => format!("  saved: unsandboxed-allow {}", p.join(" ")),
+                                Err(e) => format!(
+                                    "  could not save unsandboxed-allow {}: {e}",
+                                    p.join(" ")
+                                ),
+                            };
+                        notice(ctx, NoticeLevel::Info, "run_shell", said);
+                    }
+                }
+                _ => {
+                    self.count_denial();
+                    card.detail = Some("declined".into());
+                    return (
+                        json!({"command": cmd, "declined": true,
+                               "note": "the user declined to run this outside the sandbox"}),
+                        card,
+                    );
+                }
+            }
+        }
+        self.denials = 0;
+        let timeout = Duration::from_secs(self.shell_timeout);
+        let base = self
+            .command_paths()
+            .await
+            .last()
+            .cloned()
+            .unwrap_or_default();
+        let path = if kit.is_empty() {
+            base
+        } else {
+            crate::toolbox::with_path(&base, &kit)
+        };
+        let ran = match self.run_for_model_unsandboxed(cmd, timeout, path).await {
+            Ok(r) => r,
+            Err(e) => {
+                card.detail = Some("failed".into());
+                return (
+                    json!({"command": cmd, "error": format!("run_shell failed: {e}")}),
+                    card,
+                );
+            }
+        };
+        let limit = self.files.max_output;
+        let redactor = viy_config::redact::Redactor::from_config(&self.cfg);
+        // Masked as the model's copy is: the terminal and `viy exec --json`
+        // see it too, and it may have read anything.
+        let out = redactor.text(&files::clip(&ran.stdout, limit));
+        let err = redactor.text(&files::clip(&ran.stderr, limit));
+        for chunk in [&out, &err] {
+            if !chunk.trim().is_empty() {
+                ctx.emit(EventMsg::ToolCallOutputDelta(ToolCallOutputDeltaEvent {
+                    call_id: call_id.to_string(),
+                    chunk: untrusted::clean(chunk.trim_end()),
+                }));
+            }
+        }
+        self.tracer.event(
+            "escalated",
+            json!({"by_rule": by_rule, "exit_code": ran.exit_code, "timed_out": ran.timed_out}),
+        );
+        // Outside the sandbox it may have read anything: what it printed is
+        // outside text, its secrets masked, fenced as data.
+        self.taint("the output of a command run outside the sandbox".into());
+        let fence = |text: &str| -> Result<String, ()> {
+            if text.trim().is_empty() {
+                return Ok(String::new());
+            }
+            let nonce = untrusted::nonce().map_err(|_| ())?;
+            Ok(untrusted::wrap(text, &nonce))
+        };
+        let (Ok(out), Ok(err)) = (fence(&out), fence(&err)) else {
+            card.detail = Some("failed".into());
+            return (
+                json!({"command": cmd, "exit_code": ran.exit_code,
+                       "error": "no randomness for the untrusted fence: the output is withheld"}),
+                card,
+            );
+        };
+        card.detail = Some(if ran.timed_out {
+            "timed out".into()
+        } else {
+            format!("exit {}", ran.exit_code.unwrap_or(-1))
+        });
+        (
+            json!({"command": cmd, "sandboxed": false, "exit_code": ran.exit_code,
+                   "timed_out": ran.timed_out, "stdout": out, "stderr": err}),
+            card,
+        )
     }
 
     /// The workspace as the project sees it (rp's `_ws_rel_root`).

@@ -63,8 +63,9 @@ def viy_names(value):
     """`value` with rp's model-visible names read as viy's, from
     crates/viy-testkit/rp-names.json (flags F21, kb d131): what --check
     compares viy's run with."""
-    pairs = json.loads((ROOT / "crates" / "viy-testkit" / "rp-names.json")
-                       .read_text(encoding="utf-8"))["map"]
+    doc = json.loads((ROOT / "crates" / "viy-testkit" / "rp-names.json")
+                     .read_text(encoding="utf-8"))
+    pairs, added = doc["map"], doc.get("tool_properties", [])
     def walk(v):
         if isinstance(v, str):
             for rp, viy in pairs:
@@ -73,7 +74,16 @@ def viy_names(value):
         if isinstance(v, list):
             return [walk(x) for x in v]
         if isinstance(v, dict):
-            return {walk(k): walk(x) for k, x in v.items()}
+            out = {walk(k): walk(x) for k, x in v.items()}
+            # A tool spec gets the parameters viy's adds (kb d195).
+            f = out.get("function") if out.get("type") == "function" else None
+            props = isinstance(f, dict) and (f.get("parameters") or {}).get("properties")
+            if isinstance(props, dict):
+                for add in added:
+                    if add["tool"] == f.get("name") and add["when"] in props:
+                        for k, x in add["properties"].items():
+                            props.setdefault(k, x)
+            return out
         return v
     return walk(value)
 

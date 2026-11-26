@@ -1073,3 +1073,95 @@ mod oracle {
         }
     }
 }
+
+// ------------------------- rules for commands outside the sandbox (kb d195)
+
+#[test]
+fn unsandboxed_rules_live_beside_net_rules_under_their_own_verb() {
+    let scratch = ScratchDir::new("rules-unsandboxed").unwrap();
+    let path = scratch.path().join("approval.rules");
+    add_rule(&path, &words(&["pip", "install"])).unwrap();
+    add_rule_as(&path, UNSANDBOXED_ALLOW, &words(&["udisksctl", "mount"])).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("#   unsandboxed-allow <program> <subcommand>"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("net-allow pip install\nunsandboxed-allow udisksctl mount\n"),
+        "{text}"
+    );
+    assert_eq!(load_rules(&path), vec![words(&["pip", "install"])]);
+    assert_eq!(
+        load_rules_for(&path, UNSANDBOXED_ALLOW),
+        vec![words(&["udisksctl", "mount"])]
+    );
+    // a hand-written rule "always" would never offer is not read
+    let text = "unsandboxed-allow bash -c\nunsandboxed-allow cargo test\nunsandboxed-allow X=1 bash\n\
+                unsandboxed-allow npm test\nunsandboxed-allow udisksctl mount\n";
+    assert_eq!(
+        parse_rules_for(text, UNSANDBOXED_ALLOW),
+        vec![words(&["udisksctl", "mount"])]
+    );
+}
+
+#[test]
+fn always_for_a_command_outside_the_sandbox_saves_a_narrow_prefix_or_none() {
+    let p = |cmd: &str, proposed: Option<&[&str]>| {
+        let proposed: Option<Vec<String>> = proposed.map(words);
+        unsandboxed_prefixes(cmd, proposed.as_deref())
+    };
+    // the model's prefix, when it covers every segment
+    assert_eq!(
+        p(
+            "udisksctl mount -b /dev/sdb1",
+            Some(&["udisksctl", "mount"])
+        ),
+        Some(vec![words(&["udisksctl", "mount"])])
+    );
+    // too short, or not covering every segment: each segment's own
+    assert_eq!(
+        p("udisksctl mount -b /dev/sdb1", Some(&["udisksctl"])),
+        Some(vec![words(&["udisksctl", "mount"])])
+    );
+    assert_eq!(
+        p(
+            "flatpak update -y && udisksctl mount -b /dev/sdb1",
+            Some(&["flatpak", "update"])
+        ),
+        Some(vec![
+            words(&["flatpak", "update"]),
+            words(&["udisksctl", "mount"])
+        ])
+    );
+    // never: interpreters, shells, git, curl (NO_PREFIX); rm; build, test
+    // and package tools, which run the code the model writes; wrappers and
+    // assignments in front; destructive or non-plain commands
+    for (cmd, proposed) in [
+        ("python3 tool.py", None),
+        ("bash -c 'make'", Some(&["bash", "-c"][..])),
+        ("git push origin main", Some(&["git", "push"][..])),
+        ("curl -sO https://x.test/f", None),
+        ("cargo test --release", Some(&["cargo", "test"][..])),
+        ("go test ./...", None),
+        ("npm test", None),
+        ("npm x vite", None),
+        ("yarn build", None),
+        ("pnpm exec vite", None),
+        ("pip install -e .", None),
+        ("pytest -q tests", None),
+        ("./gradlew build", None),
+        ("X=1 bash -c 'echo hi'", Some(&["X=1", "bash"][..])),
+        ("command bash -c 'echo hi'", None),
+        ("stdbuf -oL python3 x.py", None),
+        ("strace ls -la", None),
+        ("rm notes.txt", None),
+        ("rm -rf build", None),
+        ("cat <<EOF > x\nhi\nEOF", None),
+        ("echo $(id)", None),
+        ("udisksctl mount > log.txt", None),
+        ("udisksctl mount && bash x.sh", None),
+    ] {
+        assert_eq!(p(cmd, proposed), None, "{cmd}");
+    }
+}

@@ -3031,3 +3031,268 @@ fn a_resumed_compacted_chat_keeps_its_taint() {
     ]));
     assert_eq!(d.chat.web_taint, None);
 }
+
+// ------------------------- outside the sandbox on request (kb d195, WP 9.54)
+
+/// A chat whose `!`-style runs use `sh -c` (nobody's profile is read), with
+/// its work log and rules file in a scratch folder.
+fn escalation_chat() -> (Direct, ScratchDir) {
+    let (mut d, s) = shell_chat(json!([]), &[]);
+    let login = s.path().join("fake-login-sh");
+    std::fs::write(&login, "#!/bin/sh\nshift\nexec /bin/sh -c \"$1\"\n").unwrap();
+    std::fs::set_permissions(&login, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    d.chat.login_shell = Some(login.into_os_string());
+    d.chat.work_log = crate::shell::WorkLog::new(&s.path().join("state"));
+    d.chat.places.config_dir = s.path().join("config");
+    (d, s)
+}
+
+fn escalated(cmd: &str, why: &str, prefix: Option<&[&str]>) -> serde_json::Map<String, Value> {
+    let mut a = serde_json::Map::new();
+    a.insert("command".into(), json!(cmd));
+    a.insert("sandbox_permissions".into(), json!("require_escalated"));
+    a.insert("justification".into(), json!(why));
+    if let Some(p) = prefix {
+        a.insert("prefix_rule".into(), json!(p));
+    }
+    a
+}
+
+fn said(q: &Question) -> Vec<&str> {
+    q.reason.iter().map(|n| n.message.as_str()).collect()
+}
+
+#[tokio::test]
+async fn an_escalated_command_runs_outside_the_sandbox_only_with_the_users_yes() {
+    let (mut d, _s) = escalation_chat();
+    let ws = d.chat.places.workspace.clone();
+    let cmd = "touch made-outside; echo hi; echo oops >&2";
+    for mode in ["normal", "auto-yes"] {
+        let (r, asked) = shell_in(
+            &mut d,
+            mode,
+            &escalated(cmd, "to test it", None),
+            &[Answer::No],
+        )
+        .await;
+        assert_eq!(r["declined"], true, "{mode}: {r}");
+        assert_eq!(asked.len(), 1, "{mode}: auto-yes leaves it to the user");
+        assert_eq!(asked[0].kind, Some(viy_protocol::QuestionKind::Unsandboxed));
+        assert!(asked[0].always_waits);
+        assert!(
+            said(&asked[0]).contains(&"  the model says: to test it"),
+            "{:?}",
+            said(&asked[0])
+        );
+        assert!(!ws.join("made-outside").exists());
+    }
+    assert_eq!(d.chat.web_taint, None);
+    let (r, _) = shell_in(
+        &mut d,
+        "normal",
+        &escalated(cmd, "to test it", None),
+        &[Answer::Yes],
+    )
+    .await;
+    assert_eq!(r["sandboxed"], false, "{r}");
+    assert_eq!(r["exit_code"], 0, "{r}");
+    let out = r["stdout"].as_str().unwrap();
+    assert!(
+        out.starts_with("<<<UNTRUSTED ") && out.contains("hi"),
+        "{r}"
+    );
+    assert!(r["stderr"].as_str().unwrap().contains("oops"), "{r}");
+    assert!(ws.join("made-outside").exists());
+    assert_eq!(
+        d.chat.web_taint.as_deref(),
+        Some("the output of a command run outside the sandbox")
+    );
+    // nobody to ask: no
+    let (r, asked) = shell_in(&mut d, "auto-yes", &escalated("touch again", "", None), &[]).await;
+    assert_eq!(r["declined"], true, "{r}");
+    assert_eq!(asked[0].unattended, Answer::No);
+    assert!(!ws.join("again").exists());
+}
+
+#[tokio::test]
+async fn always_saves_a_rule_used_only_without_untrusted_text_or_a_changed_file() {
+    let (mut d, _s) = escalation_chat();
+    let ws = d.chat.places.workspace.clone();
+    let rules = d
+        .chat
+        .places
+        .config_dir
+        .join(viy_tools::approve::RULES_FILE);
+    let print = escalated("printf ok", "to print", Some(&["printf", "ok"]));
+    let (r, asked) = shell_in(&mut d, "normal", &print, &[Answer::Always]).await;
+    assert_eq!(r["exit_code"], 0, "{r}");
+    assert_eq!(asked[0].choices, viy_protocol::Choices::YesNoAlways);
+    assert!(said(&asked[0]).contains(&"  always saves: unsandboxed-allow printf ok"));
+    let text = std::fs::read_to_string(&rules).unwrap();
+    assert!(text.ends_with("unsandboxed-allow printf ok\n"), "{text}");
+    // the run tainted the chat; in a clean one the rule runs it unasked
+    d.chat.web_taint = None;
+    let (r, asked) = shell_in(&mut d, "normal", &print, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(r["exit_code"], 0, "{r}");
+    // with untrusted text in the chat it asks again
+    d.chat.web_taint = Some("a fetched web page".into());
+    let (r, asked) = shell_in(&mut d, "auto-yes", &print, &[Answer::No]).await;
+    assert_eq!(r["declined"], true, "{r}");
+    assert!(
+        said(&asked[0])
+            .iter()
+            .any(|l| l.contains("your unsandboxed-allow rules are not used"))
+    );
+    // a rule never runs a file the model changed without a question
+    std::fs::write(&rules, format!("{text}unsandboxed-allow ./fix.sh go\n")).unwrap();
+    d.chat.web_taint = None;
+    let window = d.chat.work_log.begin().unwrap();
+    std::fs::write(ws.join("fix.sh"), "#!/bin/sh\ntouch ran\n").unwrap();
+    std::fs::set_permissions(
+        ws.join("fix.sh"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    drop(window);
+    let (r, asked) = shell_in(
+        &mut d,
+        "normal",
+        &escalated("./fix.sh go", "", None),
+        &[Answer::No],
+    )
+    .await;
+    assert_eq!(r["declined"], true, "{r}");
+    assert!(
+        said(&asked[0])
+            .iter()
+            .any(|l| l.contains("written or changed while the model was at work")),
+        "{:?}",
+        said(&asked[0])
+    );
+    assert!(!ws.join("ran").exists());
+    // a destructive command is asked about, and never offered "always"
+    let (_, asked) = shell_in(
+        &mut d,
+        "normal",
+        &escalated("rm -rf build", "", None),
+        &[Answer::No],
+    )
+    .await;
+    assert_eq!(asked[0].choices, viy_protocol::Choices::YesNo);
+    assert!(
+        said(&asked[0])
+            .iter()
+            .any(|l| l.starts_with("  looks destructive"))
+    );
+}
+
+#[test]
+fn an_escalated_command_gets_no_keys_tokens_or_passwords_from_the_environment() {
+    for name in [
+        "TAVILY_API_KEY",
+        "github_token",
+        "AWS_SECRET_ACCESS_KEY",
+        "OPENAI_KEY",
+        "PGPASSWORD",
+        "MYSQL_PWD",
+        "GITHUB_PAT",
+        "DOCKER_AUTH_CONFIG",
+        "NPM_CONFIG__AUTH",
+        "DATABASE_URL",
+        "SENTRY_DSN",
+        "SMB_PASS",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "SESSION_COOKIE",
+    ] {
+        assert!(
+            crate::chat::user_shell::secret_env_name(name.as_ref()),
+            "{name}"
+        );
+    }
+    for name in [
+        "PATH",
+        "HOME",
+        "LANG",
+        "TERM",
+        "CARGO_HOME",
+        "PWD",
+        "OLDPWD",
+        "GIT_AUTHOR_NAME",
+        "XDG_DATA_DIRS",
+        "MANPATH",
+        "PASSPORT_DIR",
+    ] {
+        assert!(
+            !crate::chat::user_shell::secret_env_name(name.as_ref()),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_question_shows_all_of_the_command_or_it_is_not_run() {
+    let (mut d, _s) = escalation_chat();
+    let ws = d.chat.places.workspace.clone();
+    // every line, uncut
+    let padding = "x".repeat(1990);
+    let cmd = format!("echo {padding}\ntouch tail-ran");
+    let (_, asked) = shell_in(&mut d, "normal", &escalated(&cmd, "", None), &[Answer::No]).await;
+    let shown = said(&asked[0]).join("\n");
+    assert!(
+        shown.contains(&padding) && shown.contains("    touch tail-ran"),
+        "{shown}"
+    );
+    // too long to show, or holding what the question could not show:
+    // refused without a question
+    for cmd in [
+        format!("echo {}; touch tail-ran", "x".repeat(4000)),
+        "touch tail\u{200b}-ran".to_string(),
+        "echo \u{1b}[8mhidden\u{1b}[0m; touch tail-ran".to_string(),
+    ] {
+        let (r, asked) =
+            shell_in(&mut d, "normal", &escalated(&cmd, "", None), &[Answer::Yes]).await;
+        assert!(asked.is_empty(), "{cmd:?}");
+        assert!(
+            r["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("not run outside the sandbox"),
+            "{r}"
+        );
+    }
+    assert!(!ws.join("tail-ran").exists());
+    // a delete in /tmp is the host's: destructive, no always
+    let (_, asked) = shell_in(
+        &mut d,
+        "normal",
+        &escalated("rm -rf /tmp/viy-escalation-no-such-dir", "", None),
+        &[Answer::No],
+    )
+    .await;
+    assert!(
+        said(&asked[0])
+            .iter()
+            .any(|l| l.starts_with("  looks destructive"))
+    );
+    assert_eq!(asked[0].choices, viy_protocol::Choices::YesNo);
+}
+
+#[tokio::test]
+async fn a_command_the_sandbox_stopped_is_told_it_may_ask_to_escalate() {
+    let (mut d, _s) = shell_chat(json!([]), &[]);
+    if d.chat.auto_ready().await.is_err() {
+        eprintln!("skipped: no sandbox here");
+        return;
+    }
+    let mut args = serde_json::Map::new();
+    args.insert("command".into(), json!("touch /usr/viy-escalation-probe"));
+    let ctx = d.ctx.clone();
+    let (r, _) = d.chat.run_shell(&ctx, "c1", &args).await;
+    assert_ne!(r["exit_code"], 0, "{r}");
+    assert_eq!(r["hint"], crate::chat::tools::ESCALATE_HINT, "{r}");
+    // a plain failure gets no such hint
+    args.insert("command".into(), json!("exit 3"));
+    let (r, _) = d.chat.run_shell(&ctx, "c2", &args).await;
+    assert!(r.get("hint").is_none(), "{r}");
+}
