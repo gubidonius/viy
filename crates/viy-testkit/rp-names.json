@@ -1,5 +1,5 @@
 {
- "about": "rp's names in what the model sees, and viy's in their place (flags F21, kb d131): tests that compare viy with rpctl's fixtures, oracle and scenario recordings read rpctl's side through this map. Only what stays on this machine: ~/rp-work and RPCTL_SANDBOX on a lent server keep rp's names, and the pod side is rpctl's (kb d003).",
+ "about": "rp's names in what the model sees, and viy's in their place (flags F21, kb d131): tests that compare viy with rpctl's fixtures, oracle and scenario recordings read rpctl's side through this map. Only what stays on this machine: ~/rp-work and RPCTL_SANDBOX on a lent server keep rp's names, and the pod side is rpctl's (kb d003). Besides names, one deliberate text: run_shell's sandbox sentence (kb d195).",
  "map": [
   ["[rpctl: ", "[viy: "],
   ["[... truncated by rpctl ...]", "[... truncated by viy ...]"],
@@ -15,6 +15,7 @@
   ["editor and rpctl config", "editor and viy config"],
   ["RPCTL_SANDBOX", "VIY_SANDBOX"],
   ["/run/rpctl/host.git", "/run/viy/host.git"],
-  ["rpctl's ask_claude tool", "viy's ask_claude tool"]
+  ["rpctl's ask_claude tool", "viy's ask_claude tool"],
+  ["the workspace is writable, the home directory is empty, secret files", "the workspace is writable; without needs_network the rest of this machine is readable (credentials, browser data, downloads and other agents' folders hidden), with it only the workspace and the toolchains (cargo, rustup, nvm, ~/.local/bin); secret files"]
  ]
 }

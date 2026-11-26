@@ -237,6 +237,9 @@ pub struct Chat {
     /// The sandbox's /tmp, made at the first sandboxed command and removed
     /// when the chat's session ends.
     pub(crate) sandbox_tmp: viy_tools::sandbox::ChatTmp,
+    /// This chat's views of the machine (kb d195): scanned at its first
+    /// sandboxed command, again in a new or resumed chat.
+    pub(crate) host_view: Option<Arc<viy_tools::sandbox::HostView>>,
     /// The program that hands a proxied sandbox's port over (rpctl's
     /// launcher; tests put a failing one here).
     pub(crate) sandbox_launcher: viy_tools::sandbox::Launcher<'static>,
@@ -442,6 +445,7 @@ impl Chat {
             files,
             mem_files: FileHistory::in_memory(),
             sandbox_tmp,
+            host_view: None,
             sandbox_launcher: viy_tools::sandbox::Launcher::RPCTL,
             tools_on: on("TOOLS_ENABLED", "1"),
             tools_max_rounds: number(cfg, "TOOLS_MAX_ROUNDS", "25")?,
@@ -747,6 +751,7 @@ impl Chat {
         self.abort_background();
         self.mem_files = FileHistory::in_memory();
         self.reset_web(&[] as &[Value]);
+        self.host_view = None;
         self.mount_note = self.mounts_note();
         // a lent server stays lent in a new chat, and it is told again
         self.ssh_note = self.ssh_hosts_note();
@@ -837,6 +842,7 @@ impl Chat {
         let history = std::mem::take(&mut self.messages);
         let earlier = std::mem::take(&mut self.earlier);
         self.reset_web(earlier.iter().chain(&history));
+        self.host_view = None;
         self.earlier = earlier;
         self.messages = history;
         self.mount_note = self.mounts_note();

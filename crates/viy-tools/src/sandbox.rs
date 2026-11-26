@@ -29,6 +29,12 @@
 //!   In every mode the seccomp filter ([`seccomp`]) refuses Unix and vsock
 //!   sockets.
 //!
+//! That is the narrow view ([`View::Narrow`], rpctl's), which the client's
+//! own helpers keep. run_shell's commands get one of two others (kb d195,
+//! [`view`]): without network the whole machine read-only with private
+//! places hidden ([`View::Host`]), with network the narrow view plus the
+//! toolchains ([`View::Toolchains`]); both with the sandbox's own caches.
+//!
 //! Where rpctl names itself, viy protects both tools' names and code (kb
 //! d014); the names a command sees are viy's (`VIY_SANDBOX`,
 //! `/run/viy/host.git`, the launcher's `viy:` lines; flags F21, kb d131).
@@ -36,6 +42,7 @@
 pub mod launch;
 pub mod seccomp;
 mod tmp;
+pub mod view;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -54,6 +61,7 @@ use std::time::Duration;
 pub use launch::Egress;
 pub use launch::NetSetupError;
 pub use tmp::ChatTmp;
+pub use view::HostView;
 use viy_exec::sandboxed;
 
 use crate::guard;
@@ -127,6 +135,9 @@ pub struct Host {
     /// The clients' own code ([`guard::client_paths`]), bound read-only
     /// where it lies in the workspace.
     pub clients: Vec<PathBuf>,
+    /// The chat's views of the machine ([`HostView::scan`]); without one,
+    /// every jail gets the narrow view.
+    pub view: Option<Arc<HostView>>,
 }
 
 impl Host {
@@ -140,8 +151,24 @@ impl Host {
             user: var("USER", "user"),
             lang: var("LANG", "C.UTF-8"),
             clients,
+            view: None,
         }
     }
+}
+
+/// What a command sees of the machine beyond the workspace (kb d195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    /// /usr, /etc, /opt and an empty `$HOME`: rpctl's view, for the
+    /// client's own helpers.
+    #[default]
+    Narrow,
+    /// The narrow view with the toolchains read-only and the sandbox's own
+    /// caches: run_shell with network.
+    Toolchains,
+    /// The whole machine read-only, private places hidden, the sandbox's
+    /// own caches: run_shell without network. Offline only.
+    Host,
 }
 
 /// One command's sandbox.
@@ -162,6 +189,9 @@ pub struct Jail<'a> {
     pub mounts: &'a [Mount],
     /// The model's own repository, over the workspace's `.git`.
     pub git_dir: Option<&'a Path>,
+    /// What it sees beyond the workspace; with no [`Host::view`], or with
+    /// [`View::Host`] and a network, the narrow view.
+    pub view: View,
 }
 
 impl<'a> Jail<'a> {
@@ -177,6 +207,7 @@ impl<'a> Jail<'a> {
             path_extra: &[],
             mounts: &[],
             git_dir: None,
+            view: View::Narrow,
         }
     }
 }
@@ -295,6 +326,8 @@ pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) ->
 /// from.
 pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString> {
     let ws = resolve(jail.workspace);
+    let views = host.view.as_deref();
+    let view = effective_view(jail, views);
     let mut a: Vec<OsString> = Vec::new();
     let mut push = |items: &[&dyn AsRef<std::ffi::OsStr>]| {
         a.extend(items.iter().map(|s| s.as_ref().to_os_string()));
@@ -307,38 +340,60 @@ pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString
         &"--new-session",
         &"--seccomp",
         &fd,
-        &"--ro-bind",
-        &"/usr",
-        &"/usr",
-        &"--symlink",
-        &"usr/bin",
-        &"/bin",
-        &"--symlink",
-        &"usr/sbin",
-        &"/sbin",
-        &"--symlink",
-        &"usr/lib",
-        &"/lib",
-        &"--symlink",
-        &"usr/lib64",
-        &"/lib64",
-        &"--ro-bind",
-        &"/etc",
-        &"/etc",
-        &"--ro-bind-try",
-        &"/opt",
-        &"/opt",
-        &"--proc",
-        &"/proc",
-        &"--dev",
-        &"/dev",
     ]);
+    if view == View::Host {
+        // The whole machine read-only; its own /proc and /dev, no /run (no
+        // ssh-agent, session bus or keyring sockets).
+        push(&[
+            &"--ro-bind",
+            &"/",
+            &"/",
+            &"--proc",
+            &"/proc",
+            &"--dev",
+            &"/dev",
+            &"--tmpfs",
+            &"/run",
+        ]);
+    } else {
+        push(&[
+            &"--ro-bind",
+            &"/usr",
+            &"/usr",
+            &"--symlink",
+            &"usr/bin",
+            &"/bin",
+            &"--symlink",
+            &"usr/sbin",
+            &"/sbin",
+            &"--symlink",
+            &"usr/lib",
+            &"/lib",
+            &"--symlink",
+            &"usr/lib64",
+            &"/lib64",
+            &"--ro-bind",
+            &"/etc",
+            &"/etc",
+            &"--ro-bind-try",
+            &"/opt",
+            &"/opt",
+            &"--proc",
+            &"/proc",
+            &"--dev",
+            &"/dev",
+        ]);
+    }
     match jail.tmp_dir {
         Some(tmp) => push(&[&"--bind", &tmp, &"/tmp"]),
         None => push(&[&"--tmpfs", &"/tmp"]),
     }
-    // The root is bwrap's own tmpfs: only what is mounted exists.
-    push(&[&"--tmpfs", &"/var/tmp", &"--dir", &host.home]);
+    if view == View::Host {
+        push(&[&"--tmpfs", &"/var/tmp"]);
+    } else {
+        // The root is bwrap's own tmpfs: only what is mounted exists.
+        push(&[&"--tmpfs", &"/var/tmp", &"--dir", &host.home]);
+    }
     if jail.net == Net::Host {
         // /etc/resolv.conf points at systemd-resolved's stub under /run.
         push(&[
@@ -347,6 +402,67 @@ pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString
             &"/run/systemd/resolve",
             &"/run/systemd/resolve",
         ]);
+    }
+    if let Some(v) = views.filter(|_| view != View::Narrow) {
+        let mut layers = Layers::default();
+        if view == View::Host {
+            // Mount points under $HOME, from the table now: hidden by path,
+            // never looked at (a hung network mount would hang the stat).
+            let table: Vec<PathBuf> = mounts::mount_table()
+                .into_iter()
+                .map(|m| m.target)
+                .collect();
+            let under_home = view::mounts_under(&v.home, &table);
+            let (dot_dirs, dot_files) = v.dot_entries(&under_home);
+            // Logs, crash dumps and mail; the drives (shown only when lent
+            // with /mount, bound below, which taints; /run/media is under
+            // /run); every dot-entry of the home but the toolchains, as it
+            // is now; the hidden folders.
+            let dirs = view::SYSTEM_DIRS
+                .iter()
+                .chain(
+                    mounts::DRIVE_ROOTS
+                        .iter()
+                        .filter(|d| !d.starts_with("/run")),
+                )
+                .map(PathBuf::from)
+                .chain(dot_dirs)
+                .chain(v.hide_dirs.iter().cloned());
+            for d in dirs {
+                if let Some(d) = layers.hide(&d) {
+                    push(&[&"--tmpfs", &d]);
+                }
+            }
+            for m in &under_home {
+                if layers.hide_mount(m) {
+                    push(&[&"--tmpfs", m]);
+                }
+            }
+            for f in &dot_files {
+                if let Some(f) = layers.mask(f) {
+                    push(&[&"--ro-bind", &"/dev/null", &f]);
+                }
+            }
+        }
+        // Shown again inside the hidden dot-folders (~/.local/bin).
+        for t in &v.toolchains {
+            layers.show(t);
+            push(&[&"--ro-bind-try", t, t]);
+        }
+        for d in &v.tool_hide_dirs {
+            if let Some(d) = layers.hide(d) {
+                push(&[&"--tmpfs", &d]);
+            }
+        }
+        let host_files = v.hide_files.iter().filter(|_| view == View::Host);
+        for f in host_files.chain(&v.tool_secrets) {
+            if let Some(f) = layers.mask(f) {
+                push(&[&"--ro-bind", &"/dev/null", &f]);
+            }
+        }
+        if v.caches.is_dir() {
+            push(&[&"--bind", &v.caches, &v.caches]);
+        }
     }
     let bind = |rw: bool| if rw { "--bind" } else { "--ro-bind" };
     push(&[&bind(!jail.readonly), &ws, &ws]);
@@ -388,7 +504,13 @@ pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString
         }
     }
     push(&[&"--chdir", &ws, &"--clearenv"]);
-    let mut path = OsString::from(SANDBOX_PATH);
+    let toolchains = views.filter(|_| view != View::Narrow);
+    let mut path = OsString::new();
+    for p in toolchains.iter().flat_map(|v| &v.path) {
+        path.push(p);
+        path.push(":");
+    }
+    path.push(SANDBOX_PATH);
     for p in jail.path_extra {
         path.push(":");
         path.push(p);
@@ -403,6 +525,19 @@ pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString
         ("TMPDIR", "/tmp".into()),
         ("VIY_SANDBOX", "1".into()),
     ];
+    if let Some(v) = toolchains {
+        if v.caches.is_dir() {
+            env.extend(
+                v.cache_env()
+                    .into_iter()
+                    .map(|(k, p)| (k, p.into_os_string())),
+            );
+        }
+        let rustup = v.home.join(".rustup");
+        if v.toolchains.contains(&rustup) {
+            env.push(("RUSTUP_HOME", rustup.into_os_string()));
+        }
+    }
     if jail.net == Net::Proxy {
         env.extend(PROXY_ENV.iter().map(|(k, v)| (*k, OsString::from(v))));
     }
@@ -410,6 +545,73 @@ pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString
         push(&[&"--setenv", k, v]);
     }
     a
+}
+
+/// The hiding a view does, in order, each target resolved first: bwrap
+/// mounts through links, and a mount on what an earlier tmpfs hid fails and
+/// stops the sandbox. So a target already hidden is left alone, one a
+/// toolchain shows again counts as shown, and one gone (or no longer a
+/// folder or a regular file) is skipped.
+#[derive(Default)]
+struct Layers(Vec<(PathBuf, bool)>);
+
+impl Layers {
+    /// Whether `p` (resolved) is still visible: the deepest layer over it
+    /// decides, the later of two at the same depth.
+    fn visible(&self, p: &Path) -> bool {
+        let mut best: Option<(usize, bool)> = None;
+        for (layer, shown) in &self.0 {
+            if p.starts_with(layer) {
+                let depth = layer.components().count();
+                if best.is_none_or(|(d, _)| depth >= d) {
+                    best = Some((depth, *shown));
+                }
+            }
+        }
+        best.is_none_or(|(_, shown)| shown)
+    }
+
+    /// The folder to put an empty tmpfs on, or `None`.
+    fn hide(&mut self, p: &Path) -> Option<PathBuf> {
+        let c = fs::canonicalize(p).ok().filter(|c| c.is_dir())?;
+        if !self.visible(&c) {
+            return None;
+        }
+        self.0.push((c.clone(), false));
+        Some(c)
+    }
+
+    /// The regular file to put /dev/null on, or `None`.
+    fn mask(&self, p: &Path) -> Option<PathBuf> {
+        let c = fs::canonicalize(p).ok().filter(|c| c.is_file())?;
+        self.visible(&c).then_some(c)
+    }
+
+    /// A mount point, by its path from the mount table: never resolved or
+    /// looked at. `true` when it is still visible, and now hidden.
+    fn hide_mount(&mut self, p: &Path) -> bool {
+        if !self.visible(p) {
+            return false;
+        }
+        self.0.push((p.to_path_buf(), false));
+        true
+    }
+
+    fn show(&mut self, p: &Path) {
+        if let Ok(c) = fs::canonicalize(p) {
+            self.0.push((c, true));
+        }
+    }
+}
+
+/// The view `jail` gets: [`View::Host`] only offline and with a complete
+/// scan, else the toolchains view; the narrow one without a scan.
+pub fn effective_view(jail: &Jail<'_>, views: Option<&HostView>) -> View {
+    match (jail.view, views) {
+        (View::Narrow, _) | (_, None) => View::Narrow,
+        (View::Host, Some(v)) if v.incomplete.is_none() && jail.net == Net::Off => View::Host,
+        _ => View::Toolchains,
+    }
 }
 
 /// What a sandboxed command left (rp's result dict).
@@ -602,6 +804,7 @@ struct OwnedJail {
     path_extra: Vec<PathBuf>,
     mounts: Vec<Mount>,
     git_dir: Option<PathBuf>,
+    view: View,
 }
 
 impl OwnedJail {
@@ -616,6 +819,7 @@ impl OwnedJail {
             path_extra: j.path_extra.to_vec(),
             mounts: j.mounts.to_vec(),
             git_dir: j.git_dir.map(Path::to_path_buf),
+            view: j.view,
         }
     }
 
@@ -630,6 +834,7 @@ impl OwnedJail {
             path_extra: &self.path_extra,
             mounts: &self.mounts,
             git_dir: self.git_dir.as_deref(),
+            view: self.view,
         }
     }
 }

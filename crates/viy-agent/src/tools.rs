@@ -142,6 +142,10 @@ pub(crate) fn args_ok(raw: &str) -> bool {
     matches!(serde_json::from_str::<Value>(raw), Ok(Value::Object(_)))
 }
 
+/// How long a chat's first sandboxed command waits for the walk of the
+/// home (kb d195; 240-300 ms here, kb f203).
+pub(crate) const HOST_VIEW_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// rp's `needs_network in (True, "true", "True", 1, "1")`.
 fn wants_network(v: Option<&Value>) -> bool {
     match v {
@@ -271,7 +275,74 @@ impl Chat {
     }
 
     pub(crate) fn sandbox_host(&self) -> sandbox::Host {
-        sandbox::Host::new(self.places.home.clone(), self.files.clients.clone())
+        sandbox::Host {
+            view: self.host_view.clone(),
+            ..sandbox::Host::new(self.places.home.clone(), self.files.clients.clone())
+        }
+    }
+
+    /// This chat's views of the machine, scanned once (kb d195): the home
+    /// and toolchains walked off the async thread, for at most
+    /// [`HOST_VIEW_DEADLINE`]. A walk that does not finish leaves only the
+    /// toolchains view, and the chat is told why, once.
+    pub(crate) async fn ensure_host_view(&mut self, ctx: &TurnContext) {
+        if self.host_view.is_some() {
+            return;
+        }
+        let mounts: Vec<std::path::PathBuf> = viy_tools::mounts::mount_table()
+            .into_iter()
+            .map(|v| v.target)
+            .collect();
+        let caches = sandbox::view::workspace_caches(
+            &self.places.state_dir.join("sandbox-cache"),
+            &self.places.workspace,
+        );
+        let base = sandbox::HostView::base(
+            &self.places.home,
+            &self.places.guarded,
+            &mounts,
+            caches,
+            std::env::var_os("PATH").as_deref(),
+        );
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let walking = {
+            let mut v = base.clone();
+            let stop = Arc::clone(&stop);
+            tokio::task::spawn_blocking(move || {
+                v.walk(&stop);
+                v
+            })
+        };
+        let scanned = match tokio::time::timeout(HOST_VIEW_DEADLINE, walking).await {
+            Ok(Ok(v)) => v,
+            // Given up (a hung mount, a huge home) or failed: the base,
+            // which does not offer the host view.
+            _ => {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                base
+            }
+        };
+        self.tracer.event(
+            "host_view",
+            json!({"ms": u64::try_from(scanned.scan.as_millis()).unwrap_or(u64::MAX),
+                   "complete": scanned.incomplete.is_none(),
+                   "hidden_dirs": scanned.hide_dirs.len(),
+                   "hidden_files": scanned.hide_files.len(),
+                   "toolchains": scanned.toolchains.len()}),
+        );
+        if let Some(why) = scanned.incomplete {
+            notice(
+                ctx,
+                NoticeLevel::Warn,
+                "run_shell",
+                format!(
+                    "  {}: commands without network see only the workspace and the toolchains \
+                     in this chat",
+                    why.why()
+                ),
+            );
+        }
+        self.host_view = Some(Arc::new(scanned));
     }
 
     /// The last three things the user asked, for the reviewer (rp's
@@ -773,8 +844,16 @@ impl Chat {
                 self.places.toolbox.mount_dirs()
             };
             let path_extra = crate::toolbox::path_dirs(&kit);
+            // kb d195: offline the machine read-only, with network the
+            // workspace and the toolchains.
+            self.ensure_host_view(ctx).await;
             let jail = Jail {
                 net: net.unwrap_or(Net::Off),
+                view: if net.is_some() {
+                    sandbox::View::Toolchains
+                } else {
+                    sandbox::View::Host
+                },
                 tmp_dir: tmp.as_deref(),
                 ro_paths: &ro,
                 path_extra: &path_extra,

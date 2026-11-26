@@ -104,6 +104,7 @@ fn host(root: &Path) -> Host {
         user: "tester".into(),
         lang: "C.UTF-8".into(),
         clients: Vec::new(),
+        view: None,
     }
 }
 
@@ -352,4 +353,178 @@ fn argv_binds_mounts() {
         3,
     );
     assert_eq!(a[index(&a, &drive) - 1], "--ro-bind");
+}
+
+// ------------------------------------------------- the views (kb d195)
+
+/// A scratch home scanned: a hidden folder, a credential, a secret in
+/// another project, a toolchain on PATH, git's credential store.
+fn viewed(root: &Path) -> (Host, PathBuf) {
+    let home = root.join("home");
+    for f in [
+        ".ssh/id_ed25519",
+        ".cargo/bin/cargo",
+        ".cargo/credentials.toml",
+        ".config/git/config",
+        ".config/git/credentials",
+        "proj/.env",
+    ] {
+        let p = home.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "x").unwrap();
+    }
+    std::fs::create_dir_all(root.join("ws")).unwrap();
+    let path = std::ffi::OsString::from(format!("{}:/usr/bin", home.join(".cargo/bin").display()));
+    let v = HostView::scan(
+        &home,
+        &[],
+        &[],
+        home.join(".local/state/viy/sandbox-cache"),
+        Some(path.as_os_str()),
+        &AtomicBool::new(false),
+    );
+    let caches = v.caches.clone();
+    let h = Host {
+        view: Some(Arc::new(v)),
+        ..host(root)
+    };
+    (h, caches)
+}
+
+fn env_of(a: &[OsString], key: &str) -> Option<String> {
+    let w = windows(a, 3);
+    w.iter()
+        .find(|x| x[0] == "--setenv" && x[1] == key)
+        .map(|x| x[2].clone())
+}
+
+#[test]
+fn the_host_view_is_the_machine_read_only_with_private_places_hidden() {
+    let scratch = ScratchDir::new("bwrap-view").unwrap();
+    let root = scratch.path();
+    let (h, caches) = viewed(root);
+    let home = root.join("home");
+    let ws = root.join("ws");
+    let jail = Jail {
+        view: View::Host,
+        ..Jail::new(&ws, &ws)
+    };
+    let a = bwrap_argv(&h, &jail, 3);
+    let s = |p: &Path| p.display().to_string();
+    let w2 = windows(&a, 2);
+    let w3 = windows(&a, 3);
+    assert!(w3.contains(&vec!["--ro-bind".into(), "/".into(), "/".into()]));
+    assert!(w2.contains(&vec!["--tmpfs".into(), "/run".into()]));
+    assert!(!w3.contains(&vec!["--ro-bind".into(), "/usr".into(), "/usr".into()]));
+    // every dot-folder is hidden, the toolchains bound again inside them
+    for d in [".ssh", ".cargo", ".config"] {
+        assert!(
+            w2.contains(&vec!["--tmpfs".into(), s(&home.join(d))]),
+            "{d}"
+        );
+    }
+    if Path::new("/var/log").is_dir() {
+        assert!(w2.contains(&vec!["--tmpfs".into(), "/var/log".into()]));
+    }
+    for f in [".config/git/credentials", "proj/.env"] {
+        let f = s(&home.join(f));
+        assert!(
+            w3.contains(&vec!["--ro-bind".into(), "/dev/null".into(), f.clone()]),
+            "{f}"
+        );
+    }
+    let bin = s(&home.join(".cargo/bin"));
+    assert!(w3.contains(&vec!["--ro-bind-try".into(), bin.clone(), bin.clone()]));
+    assert!(w3.contains(&vec!["--bind".into(), s(&caches), s(&caches)]));
+    // hide, then show the toolchains, then mask inside them, then the
+    // workspace, which shows through
+    let pos = |x: &[String]| w2.iter().position(|y| y == x).unwrap();
+    let hide = pos(&["--tmpfs".into(), s(&home.join(".config"))]);
+    let show = pos(&["--ro-bind-try".into(), s(&home.join(".config/git"))]);
+    let mask = pos(&["/dev/null".into(), s(&home.join(".config/git/credentials"))]);
+    let ws_at = pos(&["--bind".into(), s(&ws)]);
+    assert!(hide < show && show < mask && mask < ws_at, "{a:?}");
+    assert_eq!(env_of(&a, "PATH").unwrap(), format!("{bin}:{SANDBOX_PATH}"));
+    assert_eq!(env_of(&a, "CARGO_HOME").unwrap(), s(&caches.join("cargo")));
+    assert_eq!(
+        env_of(&a, "XDG_CACHE_HOME").unwrap(),
+        s(&caches.join("xdg"))
+    );
+    assert_eq!(env_of(&a, "HOME").unwrap(), s(&home));
+}
+
+#[test]
+fn the_toolchains_view_is_the_narrow_one_plus_toolchains_and_caches() {
+    let scratch = ScratchDir::new("bwrap-tools").unwrap();
+    let root = scratch.path();
+    let (h, caches) = viewed(root);
+    let home = root.join("home");
+    let ws = root.join("ws");
+    let s = |p: &Path| p.display().to_string();
+    for (view, net) in [
+        (View::Toolchains, Net::Proxy),
+        (View::Toolchains, Net::Off),
+        // the host view is offline only
+        (View::Host, Net::Proxy),
+    ] {
+        let jail = Jail {
+            view,
+            net,
+            ..Jail::new(&ws, &ws)
+        };
+        let a = bwrap_argv(&h, &jail, 3);
+        let w2 = windows(&a, 2);
+        let w3 = windows(&a, 3);
+        assert!(
+            !w3.contains(&vec!["--ro-bind".into(), "/".into(), "/".into()]),
+            "{view:?}"
+        );
+        assert!(w3.contains(&vec!["--ro-bind".into(), "/usr".into(), "/usr".into()]));
+        assert!(w2.contains(&vec!["--dir".into(), s(&home)]));
+        let bin = s(&home.join(".cargo/bin"));
+        assert!(w3.contains(&vec!["--ro-bind-try".into(), bin.clone(), bin]));
+        assert!(w3.contains(&vec!["--bind".into(), s(&caches), s(&caches)]));
+        // git's credential store inside a toolchain is masked; the rest of
+        // the home is not there to mask
+        let cred = s(&home.join(".config/git/credentials"));
+        assert!(w3.contains(&vec!["--ro-bind".into(), "/dev/null".into(), cred]));
+        assert!(!w3.contains(&vec![
+            "--ro-bind".into(),
+            "/dev/null".into(),
+            s(&home.join("proj/.env"))
+        ]));
+        assert!(!w2.contains(&vec!["--tmpfs".into(), s(&home.join(".ssh"))]));
+    }
+}
+
+#[test]
+fn without_a_scan_or_in_the_narrow_view_the_argv_is_rpctls() {
+    let scratch = ScratchDir::new("bwrap-narrow").unwrap();
+    let root = scratch.path();
+    let (viewed_host, _) = viewed(root);
+    let ws = root.join("ws");
+    let narrow = bwrap_argv(&host(root), &Jail::new(&ws, &ws), 3);
+    for (h, view) in [
+        (&host(root), View::Host),
+        (&host(root), View::Toolchains),
+        (&viewed_host, View::Narrow),
+    ] {
+        let jail = Jail {
+            view,
+            ..Jail::new(&ws, &ws)
+        };
+        assert_eq!(bwrap_argv(h, &jail, 3), narrow, "{view:?}");
+    }
+    // a scan that could not finish offers the toolchains view only
+    let mut v = viewed_host.view.as_deref().unwrap().clone();
+    v.incomplete = Some(view::Incomplete::Stopped);
+    let h = Host {
+        view: Some(Arc::new(v)),
+        ..host(root)
+    };
+    let jail = Jail {
+        view: View::Host,
+        ..Jail::new(&ws, &ws)
+    };
+    assert_eq!(effective_view(&jail, h.view.as_deref()), View::Toolchains);
 }

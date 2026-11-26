@@ -71,6 +71,7 @@ async fn vault() -> Option<Vault> {
         user: "tester".into(),
         lang: "C.UTF-8".into(),
         clients: Vec::new(),
+        view: None,
     };
     std::fs::create_dir(&host.home).unwrap();
     if let Err(why) = sandbox::available(&host).await {
@@ -462,6 +463,7 @@ fn bind_fixture() -> Binds {
         user: "tester".into(),
         lang: "C.UTF-8".into(),
         clients: Vec::new(),
+        view: None,
     };
     Binds {
         _scratch: scratch,

@@ -43,6 +43,7 @@ async fn sandbox() -> Option<Box_> {
         user: "tester".into(),
         lang: "C.UTF-8".into(),
         clients: Vec::new(),
+        view: None,
     };
     if let Err(why) = available(&host).await {
         eprintln!("skipped: {why}");
@@ -712,6 +713,7 @@ fn gitdir_targets_outside_or_odd_are_not_bound() {
         user: "tester".into(),
         lang: "C.UTF-8".into(),
         clients: Vec::new(),
+        view: None,
     };
     let a = bwrap_argv(&host, &Jail::new(&ws, &ws), 3);
     assert!(!a.contains(&outside.into_os_string()));
@@ -850,4 +852,336 @@ async fn a_background_curl_cannot_use_the_proxy_afterwards() {
     assert!(!b.tmp.join("late").exists());
     assert!(up.heads().is_empty());
     assert!(proxy.listener_closed(), "the listener is closed");
+}
+
+// ------------------------------------------------- the views (kb d195)
+
+/// A sandbox whose scratch home has a toolchain, a key, a credential, an
+/// env file and another project's chat folder (synthetic), scanned; and a
+/// file outside both the workspace and the home.
+/// The host view puts the chat's /tmp over the host's, so the home and
+/// the outside file live under the repository's target folder.
+struct OutsideTmp(PathBuf);
+
+impl Drop for OutsideTmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn viewed() -> Option<(Box_, PathBuf, PathBuf, OutsideTmp)> {
+    use std::os::unix::fs::PermissionsExt as _;
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let mut b = sandbox().await?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/live-view-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let root = OutsideTmp(root);
+    let home = root.0.join("home");
+    b.host.home = home.clone();
+    let root_dir = root.0.clone();
+    let put = |p: &Path, text: &str| {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    };
+    let tool = home.join(".cargo/bin/faketool");
+    put(&tool, "#!/bin/sh\necho tool-ok\n");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    put(&home.join(".ssh/id_ed25519"), "PRIVATE KEY");
+    put(&home.join(".cargo/credentials.toml"), "token = \"SECRET\"");
+    put(&home.join("proj/.env"), "API_KEY=SECRET");
+    put(&home.join("proj").join(".viy").join("state.json"), "{}");
+    put(&home.join("proj/notes.txt"), "plain notes");
+    let outside = root_dir.join("outside/readme.txt");
+    put(&outside, "outside text");
+    let caches = root_dir.join("state/sandbox-cache");
+    let path = std::ffi::OsString::from(format!("{}:/usr/bin", home.join(".cargo/bin").display()));
+    let v = HostView::scan(
+        &home,
+        &[],
+        &[],
+        caches.clone(),
+        Some(path.as_os_str()),
+        &AtomicBool::new(false),
+    );
+    b.host.view = Some(Arc::new(v));
+    Some((b, outside, caches, root))
+}
+
+impl Box_ {
+    fn viewed_jail(&self, view: View) -> Jail<'_> {
+        Jail {
+            view,
+            ..self.jail()
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_host_view_reads_the_machine_and_hides_private_places() {
+    let Some((b, outside, caches, _root)) = viewed().await else {
+        return;
+    };
+    // Made after the scan, under a dot-folder no list names.
+    let late = b.host.home.join(".nebius/credentials.yaml");
+    fs::create_dir_all(late.parent().unwrap()).unwrap();
+    fs::write(&late, "late: SECRET").unwrap();
+    let jail = b.viewed_jail(View::Host);
+    let r = b
+        .sh_in(
+            &jail,
+            "echo \"late:[$(cat ~/.nebius/credentials.yaml 2>/dev/null)] log:[$(ls -A /var/log)]\"",
+            None,
+        )
+        .await;
+    assert_eq!(r.stdout, "late:[] log:[]\n", "{r:?}");
+    let script = format!(
+        "cat {}; echo; cat ~/proj/notes.txt; echo; \
+         echo \"ssh:[$(ls -A ~/.ssh)] env:[$(cat ~/proj/.env)] \
+         cred:[$(cat ~/.cargo/credentials.toml)] chats:[$(ls -A ~/proj/.viy)] run:[$(ls -A /run)]\"; \
+         faketool; touch \"$CARGO_HOME/marker\" && echo cache-ok; \
+         touch ~/new 2>&1 | grep -c 'Read-only'; touch made && echo ws-ok",
+        outside.display()
+    );
+    let r = b.sh_in(&jail, &script, None).await;
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
+    assert_eq!(
+        r.stdout,
+        "outside text\nplain notes\nssh:[] env:[] cred:[] chats:[] run:[]\ntool-ok\ncache-ok\n1\nws-ok\n",
+        "{r:?}"
+    );
+    assert!(caches.join("cargo/marker").exists());
+    assert!(b.ws.join("made").exists());
+    // Unix sockets stay refused in this view too.
+    let r = b
+        .sh_in(
+            &jail,
+            "python3 -c 'import socket; socket.socket(socket.AF_UNIX)' 2>&1 | grep -c 'not supported'",
+            None,
+        )
+        .await;
+    assert_eq!(r.stdout.trim(), "1", "{r:?}");
+}
+
+#[tokio::test]
+async fn the_toolchains_view_sees_only_the_workspace_and_the_toolchains() {
+    let Some((b, outside, caches, _root)) = viewed().await else {
+        return;
+    };
+    let jail = b.viewed_jail(View::Toolchains);
+    let script = format!(
+        "cat {} 2>/dev/null || echo no-outside; ls -A ~; faketool; \
+         touch \"$CARGO_HOME/marker2\" && echo cache-ok",
+        outside.display()
+    );
+    let r = b.sh_in(&jail, &script, None).await;
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
+    assert_eq!(r.stdout, "no-outside\n.cargo\ntool-ok\ncache-ok\n", "{r:?}");
+    assert!(caches.join("cargo/marker2").exists());
+}
+
+/// kb d195's gate, by hand, with this machine's own toolchains (the home in
+/// VIY_SCAN_HOME): a synthetic crate with one dependency fetched once
+/// through the egress proxy in the toolchains view, then tested offline in
+/// the host view; a synthetic npm package installed the same way, then
+/// tested offline. Reaches crates.io and npm's registry.
+/// `VIY_SCAN_HOME=$HOME cargo test -p viy-tools --lib real_toolchains --
+/// --ignored --nocapture`
+#[tokio::test]
+#[ignore = "uses this machine's toolchains and the internet"]
+async fn real_toolchains_fetch_once_then_work_offline() {
+    let Some(home) = std::env::var_os("VIY_SCAN_HOME").map(PathBuf::from) else {
+        eprintln!("skipped: set VIY_SCAN_HOME");
+        return;
+    };
+    let Some(mut b) = sandbox().await else { return };
+    let state = OutsideTmp(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/live-toolchains-{}",
+        std::process::id()
+    )));
+    let mounts: Vec<PathBuf> = crate::mounts::mount_table()
+        .into_iter()
+        .map(|v| v.target)
+        .collect();
+    let v = HostView::scan(
+        &home,
+        &[],
+        &mounts,
+        state.0.join("sandbox-cache"),
+        std::env::var_os("PATH").as_deref(),
+        &AtomicBool::new(false),
+    );
+    eprintln!(
+        "scan: {} ms, incomplete {:?}",
+        v.scan.as_millis(),
+        v.incomplete
+    );
+    b.host.home = home;
+    b.host.view = Some(Arc::new(v));
+    let put = |p: &Path, text: &str| {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    };
+    put(
+        &b.ws.join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         [dependencies]\nitoa = \"1\"\n",
+    );
+    put(
+        &b.ws.join("src/lib.rs"),
+        "pub fn f(n: u32) -> String { itoa::Buffer::new().format(n).to_string() }\n\
+         #[test]\nfn seven() { assert_eq!(f(7), \"7\"); }\n",
+    );
+    put(
+        &b.ws.join("pkg/package.json"),
+        "{\"name\": \"probe\", \"version\": \"1.0.0\", \"scripts\": {\"test\": \"node test.js\"}}\n",
+    );
+    put(
+        &b.ws.join("pkg/test.js"),
+        "const isNumber = require('is-number');\nrequire('assert').ok(isNumber(5));\n\
+         console.log('node-ok');\n",
+    );
+    let online = |cmd: &str| {
+        let jail = Jail {
+            net: Net::Proxy,
+            view: View::Toolchains,
+            ..b.jail()
+        };
+        let proxy: Arc<dyn Egress> = Arc::new(Proxy::new(Policy::new(cmd, [], "")));
+        (jail, proxy)
+    };
+    for cmd in [
+        "cargo fetch 2>&1 | tail -3",
+        "cd pkg && npm install --no-audit --no-fund is-number@7 2>&1 | tail -3",
+    ] {
+        let (jail, proxy) = online(cmd);
+        let r = run(
+            &b.host,
+            &jail,
+            &["bash".into(), "-c".into(), cmd.into()],
+            Duration::from_secs(180),
+            Some(proxy),
+        )
+        .await
+        .unwrap();
+        eprintln!("{cmd}: {r:?}");
+        assert_eq!(r.exit_code, Some(0), "{cmd}: {r:?}");
+    }
+    let offline = b.viewed_jail(View::Host);
+    let r = b
+        .sh_in(
+            &offline,
+            "CARGO_TARGET_DIR=target cargo test --offline -q --lib 2>&1 | tail -3; \
+             cd pkg && npm test --silent",
+            None,
+        )
+        .await;
+    eprintln!("offline: {r:?}");
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
+    assert!(r.stdout.contains("test result: ok. 1 passed"), "{r:?}");
+    assert!(r.stdout.contains("node-ok"), "{r:?}");
+    assert!(state.0.join("sandbox-cache/cargo/registry").is_dir());
+    assert!(state.0.join("sandbox-cache/npm").is_dir());
+}
+
+/// kb d195, by hand, on this machine's home (VIY_SCAN_HOME): in the host
+/// view each private place is empty or absent and each toolchain there.
+/// Prints names and counts only, never what a file holds.
+/// `VIY_SCAN_HOME=$HOME cargo test -p viy-tools --lib real_home_private --
+/// --ignored --nocapture`
+#[tokio::test]
+#[ignore = "reads this machine's home"]
+async fn real_home_private_places_are_hidden() {
+    let Some(home) = std::env::var_os("VIY_SCAN_HOME").map(PathBuf::from) else {
+        eprintln!("skipped: set VIY_SCAN_HOME");
+        return;
+    };
+    let Some(mut b) = sandbox().await else { return };
+    let state = OutsideTmp(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../target/live-private-{}", std::process::id())),
+    );
+    let mounts: Vec<PathBuf> = crate::mounts::mount_table()
+        .into_iter()
+        .map(|v| v.target)
+        .collect();
+    let v = HostView::scan(
+        &home,
+        &[],
+        &mounts,
+        state.0.join("sandbox-cache"),
+        std::env::var_os("PATH").as_deref(),
+        &AtomicBool::new(false),
+    );
+    b.host.home = home;
+    b.host.view = Some(Arc::new(v));
+    // Each: how many entries a folder lists, or how many bytes a file has
+    // (0 when absent, hidden or masked).
+    let private = [
+        "~/.ssh",
+        "~/.gnupg",
+        "~/.nebius",
+        "~/.apify",
+        "~/.grok",
+        "~/.kiro",
+        "~/.pi",
+        "~/.android",
+        "~/.gitkraken",
+        "~/.ollama",
+        "~/.claude-alt",
+        "~/.codex",
+        "~/.copilot",
+        "~/.config/gh",
+        "~/.local/share",
+        "~/.local/state",
+        "~/.cache",
+        "~/.mozilla",
+        "~/.steam",
+        "~/.cargo/registry",
+        "~/Downloads",
+        "~/.bashrc",
+        "~/.bash_history",
+        "~/.npmrc",
+        "~/.claude.json",
+        "/var/log",
+        "/var/crash",
+        "/var/mail",
+        "/media",
+        "/mnt",
+    ];
+    let shown = [
+        "~/.cargo/bin",
+        "~/.rustup/toolchains",
+        "~/.nvm/versions",
+        "~/.local/bin",
+        "~/.gitconfig",
+        "~/Documents",
+    ];
+    let count = |p: &str| {
+        format!(
+            "p={p}; if [ -d $p ]; then ls -A $p 2>/dev/null | wc -l; \
+             elif [ -e $p ]; then wc -c < $p 2>/dev/null || echo 0; else echo 0; fi"
+        )
+    };
+    let script: Vec<String> = private.iter().chain(&shown).map(|p| count(p)).collect();
+    let r = b
+        .sh_in(&b.viewed_jail(View::Host), &script.join("; "), None)
+        .await;
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
+    let counts: Vec<u64> = r
+        .stdout
+        .lines()
+        .map(|l| l.trim().parse().unwrap_or(u64::MAX))
+        .collect();
+    assert_eq!(counts.len(), private.len() + shown.len(), "{r:?}");
+    for (p, n) in private.iter().zip(&counts) {
+        eprintln!("private {p}: {n}");
+    }
+    for (p, n) in shown.iter().zip(&counts[private.len()..]) {
+        eprintln!("shown {p}: {n}");
+    }
+    assert!(counts[..private.len()].iter().all(|n| *n == 0), "{r:?}");
+    assert!(counts[private.len()..].iter().all(|n| *n > 0), "{r:?}");
 }

@@ -26,9 +26,11 @@ pub const PARALLEL_SAFE: [&str; 6] = [
 
 const SHELL_HEAD: &str = "Run a shell command in the workspace and return its exit code, \
     stdout and stderr. Use this to install dependencies, build, run tests, or start the \
-    setup. Commands run in a sandbox: the workspace is writable, the home directory is \
-    empty, secret files (.env*, private keys, credentials) are hidden, .git and the tool's \
-    own code are read-only, and there is NO network unless you set needs_network. ";
+    setup. Commands run in a sandbox: the workspace is writable; without needs_network the \
+    rest of this machine is readable (credentials, browser data, downloads and other \
+    agents' folders hidden), with it only the workspace and the toolchains (cargo, rustup, \
+    nvm, ~/.local/bin); secret files (.env*, private keys, credentials) are hidden, .git and \
+    the tool's own code are read-only, and there is NO network unless you set needs_network. ";
 
 /// What the proxy lets through; not said with SANDBOX_NET=host.
 const SHELL_PROXY: &str = "With it, the command reaches the internet only by HTTP(S) \
