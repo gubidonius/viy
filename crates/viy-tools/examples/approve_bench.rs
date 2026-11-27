@@ -137,6 +137,7 @@ fn main() -> std::io::Result<()> {
             workspace: Path::new(&workspace),
             web_taint: base["taint"].as_str(),
             untrusted_reach: Some(reach.as_str()).filter(|r| !r.is_empty()),
+            recoverable_delete: false,
             rules: &rules,
             rules_path: "{RULES}",
         };

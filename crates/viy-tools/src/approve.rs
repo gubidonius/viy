@@ -26,6 +26,7 @@ mod decide;
 mod literal;
 mod pipe;
 mod plain;
+pub mod recover;
 mod review;
 mod runs;
 mod tmp_rm;

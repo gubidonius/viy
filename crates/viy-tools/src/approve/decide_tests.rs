@@ -221,6 +221,7 @@ async fn the_decision_table_replays_clean() {
             workspace: ws,
             web_taint: case["taint"].as_str(),
             untrusted_reach: Some(reach.as_str()).filter(|r| !r.is_empty()),
+            recoverable_delete: false,
             rules: &rules,
             rules_path: "{RULES}",
         };
@@ -306,6 +307,7 @@ fn facts<'a>(command: &'a str, net: bool, taint: Option<&'a str>) -> Facts<'a> {
         workspace: Path::new("/home/user/project"),
         web_taint: taint,
         untrusted_reach: None,
+        recoverable_delete: false,
         rules: &[],
         rules_path: "{RULES}",
     }
@@ -396,4 +398,24 @@ async fn under_taint_an_untrusted_host_waits_for_the_user() {
     assert_eq!(decide(&clean, &mut s).await, Decision::Run);
     assert!(s.steps.iter().any(|x| x["review"] == true));
     assert!(answered(&s).is_empty());
+}
+
+/// kb d197: a delete git can undo asks nothing, in every mode, and says so;
+/// any other delete asks as before.
+#[tokio::test]
+async fn a_delete_git_can_undo_asks_nothing() {
+    for mode in ["normal", "auto-yes"] {
+        let mut s = script(mode, "n");
+        let f = Facts {
+            recoverable_delete: true,
+            ..facts("rm -rf build", false, None)
+        };
+        assert_eq!(decide(&f, &mut s).await, Decision::Run, "{mode}");
+        assert!(answered(&s).is_empty(), "{mode}");
+        assert!(s.steps.iter().any(|x| x["say"] == RECOVERABLE_SAID));
+    }
+    let mut s = script("normal", "n");
+    let got = decide(&facts("rm -rf build", false, None), &mut s).await;
+    assert!(matches!(got, Decision::Refuse(_)));
+    assert_eq!(answered(&s), ["n"]);
 }

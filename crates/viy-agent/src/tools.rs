@@ -162,6 +162,18 @@ pub(crate) fn args_ok(raw: &str) -> bool {
 /// home (kb d195; 240-300 ms here, kb f203).
 pub(crate) const HOST_VIEW_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Whether every delete in `cmd` is one git can undo or a build makes again
+/// (kb d197), the command starting in `ws`; git runs off the async thread.
+pub(crate) async fn recoverable(ws: &Path, cmd: &str) -> bool {
+    let Some(targets) = approve::recover::rm_targets(cmd) else {
+        return false;
+    };
+    let ws = ws.to_path_buf();
+    tokio::task::spawn_blocking(move || approve::recover::recoverable_here(&ws, &targets))
+        .await
+        .unwrap_or(false)
+}
+
 /// run_shell's `sandbox_permissions` for a run outside the sandbox (Codex's
 /// name, kb d195).
 pub(crate) const ESCALATED: &str = "require_escalated";
@@ -790,12 +802,16 @@ impl Chat {
                 }
                 _ => None,
             };
+            // kb d197: deletes git can undo ask nothing.
+            let recoverable_delete = approve::destructive_reason(&cmd, Some(&ws)).is_some()
+                && recoverable(&ws, &cmd).await;
             let facts = Facts {
                 command: &cmd,
                 needs_network: need_net,
                 workspace: &ws,
                 web_taint: taint.as_deref(),
                 untrusted_reach: untrusted.as_deref(),
+                recoverable_delete,
                 rules: &loaded,
                 rules_path: &rules_shown,
             };
@@ -1102,8 +1118,12 @@ impl Chat {
         let changed = self.changed_files_run(cmd).await;
         let taint = self.web_taint.clone();
         // It runs on the host: a delete in /tmp is the host's (rp's rule:
-        // the sandbox's workspace only for a sandboxed command).
-        let destructive = approve::destructive_reason(cmd, None);
+        // the sandbox's workspace only for a sandboxed command). A delete git
+        // can undo is none (kb d197).
+        let destructive = match approve::destructive_reason(cmd, None) {
+            Some(_) if recoverable(&ws, cmd).await => None,
+            other => other,
+        };
         // The toolbox's tools, by name: labelled, and on its PATH.
         let kit = self.live_toolbox();
         let labels: Vec<String> = crate::toolbox::used_in(cmd, &kit)

@@ -3172,6 +3172,8 @@ async fn always_saves_a_rule_used_only_without_untrusted_text_or_a_changed_file(
     );
     assert!(!ws.join("ran").exists());
     // a destructive command is asked about, and never offered "always"
+    std::fs::create_dir_all(ws.join("build")).unwrap();
+    std::fs::write(ws.join("build/out.o"), "o").unwrap();
     let (_, asked) = shell_in(
         &mut d,
         "normal",
@@ -3263,13 +3265,15 @@ async fn the_question_shows_all_of_the_command_or_it_is_not_run() {
     }
     assert!(!ws.join("tail-ran").exists());
     // a delete in /tmp is the host's: destructive, no always
+    let tmp = tempfile_dir();
     let (_, asked) = shell_in(
         &mut d,
         "normal",
-        &escalated("rm -rf /tmp/viy-escalation-no-such-dir", "", None),
+        &escalated(&format!("rm -rf {}", tmp.path().display()), "", None),
         &[Answer::No],
     )
     .await;
+    assert!(tmp.path().exists());
     assert!(
         said(&asked[0])
             .iter()
@@ -3295,4 +3299,48 @@ async fn a_command_the_sandbox_stopped_is_told_it_may_ask_to_escalate() {
     args.insert("command".into(), json!("exit 3"));
     let (r, _) = d.chat.run_shell(&ctx, "c2", &args).await;
     assert!(r.get("hint").is_none(), "{r}");
+}
+
+/// kb d197: in a git workspace, a delete git can undo runs without the
+/// destructive question in normal mode; an untracked file still asks.
+#[tokio::test]
+async fn a_delete_git_can_undo_runs_without_the_question() {
+    let (mut d, _s) = shell_chat(json!([]), &[("SANDBOX_GIT", "0")]);
+    if d.chat.auto_ready().await.is_err() {
+        eprintln!("skipped: no sandbox here");
+        return;
+    }
+    let ws = d.chat.places.workspace.clone();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+            .arg(&ws)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "c"]);
+    std::fs::write(ws.join("new.txt"), "untracked").unwrap();
+    let mut args = serde_json::Map::new();
+    args.insert("command".into(), json!("rm -f a.txt"));
+    let (r, asked) = shell_in(&mut d, "normal", &args, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(r["exit_code"], 0, "{r}");
+    assert!(!ws.join("a.txt").exists());
+    args.insert("command".into(), json!("rm -f new.txt"));
+    let (r, asked) = shell_in(&mut d, "normal", &args, &[Answer::No]).await;
+    assert_eq!(asked.len(), 1, "{r}");
+    assert!(ws.join("new.txt").exists());
+}
+
+/// A scratch folder with a file in it, outside any git repository.
+fn tempfile_dir() -> ScratchDir {
+    let s = ScratchDir::new("escalation-tmp").unwrap();
+    std::fs::write(s.path().join("f"), "f").unwrap();
+    s
 }

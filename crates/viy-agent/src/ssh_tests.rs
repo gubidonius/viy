@@ -74,6 +74,8 @@ struct Ssh {
     probe_says: Mutex<Option<String>>,
     /// ssh does not start (missing, or the folder it runs in).
     fails: Mutex<bool>,
+    /// What the kb d197 recover probe finds: every delete recoverable.
+    recover_says: Mutex<bool>,
 }
 
 impl remote::Ssh for Ssh {
@@ -87,14 +89,21 @@ impl remote::Ssh for Ssh {
     ) -> remote::Pending<'a, std::io::Result<remote::Ran>> {
         self.ran.lock().unwrap().push((remote.to_string(), timeout));
         let fails = *self.fails.lock().unwrap();
+        let probe = remote.contains(viy_tools::approve::recover::RECOVERABLE_MARK);
+        let says = *self.recover_says.lock().unwrap();
         Box::pin(async move {
             if fails {
                 return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
             }
+            let stdout = match (probe, says) {
+                (true, true) => format!("{}\n", viy_tools::approve::recover::RECOVERABLE_MARK),
+                (true, false) => String::new(),
+                _ => "user\n".into(),
+            };
             Ok(remote::Ran {
                 exit_code: Some(0),
                 timed_out: false,
-                stdout: "user\n".into(),
+                stdout,
                 stderr: String::new(),
             })
         })
@@ -510,4 +519,59 @@ async fn auto_yes_leaves_a_full_server_to_the_user_under_taint_unless_low() {
     let (_, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
     assert_eq!(asked, 0);
     assert_eq!(f.ran().len(), 4);
+}
+
+/// kb d197: on a full server, a delete git there can undo (checked in the
+/// server's box) counts as low when the reviewer rated it medium, so
+/// auto-yes runs it under untrusted text; one it cannot undo, or a high
+/// rating, waits.
+#[tokio::test]
+async fn a_delete_git_can_undo_on_a_full_server_counts_as_low() {
+    let medium = verdict("medium", "deletes files");
+    let mut f = chat(
+        &[
+            medium.clone(),
+            medium,
+            verdict("high", "deletes a database"),
+        ],
+        &[],
+        "auto-yes",
+    );
+    f.command("/ssh hetzner full").await;
+    f.d.chat.web_taint = Some("a fetched web page".into());
+    *f.ssh.recover_says.lock().unwrap() = true;
+    let (r, asked, _) = f
+        .shell("ssh hetzner 'cd /srv/app && rm -rf build'", &[])
+        .await;
+    assert_eq!(asked, 0, "{r}");
+    let ran = f.ran();
+    assert!(
+        ran[0].0.contains("bwrap")
+            && ran[0]
+                .0
+                .contains(viy_tools::approve::recover::RECOVERABLE_MARK),
+        "the probe runs in the server's box"
+    );
+    assert_eq!(ran[1].0, "cd /srv/app && rm -rf build");
+    // not recoverable: medium waits, with the warning
+    *f.ssh.recover_says.lock().unwrap() = false;
+    let (_, asked, said) = f
+        .shell("ssh hetzner 'rm -rf /srv/app/data'", &[Answer::No])
+        .await;
+    assert_eq!(asked, 1);
+    assert!(
+        said.iter().any(|s| s.starts_with("  looks destructive")),
+        "{said:?}"
+    );
+    // recoverable but rated high: waits, and says it is recoverable
+    *f.ssh.recover_says.lock().unwrap() = true;
+    let (_, asked, said) = f
+        .shell("ssh hetzner 'rm -f /srv/app/db.sqlite'", &[Answer::No])
+        .await;
+    assert_eq!(asked, 1);
+    assert!(
+        said.iter()
+            .any(|s| s == "  deletes only what git on hetzner can restore or a build makes again"),
+        "{said:?}"
+    );
 }

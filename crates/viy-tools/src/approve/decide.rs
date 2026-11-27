@@ -51,6 +51,10 @@ pub struct Facts<'a> {
     /// registry, SANDBOX_NET_ALLOW, a host the user typed or allowed; with
     /// SANDBOX_NET=host, any host. `None` when it reaches only those.
     pub untrusted_reach: Option<&'a str>,
+    /// Every target of the command's deletes is one git can restore or a
+    /// build makes again (kb d197, [`super::recover`]): no destructive
+    /// question.
+    pub recoverable_delete: bool,
     /// The `net-allow` rules (`load_rules`).
     pub rules: &'a [Vec<String>],
     /// The rules file as rp names it in "allowed by your rule in ...".
@@ -73,6 +77,10 @@ pub trait Hearing: Send {
     /// Appends `net-allow <prefix>` to the rules file.
     fn save_rule(&mut self, prefix: &[String]) -> Result<(), String>;
 }
+
+/// What is said instead of the destructive question (kb d197).
+pub const RECOVERABLE_SAID: &str =
+    "  deletes only what git can restore or a build makes again: not asked";
 
 /// Why no chat mode answers a network command under taint (kb d196).
 pub fn untrusted_reach_line(reach: &str) -> String {
@@ -101,7 +109,10 @@ const DECLINED_NETWORK: &str = "the user declined network access";
 /// rp's `_approve_auto(cmd, need_net)`.
 pub async fn decide(facts: &Facts<'_>, hearing: &mut dyn Hearing) -> Decision {
     let cmd = facts.command;
-    if let Some(why) = destructive_reason(cmd, Some(facts.workspace)) {
+    let destructive = destructive_reason(cmd, Some(facts.workspace));
+    if destructive.is_some() && facts.recoverable_delete {
+        hearing.say(line(NoticeLevel::Info, RECOVERABLE_SAID.into()));
+    } else if let Some(why) = destructive {
         let mut q = Question::yes_no(Some(QuestionKind::Destructive), "  run it?");
         q.reason.push(line(
             NoticeLevel::Warn,

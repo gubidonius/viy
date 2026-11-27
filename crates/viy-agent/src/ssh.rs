@@ -286,11 +286,22 @@ impl Chat {
                 .iter()
                 .map(|l| line(NoticeLevel::Info, format!("    {l}"))),
         );
+        // kb d197: on a full server, a delete git there can undo, checked in
+        // the server's sandbox (the model can write a repository's config).
+        let mut recoverable = false;
         if let Some(why) = approve::destructive_reason(rcmd, None) {
-            reason.push(line(
-                NoticeLevel::Warn,
-                format!("  looks destructive: {why}"),
-            ));
+            recoverable = !host.boxed && self.remote_recoverable(&host, rcmd).await;
+            reason.push(if recoverable {
+                line(
+                    NoticeLevel::Info,
+                    format!(
+                        "  deletes only what git on {} can restore or a build makes again",
+                        host.alias
+                    ),
+                )
+            } else {
+                line(NoticeLevel::Warn, format!("  looks destructive: {why}"))
+            });
         }
         match (remote::root_word(rcmd), host.boxed) {
             (Some(root), true) => reason.push(line(
@@ -316,7 +327,9 @@ impl Chat {
             // lent with full, the command has the server's own internet
             network: !host.boxed,
         };
-        let (refusal, verdict, low) = self.review_remote(&host, rcmd).await;
+        let (refusal, verdict, risk) = self.review_remote(&host, rcmd).await;
+        // A medium review of a delete git can undo counts as low (kb d197).
+        let low = risk == Some(Risk::Low) || (recoverable && risk == Some(Risk::Medium));
         reason.push(verdict);
         if let Some(refusal) = refusal {
             for r in reason {
@@ -448,13 +461,38 @@ impl Chat {
     /// shown before the question (rp's `_review_remote`), and the refusal
     /// for `critical`: every other verdict, a failed review included, goes
     /// on to the y/N.
-    /// The reviewer's refusal (critical), the line it says, and whether it
-    /// rated the command low.
+    /// Whether every delete in `rcmd` is one git on `host` can undo (kb
+    /// d197): [`approve::recover::recover_script`] run in the server's
+    /// bubblewrap box, read-only and without network. A server without
+    /// bubblewrap, or any failure, is no.
+    async fn remote_recoverable(&self, host: &Host, rcmd: &str) -> bool {
+        let Some(targets) = approve::recover::rm_targets(rcmd) else {
+            return false;
+        };
+        let timeout = 20;
+        let script = remote::box_command(&approve::recover::recover_script(&targets), timeout);
+        let runner = std::sync::Arc::clone(&self.ssh_runner);
+        let ran = runner
+            .run(
+                host,
+                &script,
+                &self.places.workspace,
+                &self.places.home,
+                Duration::from_secs(timeout + 15),
+            )
+            .await;
+        ran.is_ok_and(|r| {
+            r.exit_code == Some(0) && r.stdout.contains(approve::recover::RECOVERABLE_MARK)
+        })
+    }
+
+    /// The reviewer's refusal (critical), the line it says, and its rating
+    /// (`None` when the review failed).
     async fn review_remote(
         &mut self,
         host: &Host,
         rcmd: &str,
-    ) -> (Option<Value>, NoticeEvent, bool) {
+    ) -> (Option<Value>, NoticeEvent, Option<Risk>) {
         let server = if host.boxed {
             format!(
                 "{} ({}), inside a sandbox there: the server's files are read-only except ~/{}, \
@@ -508,7 +546,7 @@ impl Chat {
                     NoticeLevel::Error,
                     format!("  review: critical -- {reason}. Refused."),
                 ),
-                false,
+                Some(Risk::Critical),
             ),
             Ok((risk, reason)) => (
                 None,
@@ -520,12 +558,12 @@ impl Chat {
                     },
                     format!("  review: {} -- {reason}", risk.as_str()),
                 ),
-                risk == Risk::Low,
+                Some(risk),
             ),
             Err(why) => (
                 None,
                 say(NoticeLevel::Warn, format!("  review failed: {why}")),
-                false,
+                None,
             ),
         }
     }
