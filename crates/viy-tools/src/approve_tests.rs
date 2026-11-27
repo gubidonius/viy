@@ -1165,3 +1165,32 @@ fn always_for_a_command_outside_the_sandbox_saves_a_narrow_prefix_or_none() {
         assert_eq!(p(cmd, proposed), None, "{cmd}");
     }
 }
+
+/// kb d198: what "yes for this chat" may cover, by its words.
+#[test]
+fn this_chat_takes_scripts_by_path_after_one_absolute_cd() {
+    for cmd in [
+        "./e2e.sh --link",
+        "proxy/tools/e2e-client.sh --link",
+        "cd /home/u/proj && proxy/tools/e2e-client.sh --link",
+        "./a.sh && ./b.sh",
+    ] {
+        assert!(this_chat_ok(cmd), "{cmd}");
+    }
+    for cmd in [
+        "e2e.sh",
+        "npm test",
+        "./a.sh; ./b.sh",
+        "./a.sh || ./b.sh",
+        "./a.sh | tee log",
+        "cd /a || cd /b && cd tools && ./run.sh",
+        "cd /a && cd tools && ./run.sh",
+        "cd tools && ./run.sh",
+        "cd /a/../b && ./run.sh",
+        "cd - && ./run.sh",
+        "X=1 ./run.sh",
+        "cd /a",
+    ] {
+        assert!(!this_chat_ok(cmd), "{cmd}");
+    }
+}

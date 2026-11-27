@@ -399,6 +399,14 @@ impl<W: Write> JsonEvents<W> {
 
 /// The answers `question` takes, in the order its choices list them.
 fn answers(question: &Question) -> Vec<Answer> {
+    let mut answers = choice_answers(question);
+    if question.this_chat {
+        answers.push(Answer::ThisChat);
+    }
+    answers
+}
+
+fn choice_answers(question: &Question) -> Vec<Answer> {
     match question.choices {
         Choices::YesNo => vec![Answer::Yes, Answer::No],
         Choices::YesNoAlways => vec![Answer::Yes, Answer::No, Answer::Always],
@@ -423,6 +431,7 @@ pub fn parse_answer(word: &str) -> Option<Answer> {
         "yes" => Some(Answer::Yes),
         "no" => Some(Answer::No),
         "always" => Some(Answer::Always),
+        "this chat" => Some(Answer::ThisChat),
         "cancel" => Some(Answer::Cancel),
         other => other
             .strip_prefix("option ")
@@ -439,6 +448,7 @@ fn answer_name(answer: Answer) -> String {
         Answer::Yes => "yes".into(),
         Answer::No => "no".into(),
         Answer::Always => "always".into(),
+        Answer::ThisChat => "this chat".into(),
         Answer::Cancel => "cancel".into(),
         Answer::Pick(n) => format!("option {}", u64::from(n) + 1),
     }

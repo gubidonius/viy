@@ -226,6 +226,9 @@ pub struct Chat {
     pub(crate) sandbox_net_allow: String,
     /// Refusals in a row this turn; three stop it.
     denials: usize,
+    /// Commands the user said yes to outside the sandbox for the rest of
+    /// this chat (kb d198), by their text.
+    for_chat: std::collections::HashMap<String, tools::ForChat>,
     /// Why the turn was stopped, once it was.
     abort_turn: Option<String>,
     /// Whether bubblewrap works here, probed at the first command.
@@ -463,6 +466,7 @@ impl Chat {
             sandbox_net_allow: cfg.get("SANDBOX_NET_ALLOW").unwrap_or_default().to_string(),
             parallel_tools: cfg.get("TOOLS_PARALLEL").unwrap_or("1") == "1",
             denials: 0,
+            for_chat: std::collections::HashMap::new(),
             abort_turn: None,
             sandbox_check: None,
             turn_user: None,
@@ -791,6 +795,7 @@ impl Chat {
                     reason: Vec::new(),
                     options: Vec::new(),
                     always_waits: false,
+                    this_chat: false,
                 };
                 if ctx.ask(&question).await != Answer::Yes {
                     return false;

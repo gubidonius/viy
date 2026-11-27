@@ -60,6 +60,7 @@ pub use plain::plain_pipeline;
 pub use plain::plain_segments;
 pub use plain::prefix_for;
 pub use plain::rules_allow_net;
+pub use plain::this_chat_ok;
 pub use plain::unsandboxed_prefix_ok;
 pub use plain::unsandboxed_prefixes;
 pub use review::REVIEW_PRIVATE_GIT;

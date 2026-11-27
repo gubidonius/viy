@@ -470,7 +470,8 @@ impl Chat {
             return false;
         };
         let timeout = 20;
-        let script = remote::box_command(&approve::recover::recover_script(&targets), timeout);
+        let script =
+            remote::box_command(&approve::recover::recover_script(&targets, None), timeout);
         let runner = std::sync::Arc::clone(&self.ssh_runner);
         let ran = runner
             .run(

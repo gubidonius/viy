@@ -39,6 +39,11 @@ pub struct Question {
     /// the chat, it could send data to a host nobody trusted (kb d196).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_waits: bool,
+    /// [`Answer::ThisChat`] is offered too: yes, and the same request is
+    /// yes for the rest of this chat (a command run outside the sandbox,
+    /// kb d195; Codex's `ApprovedForSession`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub this_chat: bool,
 }
 
 impl Question {
@@ -53,6 +58,7 @@ impl Question {
             reason: Vec::new(),
             options: Vec::new(),
             always_waits: false,
+            this_chat: false,
         }
     }
 
@@ -92,6 +98,14 @@ impl Question {
     /// (rp's `pod._ask` when the default is yes), `[y/N/a=always]`, and
     /// for a pick rp's `/rewind` `[1-3, Enter = 3, q = cancel]`.
     pub fn hint(&self) -> String {
+        let hint = self.choices_hint();
+        if self.this_chat {
+            return format!("{}/c=this chat]", hint.trim_end_matches(']'));
+        }
+        hint
+    }
+
+    fn choices_hint(&self) -> String {
         match (self.choices, self.default) {
             (Choices::Pick, default) => {
                 let enter = match default {
@@ -153,6 +167,9 @@ pub enum Answer {
     No,
     /// Yes, and remember it (only offered with [`Choices::YesNoAlways`]).
     Always,
+    /// Yes, and the same request is yes for the rest of this chat (only
+    /// offered with [`Question::this_chat`]).
+    ThisChat,
     /// Call the whole thing off (only with [`Choices::YesNoCancel`];
     /// Codex's `ReviewDecision::Abort`).
     Cancel,

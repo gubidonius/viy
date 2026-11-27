@@ -128,6 +128,7 @@ const WIDGETS: &[(&str, Show)] = &[
                 unattended: Answer::No,
                 options: Vec::new(),
                 always_waits: false,
+                this_chat: false,
                 reason: vec![NoticeEvent {
                     level: NoticeLevel::Warn,
                     code: "test".into(),

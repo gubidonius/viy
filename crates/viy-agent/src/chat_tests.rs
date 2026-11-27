@@ -3336,6 +3336,18 @@ async fn a_delete_git_can_undo_runs_without_the_question() {
     let (r, asked) = shell_in(&mut d, "normal", &args, &[Answer::No]).await;
     assert_eq!(asked.len(), 1, "{r}");
     assert!(ws.join("new.txt").exists());
+    // a repository whose config changed while the model was at work could
+    // run a filter of the model's: git is not run there, and it asks
+    std::fs::write(ws.join("b.txt"), "b").unwrap();
+    git(&["add", "b.txt"]);
+    git(&["commit", "-q", "-m", "b"]);
+    let window = d.chat.work_log.begin().unwrap();
+    git(&["config", "x.y", "z"]);
+    drop(window);
+    args.insert("command".into(), json!("rm -f b.txt"));
+    let (r, asked) = shell_in(&mut d, "normal", &args, &[Answer::No]).await;
+    assert_eq!(asked.len(), 1, "{r}");
+    assert!(ws.join("b.txt").exists());
 }
 
 /// A scratch folder with a file in it, outside any git repository.
@@ -3343,4 +3355,131 @@ fn tempfile_dir() -> ScratchDir {
     let s = ScratchDir::new("escalation-tmp").unwrap();
     std::fs::write(s.path().join("f"), "f").unwrap();
     s
+}
+
+/// kb d198: "this chat" runs the same command unasked for the rest of the
+/// chat; with untrusted text in it (its own output is), only while nothing
+/// in the workspace changed since its last run.
+#[tokio::test]
+async fn this_chat_runs_the_same_command_unasked_while_the_workspace_stays_as_it_was() {
+    use crate::chat::tools::FOR_CHAT_LAPSED;
+    use crate::chat::tools::THIS_CHAT_SAID;
+    let (mut d, _s) = escalation_chat();
+    let ws = d.chat.places.workspace.clone();
+    let model_writes = |d: &mut Direct, name: &str, text: &str| {
+        // A model's next write comes a request later, past the clock tick
+        // a ctime is taken from.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let window = d.chat.work_log.begin().unwrap();
+        std::fs::write(ws.join(name), text).unwrap();
+        std::fs::set_permissions(
+            ws.join(name),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        drop(window);
+    };
+    let runs = || std::fs::read_to_string(ws.join("runs")).unwrap_or_default();
+    model_writes(&mut d, "helper.sh", "#!/bin/sh\necho one >> runs\n");
+    model_writes(&mut d, "e2e.sh", "#!/bin/sh\n./helper.sh\n");
+    let e2e = escalated("./e2e.sh --link", "to test the tunnel", None);
+    let (r, asked) = shell_in(&mut d, "normal", &e2e, &[Answer::ThisChat]).await;
+    assert_eq!(r["exit_code"], 0, "{r}");
+    assert!(asked[0].this_chat);
+    assert!(
+        said(&asked[0]).contains(&THIS_CHAT_SAID),
+        "{:?}",
+        said(&asked[0])
+    );
+    // its output is untrusted text; with the workspace as it left it, the
+    // same command runs unasked, in any mode
+    assert!(d.chat.web_taint.is_some());
+    for mode in ["normal", "auto-yes"] {
+        let (r, asked) = shell_in(&mut d, mode, &e2e, &[]).await;
+        assert!(asked.is_empty(), "{asked:?}");
+        assert_eq!(r["exit_code"], 0, "{r}");
+    }
+    assert_eq!(runs(), "one\none\none\n");
+    // another command still asks
+    let (_, asked) = shell_in(
+        &mut d,
+        "normal",
+        &escalated("./e2e.sh", "", None),
+        &[Answer::No],
+    )
+    .await;
+    assert_eq!(asked.len(), 1);
+    // the model changes a helper the command does not name: it asks again
+    model_writes(&mut d, "helper.sh", "#!/bin/sh\necho two >> runs\n");
+    let (r, asked) = shell_in(&mut d, "normal", &e2e, &[Answer::No]).await;
+    assert_eq!(r["declined"], true, "{r}");
+    assert!(
+        said(&asked[0]).contains(&FOR_CHAT_LAPSED),
+        "{:?}",
+        said(&asked[0])
+    );
+    // a new yes for this chat holds from its run on
+    let (_, asked) = shell_in(&mut d, "normal", &e2e, &[Answer::ThisChat]).await;
+    assert_eq!(asked.len(), 1);
+    let (_, asked) = shell_in(&mut d, "normal", &e2e, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    // without untrusted text, the yes holds whatever the model changed
+    model_writes(&mut d, "helper.sh", "#!/bin/sh\necho three >> runs\n");
+    d.chat.web_taint = None;
+    let (_, asked) = shell_in(&mut d, "normal", &e2e, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(runs(), "one\none\none\ntwo\ntwo\nthree\n");
+    // never offered for a destructive command, nor one that runs code it
+    // does not name
+    std::fs::create_dir_all(ws.join("data")).unwrap();
+    std::fs::write(ws.join("data/x"), "x").unwrap();
+    for cmd in [
+        "rm -rf data",
+        "sh e2e.sh",
+        "make test",
+        "npm test",
+        "vitest run",
+        "X=1 ./e2e.sh",
+        "/usr/bin/env ./e2e.sh",
+        "./e2e.sh | tee log",
+    ] {
+        let (_, asked) = shell_in(&mut d, "normal", &escalated(cmd, "", None), &[Answer::No]).await;
+        assert!(!asked[0].this_chat, "{cmd}");
+    }
+}
+
+/// kb d198: a script in a read-write mount is covered, and a change there
+/// under untrusted text ends the yes as one in the workspace does.
+#[tokio::test]
+async fn this_chat_looks_for_changes_in_read_write_mounts_too() {
+    use crate::chat::tools::FOR_CHAT_LAPSED;
+    let (mut d, _s) = escalation_chat();
+    let lent = viy_testkit::scratch::ScratchDir::new("this-chat-mount").unwrap();
+    let script = lent.path().join("deploy.sh");
+    std::fs::write(&script, "#!/bin/sh\necho one\n").unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    d.chat
+        .files
+        .mounts
+        .push(viy_tools::mounts::Mount::new(lent.path(), true));
+    let cmd = format!("{}", script.display());
+    let deploy = escalated(&cmd, "to deploy", None);
+    let (r, asked) = shell_in(&mut d, "normal", &deploy, &[Answer::ThisChat]).await;
+    assert_eq!(r["exit_code"], 0, "{r}");
+    assert!(asked[0].this_chat);
+    let (_, asked) = shell_in(&mut d, "normal", &deploy, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    std::fs::write(&script, "#!/bin/sh\necho two\n").unwrap();
+    let (_, asked) = shell_in(&mut d, "normal", &deploy, &[Answer::No]).await;
+    assert_eq!(asked.len(), 1);
+    assert!(
+        said(&asked[0]).contains(&FOR_CHAT_LAPSED),
+        "{:?}",
+        said(&asked[0])
+    );
+    // read-only, the folder is not covered at all
+    d.chat.files.mounts[0].rw = false;
+    let (_, asked) = shell_in(&mut d, "normal", &deploy, &[Answer::No]).await;
+    assert!(!asked[0].this_chat);
 }

@@ -236,6 +236,8 @@ impl Questions {
             KeyCode::Char('y' | 'Y') => Answer::Yes,
             KeyCode::Char('n' | 'N') => Answer::No,
             KeyCode::Char('a' | 'A') if question.choices == Choices::YesNoAlways => Answer::Always,
+            // The widest yes: never from a key typed into a draft.
+            KeyCode::Char('c' | 'C') if question.this_chat && !draft => Answer::ThisChat,
             KeyCode::Char('q' | 'Q') | KeyCode::Esc if cancels => Answer::Cancel,
             KeyCode::Enter if key.modifiers.is_empty() && !draft => question.default,
             KeyCode::BackTab => {
@@ -484,6 +486,7 @@ pub fn answer_word(answer: Answer) -> String {
         Answer::Yes => "y".into(),
         Answer::No => "n".into(),
         Answer::Always => "a".into(),
+        Answer::ThisChat => "c".into(),
         Answer::Cancel => "q".into(),
         Answer::Pick(n) => (u64::from(n) + 1).to_string(),
     }
@@ -541,6 +544,9 @@ fn keys_spans(question: &Question, armed: bool, shown: bool) -> Vec<Span<'static
             "a",
             format!("always{}", mark(question.default == Answer::Always)),
         ));
+    }
+    if question.this_chat {
+        keys.push(("c", "this chat".into()));
     }
     if question.choices == Choices::YesNoCancel {
         keys.push(("q", "cancel".into()));

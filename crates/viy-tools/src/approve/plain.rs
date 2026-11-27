@@ -364,6 +364,45 @@ pub fn unsandboxed_prefix_ok(p: &[String]) -> bool {
         && !NO_UNSANDBOXED_WRAPPERS.contains(&prog)
 }
 
+/// Whether "yes for this chat" may cover `cmd` (kb d198), as far as its
+/// words tell: a plain command of programs named by a path (`./e2e.sh`,
+/// `proxy/tools/run`) joined by `&&`, after at most one `cd` to an absolute
+/// folder, no variable assignment, and at least one such program. No bare program name: a shell, interpreter,
+/// build, test, package or network tool runs code named elsewhere. The
+/// caller checks that the scripts lie where the walk for changes looks.
+pub fn this_chat_ok(cmd: &str) -> bool {
+    let Some(p) = plain_pipeline(cmd) else {
+        return false;
+    };
+    // Only `&&`: with `||` or `;` the script that runs could be another
+    // than the one the caller checked.
+    if p.ops.iter().any(|o| *o != Op::And) {
+        return false;
+    }
+    let mut programs = 0;
+    for (i, seg) in p.segments.iter().enumerate() {
+        let Some(first) = seg.first() else {
+            return false;
+        };
+        if first == "cd" {
+            // One, first, to an absolute folder: no CDPATH, `-` or `..`.
+            let [_, dir] = seg.as_slice() else {
+                return false;
+            };
+            let plain = dir.starts_with('/') && !dir.split('/').any(|c| c == "." || c == "..");
+            if i != 0 || !plain {
+                return false;
+            }
+            continue;
+        }
+        if !first.contains('/') || first.contains('=') {
+            return false;
+        }
+        programs += 1;
+    }
+    programs > 0
+}
+
 /// Whether every segment of a plain command starts with an allowed prefix.
 pub fn rules_allow_net(cmd: &str, rules: &[Vec<String>]) -> bool {
     let Some(segments) = plain_segments(cmd) else {

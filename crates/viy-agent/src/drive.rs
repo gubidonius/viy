@@ -88,6 +88,7 @@ impl Scenario {
                     Some("y") => Answer::Yes,
                     Some("n") => Answer::No,
                     Some("a") => Answer::Always,
+                    Some("c") => Answer::ThisChat,
                     Some("q") => Answer::Cancel,
                     other => {
                         return Err(format!(

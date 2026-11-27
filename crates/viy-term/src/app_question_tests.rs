@@ -556,3 +556,53 @@ fn a_secret_the_engine_stopped_waiting_for_goes_unanswered() {
     f.key(KeyCode::Char('3'));
     assert_eq!(f.ops(), []);
 }
+
+/// kb d198: an unsandboxed command's box offers "this chat" as `c`, and
+/// `c` answers it; a box without it takes no `c`.
+#[test]
+fn c_answers_this_chat_where_the_box_offers_it() {
+    let mut f = fixture(60, 12);
+    f.app.event(started("run the test"));
+    let mut q = Question::yes_no(
+        Some(QuestionKind::Unsandboxed),
+        "  run it outside the sandbox?",
+    );
+    q.always_waits = true;
+    q.this_chat = true;
+    ask(&mut f, "q1", q);
+    let screen = f.screen();
+    assert!(
+        screen
+            .iter()
+            .any(|l| l.contains("run it outside the sandbox? [y/N/c=this chat]")),
+        "{screen:?}"
+    );
+    assert!(
+        screen.iter().any(|l| l.contains("[c] this chat")),
+        "{screen:?}"
+    );
+    f.wait();
+    f.key(KeyCode::Char('c'));
+    assert_eq!(answers(&f.ops()), [("q1".to_string(), Answer::ThisChat)]);
+    // the widest yes is never a key typed into a draft
+    let mut q = Question::yes_no(
+        Some(QuestionKind::Unsandboxed),
+        "  run it outside the sandbox?",
+    );
+    q.this_chat = true;
+    ask(&mut f, "q3", q);
+    f.screen();
+    f.wait();
+    f.key(KeyCode::Char('x'));
+    f.wait();
+    f.key(KeyCode::Char('c'));
+    assert_eq!(answers(&f.ops()), []);
+    f.wait();
+    f.key(KeyCode::Char('n'));
+    assert_eq!(answers(&f.ops()), [("q3".to_string(), Answer::No)]);
+    ask(&mut f, "q2", network());
+    f.screen();
+    f.wait();
+    f.key(KeyCode::Char('c'));
+    assert_eq!(answers(&f.ops()), []);
+}

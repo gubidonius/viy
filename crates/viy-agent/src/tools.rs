@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
 use regex::Regex;
 use serde_json::Map;
@@ -162,16 +163,96 @@ pub(crate) fn args_ok(raw: &str) -> bool {
 /// home (kb d195; 240-300 ms here, kb f203).
 pub(crate) const HOST_VIEW_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Whether every delete in `cmd` is one git can undo or a build makes again
-/// (kb d197), the command starting in `ws`; git runs off the async thread.
-pub(crate) async fn recoverable(ws: &Path, cmd: &str) -> bool {
-    let Some(targets) = approve::recover::rm_targets(cmd) else {
-        return false;
+/// What the escalation question says "this chat" does (kb d198).
+pub const THIS_CHAT_SAID: &str = "  this chat (c): this same command runs unasked for the rest of \
+     this chat; with untrusted text in it, only while nothing in the workspace changes between \
+     its runs";
+/// Said when a command runs by the user's yes for this chat.
+pub const FOR_CHAT_SAID: &str = "  outside the sandbox: you said yes to this command for this chat";
+/// Said when that yes no longer holds.
+pub const FOR_CHAT_LAPSED: &str = "  you said yes to this command for this chat, but the workspace \
+     changed since its last run, and untrusted text is in the chat";
+/// Said when viy could not tell.
+pub const FOR_CHAT_UNKNOWN: &str = "  you said yes to this command for this chat, but viy could \
+     not tell whether the workspace changed since its last run (too big to look through in 2 s, \
+     or a folder it cannot read), and untrusted text is in the chat";
+
+/// How long the walk of the workspace for a change may take; past it, the
+/// yes for this chat does not hold.
+const FOR_CHAT_WALK: Duration = Duration::from_secs(2);
+
+/// A command the user said yes to outside the sandbox for the rest of the
+/// chat (kb d198; Codex's `ApprovedForSession`, kept by the command's
+/// text). Its run's output is untrusted text, so the chat soon has some:
+/// from then on it holds only while nothing in the workspace (and the
+/// read-write mounts) changed since its last run, since a script reaches
+/// helpers, configs and code it does not name, and an injected page could
+/// have the model change any of them.
+#[derive(Debug, Clone)]
+pub(crate) struct ForChat {
+    /// When its last run ended.
+    since: SystemTime,
+}
+
+/// What a walk for changes found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Walked {
+    Unchanged,
+    Changed,
+    /// Past [`FOR_CHAT_WALK`], or a folder it could not read.
+    Unknown,
+}
+
+/// Whether anything under `roots` was made, changed or removed at or after
+/// `since` (its ctime, which no command can set back). A ctime comes from
+/// the kernel's coarse clock, up to a tick (1-10 ms) behind: the model's
+/// next write is a whole request after the run, and nothing of the
+/// sandbox's outlives its command (bwrap's own pid namespace). `.git`
+/// folders (read-only in the sandbox from the command after the one that
+/// made them, which changed their parent) and viy's own `.viy`/`.rpctl`
+/// are not looked into; symbolic links are not followed.
+fn changed_since(roots: &[PathBuf], since: SystemTime) -> Walked {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(since) = since.duration_since(SystemTime::UNIX_EPOCH) else {
+        return Walked::Unknown;
     };
-    let ws = ws.to_path_buf();
-    tokio::task::spawn_blocking(move || approve::recover::recoverable_here(&ws, &targets))
-        .await
-        .unwrap_or(false)
+    let after = |m: &std::fs::Metadata| {
+        let ctime = Duration::new(
+            u64::try_from(m.ctime()).unwrap_or(0),
+            u32::try_from(m.ctime_nsec()).unwrap_or(0),
+        );
+        ctime >= since
+    };
+    let deadline = Instant::now() + FOR_CHAT_WALK;
+    let mut dirs = roots.to_vec();
+    while let Some(dir) = dirs.pop() {
+        if Instant::now() > deadline {
+            return Walked::Unknown;
+        }
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if after(&m) => return Walked::Changed,
+            Ok(_) => {}
+            Err(_) => return Walked::Unknown,
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Walked::Unknown;
+        };
+        for e in entries {
+            let Ok(m) = e.and_then(|e| e.metadata().map(|m| (e, m))) else {
+                return Walked::Unknown;
+            };
+            let (e, m) = m;
+            if m.is_dir() {
+                let name = e.file_name();
+                if name != ".git" && name != ".viy" && name != ".rpctl" {
+                    dirs.push(e.path());
+                }
+            } else if after(&m) {
+                return Walked::Changed;
+            }
+        }
+    }
+    Walked::Unchanged
 }
 
 /// run_shell's `sandbox_permissions` for a run outside the sandbox (Codex's
@@ -287,6 +368,63 @@ pub(crate) async fn reviewed(
 }
 
 impl Chat {
+    /// Whether "yes for this chat" may cover `cmd` (kb d198): it runs
+    /// only scripts named by their path ([`approve::this_chat_ok`]), each
+    /// in the workspace or a read-write mount (`roots`), which the walk for
+    /// changes looks through.
+    async fn this_chat_ok(&mut self, cmd: &str, roots: &[PathBuf]) -> bool {
+        if !approve::this_chat_ok(cmd) {
+            return false;
+        }
+        let roots: Vec<PathBuf> = roots
+            .iter()
+            .filter_map(|r| std::fs::canonicalize(r).ok())
+            .collect();
+        let inside = |f: &Path| {
+            std::fs::canonicalize(f).is_ok_and(|f| roots.iter().any(|r| f.starts_with(r)))
+        };
+        // Each program word, from the folder the `cd`s before it lead to.
+        let Some(p) = approve::plain_pipeline(cmd) else {
+            return false;
+        };
+        let mut cwd = self.places.workspace.clone();
+        for seg in &p.segments {
+            if seg[0] == "cd" {
+                cwd = cwd.join(&seg[1]);
+            } else if !inside(&cwd.join(&seg[0])) {
+                return false;
+            }
+        }
+        // And whatever else viy finds it would run.
+        let paths = self.command_paths().await;
+        let files = crate::shell::run_files(cmd, &self.places.workspace, &self.places.home, &paths);
+        files.iter().all(|f| inside(f))
+    }
+
+    /// Whether every delete in `cmd` is one git can undo or a build makes again
+    /// (kb d197), the command starting in `ws`: git runs only in a repository
+    /// whose `.git` was not made or changed while the model was at work, off
+    /// the async thread. Without the log of when the model works, no.
+    pub(crate) async fn recoverable(&self, ws: &Path, cmd: &str) -> bool {
+        let Some(targets) = approve::recover::rm_targets(cmd) else {
+            return false;
+        };
+        if self.work_log_failed {
+            return false;
+        }
+        let Ok(windows) = self.work_log.windows() else {
+            return false;
+        };
+        let ws = ws.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let model_wrote =
+                |p: &Path| !crate::shell::written_in(&[p.to_path_buf()], &windows).is_empty();
+            approve::recover::recoverable_here(&ws, &targets, &model_wrote)
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     /// The rules file this chat's network decisions read and "always"
     /// writes: viy's own (kb d090).
     fn rules_path(&self) -> PathBuf {
@@ -804,7 +942,7 @@ impl Chat {
             };
             // kb d197: deletes git can undo ask nothing.
             let recoverable_delete = approve::destructive_reason(&cmd, Some(&ws)).is_some()
-                && recoverable(&ws, &cmd).await;
+                && self.recoverable(&ws, &cmd).await;
             let facts = Facts {
                 command: &cmd,
                 needs_network: need_net,
@@ -1121,7 +1259,7 @@ impl Chat {
         // the sandbox's workspace only for a sandboxed command). A delete git
         // can undo is none (kb d197).
         let destructive = match approve::destructive_reason(cmd, None) {
-            Some(_) if recoverable(&ws, cmd).await => None,
+            Some(_) if self.recoverable(&ws, cmd).await => None,
             other => other,
         };
         // The toolbox's tools, by name: labelled, and on its PATH.
@@ -1136,6 +1274,33 @@ impl Chat {
             && changed.is_none()
             && destructive.is_none()
             && approve::rules_allow_net(cmd, &rules);
+        // kb d198: the user said yes to this command for this chat; with
+        // untrusted text in it, only while the workspace is as its last run
+        // left it.
+        let roots: Vec<PathBuf> = std::iter::once(ws.clone())
+            .chain(
+                self.files
+                    .mounts
+                    .iter()
+                    .filter(|m| m.rw)
+                    .map(|m| m.path.clone()),
+            )
+            .collect();
+        let chat_ok = destructive.is_none() && self.this_chat_ok(cmd, &roots).await;
+        let mut for_chat = false;
+        let mut walked = Walked::Unchanged;
+        if !by_rule
+            && chat_ok
+            && let Some(since) = self.for_chat.get(cmd).map(|a| a.since)
+        {
+            if taint.is_some() {
+                let roots = roots.clone();
+                walked = tokio::task::spawn_blocking(move || changed_since(&roots, since))
+                    .await
+                    .unwrap_or(Walked::Unknown);
+            }
+            for_chat = walked == Walked::Unchanged;
+        }
         let line = |level, text: String| NoticeEvent {
             level,
             code: "run_shell".into(),
@@ -1151,6 +1316,8 @@ impl Chat {
                     rules_path.display()
                 ),
             );
+        } else if for_chat {
+            notice(ctx, NoticeLevel::Info, "run_shell", FOR_CHAT_SAID);
         } else {
             let prefixes = approve::unsandboxed_prefixes(cmd, proposed.as_deref());
             let prompt = "  run it outside the sandbox?";
@@ -1161,6 +1328,9 @@ impl Chat {
             // Only the user answers: it runs as them, with their files and
             // network (kb d195: never a chat mode, never the reviewer).
             q.always_waits = true;
+            // Never for a destructive command (rp's rule for "always"), nor
+            // one that runs code it does not name (kb d198).
+            q.this_chat = chat_ok;
             q.reason.push(line(
                 NoticeLevel::Warn,
                 "  [outside the sandbox] the model asks to run this as you, with your files and \
@@ -1213,8 +1383,22 @@ impl Chat {
                     format!("  always saves: unsandboxed-allow {}", shown.join(", ")),
                 ));
             }
+            match walked {
+                Walked::Changed => q
+                    .reason
+                    .push(line(NoticeLevel::Warn, FOR_CHAT_LAPSED.into())),
+                Walked::Unknown => q
+                    .reason
+                    .push(line(NoticeLevel::Warn, FOR_CHAT_UNKNOWN.into())),
+                Walked::Unchanged => {}
+            }
+            if q.this_chat {
+                q.reason
+                    .push(line(NoticeLevel::Info, THIS_CHAT_SAID.into()));
+            }
             match ctx.ask(&q).await {
                 Answer::Yes => {}
+                Answer::ThisChat if q.this_chat => for_chat = true,
                 Answer::Always if prefixes.is_some() => {
                     for p in prefixes.into_iter().flatten() {
                         if rules.contains(&p) {
@@ -1256,7 +1440,13 @@ impl Chat {
         } else {
             crate::toolbox::with_path(&base, &kit)
         };
-        let ran = match self.run_for_model_unsandboxed(cmd, timeout, path).await {
+        let ran = self.run_for_model_unsandboxed(cmd, timeout, path).await;
+        if for_chat {
+            // What it changed itself does not count against it.
+            let since = SystemTime::now();
+            self.for_chat.insert(cmd.to_string(), ForChat { since });
+        }
+        let ran = match ran {
             Ok(r) => r,
             Err(e) => {
                 card.detail = Some("failed".into());

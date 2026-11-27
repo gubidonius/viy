@@ -327,6 +327,7 @@ fn caller_answers_picks_and_order() {
         reason: Vec::new(),
         options: vec!["a".into(), "b".into()],
         always_waits: false,
+        this_chat: false,
     };
     for id in ["q10", "q9"] {
         let none = json
@@ -362,4 +363,20 @@ fn caller_answers_picks_and_order() {
     assert_eq!(first["type"], "question.requested");
     assert_eq!(first["answers"], json!(["option 1", "option 2", "no"]));
     assert_eq!(first["default"], "option 1");
+}
+
+/// kb d198: "this chat" is a word the caller may answer with, only where
+/// the question offers it.
+#[test]
+fn this_chat_is_answered_only_where_offered() {
+    let mut q = Question::yes_no(
+        Some(QuestionKind::Unsandboxed),
+        "run it outside the sandbox?",
+    );
+    assert_eq!(parse_answer("this chat"), Some(Answer::ThisChat));
+    assert!(!offers(&q, Answer::ThisChat));
+    q.this_chat = true;
+    assert!(offers(&q, Answer::ThisChat));
+    assert_eq!(answer_name(Answer::ThisChat), "this chat");
+    assert_eq!(q.hint(), "[y/N/c=this chat]");
 }

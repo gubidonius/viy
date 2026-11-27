@@ -543,6 +543,7 @@ impl<'a> Creation<'a> {
             reason: Vec::new(),
             options: Vec::new(),
             always_waits: false,
+            this_chat: false,
         };
         let Some(asking) = (self.user.ask)(&question) else {
             let shown = if default { "yes" } else { "no" };
