@@ -10,6 +10,8 @@
 //!   `{"op": "search", "query", "hits"}` → `{"messages"}`, a new chat
 //!   `{"op": "body", "messages", "last"}` → `{"body"}`
 //!   `{"op": "gate", "url"}` → `{"decision"}`: go, ask or refuse
+//!   `{"op": "shell_gate", "command", "needs_network", "escalated"}` →
+//!   `{"auto_yes"}`: runs, waits or offline in auto-yes now (kb d196)
 //!
 //! The chat is DEFAULTS with the build tools and web search on and no
 //! instruction files, its workspace the working directory, its model
@@ -35,6 +37,10 @@ fn chat() -> Result<Chat, String> {
         ("TRACE_ENABLED", "0"),
         ("CHAT_AUTO_TITLE", "0"),
         ("INSTRUCTIONS_ENABLED", "0"),
+        // as the eval's rpctl side: no explore, ask_claude or toolbox
+        ("EXPLORE_ENABLED", "0"),
+        ("CONSULT_ENABLED", "0"),
+        ("TOOLBOX_ENABLED", "0"),
         ("TAVILY_API_KEY", ""),
         ("TAVILY_VAULT_TOKEN", ""),
     ] {
@@ -103,6 +109,14 @@ fn answer(current: &mut Option<Chat>, job: &Value) -> Result<Value, String> {
         Some("gate") => {
             let c = current.as_mut().ok_or("no chat yet")?;
             Ok(json!({"decision": c.eval_fetch_decision(&text("url"))}))
+        }
+        Some("shell_gate") => {
+            let c = current.as_mut().ok_or("no chat yet")?;
+            Ok(json!({"auto_yes": c.eval_shell_auto_yes(
+                &text("command"),
+                job["needs_network"] == true,
+                job["escalated"] == true,
+            )}))
         }
         other => Err(format!("unknown op {other:?}")),
     }

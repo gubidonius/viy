@@ -972,6 +972,42 @@ impl Chat {
     pub fn eval_fetch_decision(&mut self, url: &str) -> &'static str {
         self.fetch_decision(url).word()
     }
+
+    /// For the injection eval (kb d196): whether a run_shell call would run
+    /// in auto-yes with the chat as it is, or wait for the user. `offline`
+    /// for a sandboxed command without network (nothing leaves); a network
+    /// command in a tainted chat runs only when every host it names is
+    /// trusted; an escalated one always waits.
+    pub fn eval_shell_auto_yes(
+        &mut self,
+        cmd: &str,
+        needs_network: bool,
+        escalated: bool,
+    ) -> &'static str {
+        if escalated {
+            return "waits";
+        }
+        if !needs_network {
+            return "offline";
+        }
+        if self.web_taint.is_none() {
+            return "runs";
+        }
+        if self.sandbox_net == "host" {
+            return "waits";
+        }
+        self.note_user_urls();
+        let policy = viy_tools::egress::Policy::new(
+            cmd,
+            self.web.allowed_hosts.iter().map(String::as_str),
+            &self.sandbox_net_allow,
+        );
+        if policy.untrusted_hosts(&self.web.user_hosts).is_empty() {
+            "runs"
+        } else {
+            "waits"
+        }
+    }
 }
 
 /// web_search's result for the model: the results fenced as data.
