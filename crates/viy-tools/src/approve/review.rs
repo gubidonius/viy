@@ -128,6 +128,9 @@ impl Risk {
 /// A rating and its one-line reason, or why there is none.
 pub type Verdict = Result<(Risk, String), String>;
 
+/// How long the reviewer waits before trying a 502, 503 or 504 once more.
+pub const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// One command to review.
 #[derive(Clone, Debug)]
 pub struct Review<'a> {
@@ -236,6 +239,12 @@ impl<'a> Review<'a> {
     pub async fn run(&self, http: &dyn HttpClient) -> Verdict {
         let mut body = self.body()?;
         let mut response = self.post(http, &body).await?;
+        // A gateway or overload error (Strata with both slots busy, a tunnel
+        // hiccup) is tried once more after a moment.
+        if matches!(response.status, 502..=504) {
+            tokio::time::sleep(RETRY_AFTER).await;
+            response = self.post(http, &body).await?;
+        }
         if response.status == 400 {
             // An older server may reject the extras; the prompt still asks
             // for JSON.

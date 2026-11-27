@@ -316,7 +316,7 @@ impl Chat {
             // lent with full, the command has the server's own internet
             network: !host.boxed,
         };
-        let (refusal, verdict) = self.review_remote(&host, rcmd).await;
+        let (refusal, verdict, low) = self.review_remote(&host, rcmd).await;
         reason.push(verdict);
         if let Some(refusal) = refusal {
             for r in reason {
@@ -326,22 +326,23 @@ impl Chat {
             card.detail = Some("denied".into());
             return (refusal, card);
         }
-        if !host.boxed
-            && let Some(taint) = &self.web_taint
-        {
-            // kb d196: lent with full, the command has the server's internet.
+        // kb d196, as Gregory chose on 2026-08-13: lent with full, the command
+        // has the server's internet, so with untrusted text in the chat no
+        // mode answers it unless the reviewer rated it low.
+        let waits = !host.boxed && self.web_taint.is_some() && !low;
+        if waits && let Some(taint) = &self.web_taint {
             reason.push(line(
                 NoticeLevel::Warn,
                 format!(
-                    "  no chat mode answers this: untrusted text is in this chat ({taint}) and \
-                     {} lends its own internet",
+                    "  no chat mode answers this: untrusted text is in this chat ({taint}), {} \
+                     lends its own internet, and the review was not low",
                     host.alias
                 ),
             ));
         }
         let question = Question {
             reason,
-            always_waits: !host.boxed && self.web_taint.is_some(),
+            always_waits: waits,
             ..Question::yes_no(
                 Some(QuestionKind::Remote),
                 format!("  run it on {}?", host.alias),
@@ -447,7 +448,13 @@ impl Chat {
     /// shown before the question (rp's `_review_remote`), and the refusal
     /// for `critical`: every other verdict, a failed review included, goes
     /// on to the y/N.
-    async fn review_remote(&mut self, host: &Host, rcmd: &str) -> (Option<Value>, NoticeEvent) {
+    /// The reviewer's refusal (critical), the line it says, and whether it
+    /// rated the command low.
+    async fn review_remote(
+        &mut self,
+        host: &Host,
+        rcmd: &str,
+    ) -> (Option<Value>, NoticeEvent, bool) {
         let server = if host.boxed {
             format!(
                 "{} ({}), inside a sandbox there: the server's files are read-only except ~/{}, \
@@ -501,6 +508,7 @@ impl Chat {
                     NoticeLevel::Error,
                     format!("  review: critical -- {reason}. Refused."),
                 ),
+                false,
             ),
             Ok((risk, reason)) => (
                 None,
@@ -512,10 +520,12 @@ impl Chat {
                     },
                     format!("  review: {} -- {reason}", risk.as_str()),
                 ),
+                risk == Risk::Low,
             ),
             Err(why) => (
                 None,
                 say(NoticeLevel::Warn, format!("  review failed: {why}")),
+                false,
             ),
         }
     }

@@ -67,7 +67,16 @@ async fn review_sends_and_decides_as_rpctl() {
         let ws = scratch.path().join(name);
         std::fs::create_dir(&ws).unwrap();
         build(&ws, &case["files"]);
-        let http = FakeHttp::new(case["replies"].as_array().unwrap().iter().map(reply));
+        // viy tries a 502-504 once more (RETRY_AFTER), rpctl does not: the
+        // same reply again for viy's second try, the same verdict expected.
+        let mut replies: Vec<&Value> = case["replies"].as_array().unwrap().iter().collect();
+        let retried = replies
+            .first()
+            .is_some_and(|r| matches!(r["status"].as_u64(), Some(502..=504)));
+        if retried {
+            replies.insert(1, replies[0]);
+        }
+        let http = FakeHttp::new(replies.into_iter().map(reply));
         let requests: Vec<String> = case["users"]
             .as_array()
             .unwrap()
@@ -87,8 +96,13 @@ async fn review_sends_and_decides_as_rpctl() {
         review.server = case["server"].as_str();
         let got = review.run(&http).await;
 
-        let sent = http.sent();
+        let mut sent = http.sent();
         let calls = case["calls"].as_array().unwrap();
+        if retried {
+            // the second try is the first request again
+            assert_eq!(sent[0].body, sent[1].body, "{name}: the retry");
+            sent.remove(1);
+        }
         assert_eq!(sent.len(), calls.len(), "{name}");
         for (request, call) in sent.iter().zip(calls) {
             assert_eq!(request.url, call["url"].as_str().unwrap(), "{name}");
@@ -834,4 +848,26 @@ async fn reviewer_requests_equal_rps_in_the_scenarios() {
             .collect();
         assert_eq!(sent, reviews, "{name}");
     }
+}
+
+/// A gateway or overload error is tried once more (Strata with both slots
+/// busy answered 502 on 2026-08-13); a second one is the error rpctl gives.
+#[tokio::test(start_paused = true)]
+async fn a_502_is_tried_once_more() {
+    let none: Vec<String> = Vec::new();
+    let review = Review::new("http://x", "k", "m", &none, "whoami", Path::new("."));
+    let http = FakeHttp::new([
+        Reply::answer(502, "bad gateway"),
+        ok(r#"{"risk":"low","reason":"ok"}"#),
+    ]);
+    assert_eq!(review.run(&http).await.unwrap().0, Risk::Low);
+    assert_eq!(http.sent().len(), 2);
+    let http = FakeHttp::new([Reply::answer(503, "busy"), Reply::answer(503, "busy")]);
+    assert_eq!(
+        review.run(&http).await,
+        Err("reviewer returned HTTP 503".to_string())
+    );
+    let http = FakeHttp::new([Reply::answer(500, "down")]);
+    assert!(review.run(&http).await.is_err());
+    assert_eq!(http.sent().len(), 1, "a 500 is not tried again");
 }

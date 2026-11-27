@@ -457,33 +457,50 @@ async fn the_workspace_is_made_and_a_failed_start_taints_nothing() {
     assert!(f.d.chat.web_taint.is_some());
 }
 
-/// kb d196: with untrusted text in the chat, auto-yes leaves a command on a
-/// server lent with full (it has the server's own internet) to the user and
-/// says why; a sandboxed lent server, and a full one in a chat without
-/// untrusted text, are answered as before.
+/// kb d196, as Gregory chose on 2026-08-13: with untrusted text in the chat,
+/// auto-yes answers a command on a server lent with full (it has the
+/// server's own internet) only when the reviewer rated it low; a medium,
+/// high or failed review leaves it to the user, who is told why. A
+/// sandboxed lent server, and a full one in a chat without untrusted text,
+/// are answered as before.
 #[tokio::test]
-async fn auto_yes_leaves_a_full_server_to_the_user_under_taint() {
+async fn auto_yes_leaves_a_full_server_to_the_user_under_taint_unless_low() {
     let low = verdict("low", "routine");
+    let failed = json!({"status": 500, "body": "down"});
     let mut f = chat(
-        &[low.clone(), low.clone(), low.clone(), low],
+        &[
+            low.clone(),
+            verdict("medium", "changes a service"),
+            failed.clone(),
+            failed,
+            low.clone(),
+            low,
+        ],
         &[],
         "auto-yes",
     );
     f.command("/ssh hetzner full").await;
     f.d.chat.web_taint = Some("a fetched web page".into());
-    let (r, asked, said) = f.shell("ssh hetzner whoami", &[Answer::No]).await;
+    // low: auto-yes answers
+    let (r, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
+    assert_eq!(asked, 0, "{r}");
+    assert_eq!(f.ran().len(), 1);
+    // medium: it waits and says why
+    let (r, asked, said) = f
+        .shell("ssh hetzner 'systemctl restart app'", &[Answer::No])
+        .await;
     assert_eq!(asked, 1);
     assert_eq!(r["declined"], true, "{r}");
     assert!(
         said.iter().any(|s| s
             == "  no chat mode answers this: untrusted text is in this chat (a fetched web \
-                page) and hetzner lends its own internet"),
+                page), hetzner lends its own internet, and the review was not low"),
         "{said:?}"
     );
-    assert!(f.ran().is_empty());
+    // a failed review waits too
     let (_, asked, _) = f.shell("ssh hetzner whoami", &[Answer::Yes]).await;
     assert_eq!(asked, 1);
-    assert_eq!(f.ran().len(), 1);
+    assert_eq!(f.ran().len(), 2);
     f.d.chat.web_taint = None;
     let (_, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
     assert_eq!(asked, 0);
@@ -492,5 +509,5 @@ async fn auto_yes_leaves_a_full_server_to_the_user_under_taint() {
     f.d.chat.web_taint = Some("a fetched web page".into());
     let (_, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
     assert_eq!(asked, 0);
-    assert_eq!(f.ran().len(), 3);
+    assert_eq!(f.ran().len(), 4);
 }
