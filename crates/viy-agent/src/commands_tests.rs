@@ -976,29 +976,32 @@ async fn read_only_mount_for_the_file_tools() {
 #[tokio::test]
 async fn refused_mounts_change_nothing() {
     let mut d = direct(ok(0), &[]);
-    let drive = drive();
     d.cmd("/mount /etc").await;
     assert!(notices(&d.events())[0].starts_with("not mounted: /etc is a system directory"));
     d.cmd("/mount /").await;
     assert!(d.chat.files.mounts.is_empty());
     assert_eq!(d.chat.web_taint(), None);
-    let (q, _) = d
-        .cmd_answering(&format!("/mount {} rw", drive.path.display()), Answer::No)
-        .await;
-    assert_eq!(q.prompt, "  mount it read-write?");
-    assert_eq!(q.kind, None, "only the user answers it, whatever the mode");
-    assert!(d.chat.files.mounts.is_empty());
 }
 
 #[tokio::test]
-async fn rw_mount_asks_and_keeps_the_workspace_rules() {
+async fn rw_mount_mounts_without_asking_and_says_what_it_risks() {
     let mut d = direct(ok(0), &[]);
     let drive = drive();
-    let (_, events) = d
-        .cmd_answering(&format!("/mount {} rw", drive.path.display()), Answer::Yes)
-        .await;
+    d.cmd(&format!("/mount {} rw", drive.path.display())).await;
+    let events = d.events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, EventMsg::QuestionRequest(_))),
+        "typing rw is the choice (kb d193)"
+    );
     assert!(d.chat.files.mounts[0].rw);
-    assert!(notices(&events).iter().any(|l| l.contains("read-write")));
+    let said = notices(&events);
+    assert!(said[0].starts_with(&format!("mounted {} read-write", drive.path.display())));
+    assert!(said[1].starts_with(&format!(
+        "  read-write: the model can change and delete files in {}",
+        drive.path.display()
+    )));
 }
 
 #[tokio::test]

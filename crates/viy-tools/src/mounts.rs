@@ -1,7 +1,7 @@
 //! Drives the user lends the model with /mount (rpctl's `mounts.py`): a USB
 //! stick, a second disk, or any folder outside the workspace.
 //!
-//! A mount is read-only unless the user types rw and confirms. While it
+//! A mount is read-only unless the user types rw (kb d193). While it
 //! lasts (until /unmount or the end of the chat):
 //! - the file tools accept an absolute path inside it;
 //! - sandboxed commands see it at its own path, read-only or read-write;

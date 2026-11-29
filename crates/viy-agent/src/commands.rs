@@ -24,7 +24,6 @@ use viy_protocol::HistoryItem;
 use viy_protocol::HistoryRewrittenEvent;
 use viy_protocol::ImageInput;
 use viy_protocol::InputPrefillEvent;
-use viy_protocol::NoticeEvent;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Question;
 use viy_protocol::RewriteReason;
@@ -711,22 +710,7 @@ impl Chat {
                 ),
             );
         }
-        if rw {
-            let mut q = Question::yes_no(None, "  mount it read-write?");
-            q.reason.push(NoticeEvent {
-                level: NoticeLevel::Warn,
-                code: "mount".into(),
-                message: format!(
-                    "  read-write: the model can change and delete files in {}. /rewind puts \
-                     back what write_file changed, not what shell commands did, and the drive \
-                     has no other undo.",
-                    path.display()
-                ),
-            });
-            if ctx.ask(&q).await != Answer::Yes {
-                return say(NoticeLevel::Info, "  not mounted".into());
-            }
-        }
+        // Typing `rw` is the choice: it is not asked again (kb d193).
         // The walk runs off the engine's thread; Ctrl-C (the command
         // cancelled) stops it, as rp's KeyboardInterrupt does.
         let stop = Arc::new(AtomicBool::new(false));
@@ -769,6 +753,17 @@ impl Chat {
                 path.display()
             ),
         );
+        if rw {
+            say(
+                NoticeLevel::Warn,
+                format!(
+                    "  read-write: the model can change and delete files in {}. /rewind puts \
+                     back what write_file changed, not what shell commands did, and the drive \
+                     has no other undo.",
+                    path.display()
+                ),
+            );
+        }
         if secrets > 0 {
             say(
                 NoticeLevel::Info,
