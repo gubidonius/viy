@@ -14,7 +14,10 @@ use viy_protocol::TokenCountEvent;
 use viy_testkit::hostile::CORPUS;
 use viy_testkit::hostile::foreign_controls;
 
+use viy_protocol::SecretRequestEvent;
+
 use super::*;
+use crate::question::GUARD;
 use crate::tabtitle;
 use crate::tabtitle::Encoding;
 
@@ -130,10 +133,9 @@ fn the_tab_title_is_untouched_unless_turned_on() {
     assert_eq!(titles(&f), Vec::<String>::new());
 }
 
-/// rp's `test_spins_while_busy_and_restores_on_close` and
-/// `test_turn_spins_and_approval_prompt_pauses` (the pause comes with WP
-/// 3.11's question boxes): idle before, a spinner frame per frame drawn
-/// during the turn, idle after, each written once.
+/// rp's `test_spins_while_busy_and_restores_on_close`: idle before, a
+/// spinner frame per frame drawn during the turn, idle after, each
+/// written once. (Its pause at a box is the title asking for you, below.)
 #[test]
 fn the_tab_title_spins_during_a_turn() {
     let mut f = fixture(40, 6);
@@ -173,6 +175,136 @@ fn the_tab_title_spins_during_a_turn() {
     assert_eq!(titles(&f).len(), 6);
 }
 
+fn ask(f: &mut Fixture, id: &str, question: Question) {
+    f.app.event(EventMsg::QuestionRequest(QuestionRequestEvent {
+        question_id: id.into(),
+        question,
+    }));
+}
+
+fn network() -> Question {
+    Question::yes_no_always(Some(QuestionKind::Network), "  run it with network access?")
+}
+
+const ASKS: &str = "❗ Action required · install httpx";
+const ASKS_WHITE: &str = "❕ Action required · install httpx";
+
+/// Whether `title` is the spinner before `name`.
+fn spins(title: &str, name: &str) -> bool {
+    let mut chars = title.chars();
+    chars.next().is_some_and(|c| tabtitle::FRAMES.contains(&c))
+        && chars.as_str() == format!(" {name}")
+}
+
+/// rp's `test_turn_spins_and_approval_prompt_pauses`, as kb d199 has it:
+/// a box mid-turn stops the spinner and the title asks for you, its mark
+/// changing once a second from the frame that first showed it; once the
+/// box is answered the spinner is back.
+#[test]
+fn the_tab_title_asks_for_you_while_a_box_waits() {
+    let mut f = fixture(60, 12);
+    f.app.tab_title(Encoding::Unicode);
+    f.app.event(started("install httpx"));
+    f.app.event(EventMsg::TitleChanged(TitleChangedEvent {
+        title: "install httpx".into(),
+    }));
+    f.screen();
+    ask(&mut f, "q1", network());
+    f.screen();
+    f.clock += Duration::from_millis(999);
+    f.screen();
+    f.clock += Duration::from_millis(1);
+    f.screen();
+    f.clock += tabtitle::BLINK;
+    f.screen();
+    assert_eq!(titles(&f)[1..], [ASKS, ASKS_WHITE, ASKS]);
+    assert!(spins(&titles(&f)[0], "install httpx"), "{:?}", titles(&f));
+    // Answered (seen long enough ago): the turn goes on, the spinner too.
+    f.key(KeyCode::Char('y'));
+    assert!(f.app.questions.front().is_none());
+    f.screen();
+    let shown = titles(&f);
+    assert!(spins(shown.last().unwrap(), "install httpx"), "{shown:?}");
+    assert_eq!(shown.len(), 5);
+    // A new box starts the blink again from the red mark.
+    ask(&mut f, "q2", network());
+    f.clock += Duration::from_millis(400);
+    f.screen();
+    assert_eq!(titles(&f).last().unwrap(), ASKS);
+}
+
+/// Whatever asked: a box with no turn running (`/up`'s question), a hidden
+/// input, a box answered by the mode or one nobody waits for any more;
+/// the title asks while any box waits and is idle once none does.
+#[test]
+fn the_tab_title_asks_for_every_box_until_none_waits() {
+    let mut f = fixture(60, 12);
+    f.app.tab_title(Encoding::Unicode);
+    f.app.event(EventMsg::TitleChanged(TitleChangedEvent {
+        title: "install httpx".into(),
+    }));
+    f.screen();
+    let failover = Question {
+        default: Answer::Yes,
+        unattended: Answer::Yes,
+        ..Question::yes_no(None, "Try the backup region?")
+    };
+    ask(&mut f, "q1", failover);
+    f.app.event(EventMsg::SecretRequest(SecretRequestEvent {
+        question_id: "q2".into(),
+        prompt: "tok PIN".into(),
+    }));
+    f.screen();
+    // The mode answers the first; the second still waits.
+    f.app
+        .event(EventMsg::QuestionResolved(QuestionResolvedEvent {
+            question_id: "q1".into(),
+            by: Some("auto-yes".into()),
+        }));
+    f.clock += tabtitle::BLINK;
+    f.screen();
+    // The engine stops waiting for the second: nothing waits.
+    f.app
+        .event(EventMsg::QuestionResolved(QuestionResolvedEvent {
+            question_id: "q2".into(),
+            by: None,
+        }));
+    f.screen();
+    assert_eq!(
+        titles(&f),
+        ["✳ install httpx", ASKS, ASKS_WHITE, "✳ install httpx"]
+    );
+}
+
+/// An idle chat whose box waits (`/up`'s question) draws a frame when
+/// the mark changes, and none for the title once nothing waits; a chat
+/// that did not turn the title on draws none for it.
+#[test]
+fn a_waiting_box_schedules_the_next_mark() {
+    let mut f = fixture(60, 12);
+    f.app.tab_title(Encoding::Unicode);
+    ask(&mut f, "q1", Question::yes_no(None, "go?"));
+    f.screen();
+    let since = f.clock;
+    f.clock += GUARD + Duration::from_millis(1);
+    f.screen();
+    assert_eq!(f.app.next_frame(f.clock), Some(since + tabtitle::BLINK));
+    f.clock = since + tabtitle::BLINK;
+    f.screen();
+    assert_eq!(f.app.next_frame(f.clock), Some(since + tabtitle::BLINK * 2));
+    f.key(KeyCode::Char('n'));
+    f.screen();
+    assert_eq!(f.app.next_frame(f.clock), None);
+
+    let mut f = fixture(60, 12);
+    ask(&mut f, "q1", Question::yes_no(None, "go?"));
+    f.screen();
+    f.clock += GUARD + Duration::from_millis(1);
+    f.screen();
+    assert_eq!(f.app.next_frame(f.clock), None);
+    assert_eq!(titles(&f), Vec::<String>::new());
+}
+
 /// The hostile corpus as the chat's name: the title written is the
 /// cleaned name and nothing else reaches the terminal.
 #[test]
@@ -184,7 +316,7 @@ fn a_hostile_title_is_cleaned_before_the_tab_shows_it() {
             title: (*text).into(),
         }));
         f.screen();
-        let want = tabtitle::title(Some(text), None, Encoding::Unicode);
+        let want = tabtitle::title(Some(text), tabtitle::State::Idle, Encoding::Unicode);
         assert!(!want.chars().any(char::is_control), "{text:?}: {want:?}");
         assert_eq!(titles(&f), std::slice::from_ref(&want), "{text:?}");
         let written =
@@ -400,7 +532,7 @@ fn typing_hides_the_headers_art_and_a_message_ends_it() {
         half > whole / 4 && half < whole * 3 / 4,
         "{half} of {whole}"
     );
-    assert!(f.app.next_frame().is_some());
+    assert!(f.app.next_frame(f.clock).is_some());
     f.clock += Duration::from_millis(125);
     let screen = f.screen();
     assert_eq!(screen[0], "  >_ viy (v0.1.0)");

@@ -10,9 +10,10 @@
 //! the last lines of their output in the tail, a cell when the call ends.
 //! Ctrl-T draws every card's output and every trace whole. The footer
 //! shows the engine's statuses, queued lines and the scroll position
-//! ([`crate::footer`]); the tab title spins while a turn runs ([`tabtitle`]), if
-//! the chat turned it on. Questions are boxes above the input, taking only
-//! keys pressed after they have been seen ([`crate::question`]).
+//! ([`crate::footer`]); the tab title spins while a turn runs and blinks
+//! "Action required" while a box waits ([`tabtitle`]), if the chat turned
+//! it on. Questions are boxes above the input, taking only keys pressed
+//! after they have been seen ([`crate::question`]).
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -76,6 +77,8 @@ use crate::history::History;
 use crate::image_paste;
 use crate::markdown;
 use crate::markdown::Row;
+use crate::notification::Notification;
+use crate::question::QuestionBox;
 use crate::question::Questions;
 use crate::question::Taken;
 use crate::sanitize::sanitize_line_after;
@@ -195,6 +198,14 @@ pub struct App {
     /// The tab title, if the chat turned it on, and the title written last.
     tab: Option<tabtitle::Encoding>,
     tab_shown: Option<String>,
+    /// Since the frame that first drew the title with a box waiting: the
+    /// title's blink counts from it (kb d199).
+    waiting_since: Option<Instant>,
+    /// Where the chat's popups go, if it turned them on, with the bell
+    /// (kb d186, d199).
+    notify: Option<Box<dyn Fn(Notification) + Send>>,
+    /// A bell to ring with the next frame: a turn stopped on a box.
+    bell: bool,
     /// Shutdown was sent; the chat closes when the engine says it has.
     closing: bool,
     /// The engine has stopped.
@@ -304,6 +315,9 @@ impl App {
             status: Status::default(),
             tab: None,
             tab_shown: None,
+            waiting_since: None,
+            notify: None,
+            bell: false,
             closing: false,
             stopped: false,
             blind: None,
@@ -331,6 +345,39 @@ impl App {
         self.tab = Some(encoding);
         self.tab_shown = None;
         self.dirty = true;
+    }
+
+    /// Sends the chat's popups to `sink` from now on, and rings the bell
+    /// with "Action required" (kb d199): "Response ready." when a turn
+    /// ends with an answer, "Action required" when a turn stops on a box,
+    /// that is, when the box queue goes from empty to not while a turn
+    /// runs. The sink decides whether there is a desktop to show them on.
+    pub fn notifications(&mut self, sink: impl Fn(Notification) + Send + 'static) {
+        self.notify = Some(Box::new(sink));
+    }
+
+    /// Sends `notification` to the sink, if the chat set one.
+    fn popup(&mut self, notification: Notification) {
+        let Some(notify) = &self.notify else {
+            return;
+        };
+        if matches!(notification, Notification::ActionRequired { .. }) {
+            self.bell = true;
+        }
+        notify(notification);
+    }
+
+    /// A box joined the queue, `first` when none waited before it: the
+    /// first while a turn runs is the turn stopping on it (kb d199). A box
+    /// with no turn running is a slash command's, run after the turn and
+    /// right after your Enter, or `/up`'s, which has its own popup.
+    fn asked(&mut self, first: bool) {
+        if !first || self.turn.is_none() {
+            return;
+        }
+        if let Some(what) = self.questions.front().map(QuestionBox::title) {
+            self.popup(Notification::ActionRequired { what });
+        }
     }
 
     /// The terminal was given back and taken again (Ctrl-Z): it shows the
@@ -367,7 +414,7 @@ impl App {
                     None => Ok(Flow::Exit),
                 };
             }
-            let frame = self.next_frame();
+            let frame = self.next_frame(Instant::now());
             tokio::select! {
                 event = events.recv() => match event {
                     Some(event) => self.event(event.msg),
@@ -528,13 +575,13 @@ impl App {
         self.dirty = true;
     }
 
-    /// When the next frame is due: soon after a change, and every spinner
-    /// frame while something runs.
-    fn next_frame(&self) -> Option<Instant> {
+    /// When the next frame is due after `now`: soon after a change, every
+    /// spinner frame while something runs, and when the title's mark
+    /// changes while a box waits.
+    fn next_frame(&self, now: Instant) -> Option<Instant> {
         if self.blind.is_some() {
             return None;
         }
-        let now = Instant::now();
         if self.dirty || self.art_moved.is_some() {
             return Some(self.limiter.deadline(now));
         }
@@ -549,7 +596,14 @@ impl App {
         // The copy notice goes; a drag held at an edge scrolls.
         let copied = self.copied.as_ref().map(|&(_, _, until)| until);
         let edge = self.view.next_edge_scroll(now);
-        [next, armed, copied, edge].into_iter().flatten().min()
+        let blink = self
+            .tab
+            .and(self.waiting_since)
+            .map(|since| since + tabtitle::BLINK * (blink_phase(since, now) + 1));
+        [next, armed, copied, edge, blink]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Draws `header` first in the transcript, now and after every
@@ -615,6 +669,9 @@ impl App {
             }
             EventMsg::TurnComplete(e) => {
                 self.end_turn();
+                if matches!(e.outcome, TurnOutcome::Answered | TurnOutcome::Capped) {
+                    self.popup(Notification::ResponseReady);
+                }
                 if let TurnOutcome::Failed { message } = e.outcome {
                     self.push(Cell::lines(vec![Line::from(format!("✗ {message}").red())]));
                 }
@@ -694,8 +751,16 @@ impl App {
                     }
                 }
             }
-            EventMsg::QuestionRequest(e) => self.questions.push(e.question_id, e.question),
-            EventMsg::SecretRequest(e) => self.questions.push_secret(e.question_id, e.prompt),
+            EventMsg::QuestionRequest(e) => {
+                let first = self.questions.front().is_none();
+                self.questions.push(e.question_id, e.question);
+                self.asked(first);
+            }
+            EventMsg::SecretRequest(e) => {
+                let first = self.questions.front().is_none();
+                self.questions.push_secret(e.question_id, e.prompt);
+                self.asked(first);
+            }
             EventMsg::QuestionResolved(e) => {
                 if let Some(question) = self.questions.resolve(&e.question_id) {
                     // Answered by the mode (Shift+Tab at the box): rp's
@@ -1490,11 +1555,14 @@ impl App {
             2 + input_cursor.x,
             top_height + u16::try_from(input_top).unwrap_or(0) + input_cursor.y,
         );
-        self.write_title(term.backend_mut())?;
+        self.write_title(term.backend_mut(), now)?;
         // Copies for the terminal's clipboard, written with the frame:
         // only the renderer writes escape sequences (ui-plan 7).
         for sequence in std::mem::take(&mut self.osc52) {
             term.backend_mut().write_all(sequence.as_bytes())?;
+        }
+        if std::mem::take(&mut self.bell) {
+            term.backend_mut().write_all(b"\x07")?;
         }
         let caret = (cursor.y < size.height && cursor.x < size.width).then_some(cursor);
         let input_y = top_height + u16::try_from(input_top).unwrap_or(0);
@@ -1692,18 +1760,27 @@ impl App {
         self.status.line(counts, width, Instant::now())
     }
 
-    /// Queues the tab title into `out` when it changed: the spinner while a
-    /// turn runs, else the idle glyph (rp's `TabTitle`). Written with the
-    /// frame, in its one write.
-    fn write_title(&mut self, out: &mut impl Write) -> io::Result<()> {
+    /// Queues the tab title into `out` when it changed: while a box waits,
+    /// whatever asked it, the blinking "Action required" from the frame
+    /// that first saw it (kb d199); else the spinner while a turn runs,
+    /// else the idle glyph (rp's `TabTitle`). Written with the frame drawn
+    /// at `now`, in its one write.
+    fn write_title(&mut self, out: &mut impl Write, now: Instant) -> io::Result<()> {
         let Some(encoding) = self.tab else {
             return Ok(());
         };
-        let busy = self
-            .turn
-            .as_ref()
-            .map(|turn| (turn.started.elapsed().as_millis() / SPINNER_FRAME.as_millis()) as usize);
-        let title = tabtitle::title(self.status.title.as_deref(), busy, encoding);
+        self.waiting_since = match self.questions.front() {
+            Some(_) => Some(self.waiting_since.unwrap_or(now)),
+            None => None,
+        };
+        let state = match (self.waiting_since, &self.turn) {
+            (Some(since), _) => tabtitle::State::Waiting(blink_phase(since, now) as usize),
+            (None, Some(turn)) => tabtitle::State::Busy(
+                (turn.started.elapsed().as_millis() / SPINNER_FRAME.as_millis()) as usize,
+            ),
+            (None, None) => tabtitle::State::Idle,
+        };
+        let title = tabtitle::title(self.status.title.as_deref(), state, encoding);
         if self.tab_shown.as_deref() == Some(title.as_str()) {
             return Ok(());
         }
@@ -1733,6 +1810,12 @@ fn clean_row(mut line: Line<'static>) -> Line<'static> {
         prev = span.content.chars().next_back().or(prev);
     }
     line
+}
+
+/// How many of the title's marks have shown since `since` (kb d199).
+fn blink_phase(since: Instant, now: Instant) -> u32 {
+    let phase = now.saturating_duration_since(since).as_millis() / tabtitle::BLINK.as_millis();
+    u32::try_from(phase).unwrap_or(u32::MAX - 1)
 }
 
 /// Sleeps until `at`; never, without one.

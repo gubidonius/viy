@@ -11,48 +11,37 @@ use viy_testkit::scratch::ScratchDir;
 
 use crate::Terminal;
 
+/// The chat's notifications as desktop popups (kb d186, d199): which one
+/// and when is the terminal UI's (viy-term's app tests); the popup is
+/// `notify-send` at normal urgency with viy's own words.
 #[test]
-fn desktop_notification_fires_once_per_completed_response() {
-    use viy_protocol::{DeltaEvent, EventMsg, TurnCompleteEvent, TurnOutcome};
+fn the_chats_notifications_are_normal_desktop_popups() {
+    use viy_pod::notice::desktop_notify;
+    use viy_term::notification::Notification;
     use viy_testkit::exec::{FakeExec, Reply};
 
     let exec = FakeExec::new([Reply::Exited(0), Reply::Exited(0)]);
-    let complete = |outcome| {
-        EventMsg::TurnComplete(TurnCompleteEvent {
-            turn_id: "turn".into(),
-            outcome,
-        })
-    };
-    let delta = DeltaEvent {
-        delta: "part".into(),
-    };
-    for event in [
-        EventMsg::ReasoningContentDelta(delta.clone()),
-        EventMsg::AgentMessageContentDelta(delta),
-        complete(TurnOutcome::Failed {
-            message: "offline".into(),
-        }),
+    for notification in [
+        Notification::ResponseReady,
+        Notification::ActionRequired {
+            what: "destructive command",
+        },
     ] {
-        super::notify_response(&exec, &event);
+        desktop_notify(&exec, &super::alert(notification));
     }
-    assert!(exec.sent().is_empty());
-    for (count, outcome) in [(1, TurnOutcome::Answered), (2, TurnOutcome::Capped)] {
-        super::notify_response(&exec, &complete(outcome));
-        let sent = exec.sent();
-        assert_eq!(sent.len(), count);
-        assert_eq!(
-            sent[count - 1].argv(),
-            [
-                "notify-send",
-                "-a",
-                "viy",
-                "-u",
-                "normal",
-                "viy",
-                "Response ready."
-            ]
-        );
-    }
+    let sent: Vec<Vec<String>> = exec.sent().iter().map(viy_exec::Command::argv).collect();
+    let popup = |body: &str| {
+        ["notify-send", "-a", "viy", "-u", "normal", "viy", body]
+            .map(String::from)
+            .to_vec()
+    };
+    assert_eq!(
+        sent,
+        [
+            popup("Response ready."),
+            popup("Action required: destructive command.")
+        ]
+    );
 }
 
 /// Runs `viy dev ARGS` as `crate::run` does, but with `home` as its home

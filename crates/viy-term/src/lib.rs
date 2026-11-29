@@ -16,6 +16,7 @@ pub mod history;
 pub mod image_paste;
 pub mod latex;
 pub mod markdown;
+pub mod notification;
 pub mod palette;
 pub mod plain;
 pub mod question;

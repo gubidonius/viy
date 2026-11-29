@@ -1,9 +1,11 @@
 //! The terminal tab's title (rpctl `termtitle.py`, ui-plan 10): a spinner
-//! while a turn runs and `✳` while the chat waits for you, before the
-//! chat's name, so a chat in a background tab shows at a glance whether it
-//! is still going. Only the chat's terminal UI sets it, never the plain
-//! renderer or a scripted run, and only when `CHAT_TAB_TITLE` is `1`, its
-//! default (rp's test).
+//! while a turn runs and `✳` otherwise, before the chat's name, so a chat
+//! in a background tab shows at a glance whether it is still going. While
+//! a question box waits for you, `❗ Action required` and `❕ Action
+//! required`, a second each, over both (Codex's action-required title, kb
+//! d199). Only the chat's terminal UI sets it, never the plain renderer or
+//! a scripted run, and only when `CHAT_TAB_TITLE` is `1`, its default
+//! (rp's test).
 //!
 //! The shell's title is saved on xterm's title stack when the chat takes
 //! the terminal and given back on every restore path ([`crate::tui`]), as
@@ -16,10 +18,20 @@
 //! only printable ASCII is written. That is stricter than rp's
 //! `untrusted.terminal_safe`, which keeps bidi and format chars.
 
+use std::time::Duration;
+
 /// The spinner's frames, rp's and Codex's.
 pub const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 /// Before the name while nothing runs.
 pub const IDLE: char = '✳';
+/// Before [`WAITING`] while a box waits, one after the other: red, then
+/// white, the same width, so the tab's label never jumps.
+pub const MARKS: [char; 2] = ['❗', '❕'];
+/// What the title says while a box waits.
+pub const WAITING: &str = "Action required";
+/// How long each of [`MARKS`] shows (Codex's
+/// `TERMINAL_TITLE_ACTION_REQUIRED_INTERVAL`).
+pub const BLINK: Duration = Duration::from_secs(1);
 /// The name's length at most, in chars (rp's `LABEL_CHARS`).
 pub const LABEL_CHARS: usize = 48;
 /// The name when the chat has none yet (rp's "rp chat").
@@ -30,7 +42,7 @@ pub const UNNAMED: &str = "viy chat";
 pub enum Encoding {
     Unicode,
     /// Inside GNU Screen (`STY` set; `TERM=screen` is tmux too): printable
-    /// ASCII only, the spinner as `|/-\`.
+    /// ASCII only, the spinner as `|/-\`, the marks as `!` and `.`.
     Screen,
 }
 
@@ -45,16 +57,32 @@ impl Encoding {
     }
 }
 
-/// The title for `name`: the spinner's `frame` while busy, else [`IDLE`].
-pub fn title(name: Option<&str>, busy: Option<usize>, encoding: Encoding) -> String {
-    let glyph = busy.map_or(IDLE, |frame| FRAMES[frame % FRAMES.len()]);
+/// What the chat is doing, as the title shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Nothing runs: [`IDLE`].
+    Idle,
+    /// A turn runs: the spinner at this frame.
+    Busy(usize),
+    /// A box waits for the user, whatever asked it: the mark of this
+    /// blink phase (one a [`BLINK`]) and [`WAITING`], over the spinner.
+    Waiting(usize),
+}
+
+/// The title for `name` in `state`.
+pub fn title(name: Option<&str>, state: State, encoding: Encoding) -> String {
     let name = label(name.unwrap_or_default());
     let name = if name.is_empty() {
         UNNAMED.to_string()
     } else {
         name
     };
-    sanitize(&format!("{glyph} {name}"), encoding)
+    let title = match state {
+        State::Idle => format!("{IDLE} {name}"),
+        State::Busy(frame) => format!("{} {name}", FRAMES[frame % FRAMES.len()]),
+        State::Waiting(phase) => format!("{} {WAITING} · {name}", MARKS[phase % MARKS.len()]),
+    };
+    sanitize(&title, encoding)
 }
 
 /// The sequence that sets the window and tab title to `title`, which must
@@ -100,6 +128,9 @@ pub fn sanitize(text: &str, encoding: Encoding) -> String {
             (Encoding::Screen, '⠹' | '⠦') => '-',
             (Encoding::Screen, '⠸' | '⠧') => '\\',
             (Encoding::Screen, '✳' | '…') => '*',
+            (Encoding::Screen, '❗') => '!',
+            (Encoding::Screen, '❕') => '.',
+            (Encoding::Screen, '·') => '-',
             (Encoding::Screen, c) if !c.is_ascii() => '?',
             (_, c) => c,
         };

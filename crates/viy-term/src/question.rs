@@ -80,6 +80,16 @@ impl QuestionBox {
     pub fn is_secret(&self) -> bool {
         self.secret.is_some()
     }
+
+    /// What the box is titled with: `hidden input` for a secret, else
+    /// its kind's label ([`kind_label`]).
+    pub fn title(&self) -> &'static str {
+        if self.is_secret() {
+            "hidden input"
+        } else {
+            kind_label(self.question.kind)
+        }
+    }
 }
 
 /// What a box made of a key.
@@ -368,12 +378,7 @@ impl Questions {
         }
         let border = Style::new().yellow();
         let inner = inner(true);
-        let title = if front.is_secret() {
-            "hidden input"
-        } else {
-            kind_label(front.question.kind)
-        };
-        let mut out = vec![top_border(title, width, border)];
+        let mut out = vec![top_border(front.title(), width, border)];
         for (line, used) in rows {
             let mut spans = vec![Span::styled("│ ", border)];
             spans.extend(line.spans);

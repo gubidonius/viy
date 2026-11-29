@@ -423,7 +423,7 @@ fn the_keys_light_up_when_the_guard_ends() {
     ask(&mut f, "q1", Question::yes_no(None, "go?"));
     f.screen();
     f.app.dirty = false;
-    assert_eq!(f.app.next_frame(), f.app.questions.armed_at());
+    assert_eq!(f.app.next_frame(f.clock), f.app.questions.armed_at());
 }
 
 // ---- secrets (the tok PIN, WP 8.1) ------------------------------------------------
@@ -605,4 +605,149 @@ fn c_answers_this_chat_where_the_box_offers_it() {
     f.wait();
     f.key(KeyCode::Char('c'));
     assert_eq!(answers(&f.ops()), []);
+}
+
+// ---- popups and the bell (kb d199) ------------------------------------------------
+
+/// Turns the chat's popups on; what it sends lands in the list.
+fn popups(f: &mut Fixture) -> std::sync::Arc<std::sync::Mutex<Vec<Notification>>> {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&seen);
+    f.app.notifications(move |n| sink.lock().unwrap().push(n));
+    seen
+}
+
+/// The bells the terminal has rung.
+fn bells(f: &Fixture) -> usize {
+    let backend = f.term.backend();
+    let events = &backend.vt100().callbacks().events;
+    events.iter().filter(|e| *e == "bell").count()
+}
+
+fn action(what: &'static str) -> Notification {
+    Notification::ActionRequired { what }
+}
+
+/// A turn stopping on a box pops up once and rings once, with the next
+/// frame; a box queued behind it does neither, and neither does the
+/// next frame; once the queue is empty, the next box does both again.
+#[test]
+fn a_turn_stopping_on_a_box_pops_up_and_rings_once() {
+    let mut f = fixture(60, 14);
+    let seen = popups(&mut f);
+    f.app.event(started("install httpx"));
+    f.screen();
+    assert_eq!(bells(&f), 0);
+    ask(&mut f, "q1", network());
+    ask(
+        &mut f,
+        "q2",
+        Question::yes_no(Some(QuestionKind::Destructive), "  run it?"),
+    );
+    f.screen();
+    assert_eq!(*seen.lock().unwrap(), [action("network access")]);
+    assert_eq!(bells(&f), 1);
+    f.wait();
+    f.screen();
+    assert_eq!(bells(&f), 1);
+    // The second comes to the front: it waited already.
+    f.key(KeyCode::Char('n'));
+    f.screen();
+    f.wait();
+    f.key(KeyCode::Char('n'));
+    assert_eq!(
+        answers(&f.ops()),
+        [
+            ("q1".to_string(), Answer::No),
+            ("q2".to_string(), Answer::No)
+        ]
+    );
+    f.screen();
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(bells(&f), 1);
+    // Nothing waits now: the same turn stopping again is a new popup.
+    ask(
+        &mut f,
+        "q3",
+        Question::yes_no(Some(QuestionKind::Fetch), "  fetch it?"),
+    );
+    f.screen();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [action("network access"), action("fetch_url")]
+    );
+    assert_eq!(bells(&f), 2);
+}
+
+/// A box with no turn running (`/up`'s question, a slash command's pick)
+/// neither pops up nor rings; a hidden input mid-turn does. "Response
+/// ready." for answered and capped turns only, without a bell (kb d186).
+#[test]
+fn only_a_turn_stopping_or_answering_pops_up() {
+    let mut f = fixture(60, 14);
+    let seen = popups(&mut f);
+    ask(
+        &mut f,
+        "q1",
+        Question::yes_no(None, "Try the backup region?"),
+    );
+    f.screen();
+    assert_eq!(*seen.lock().unwrap(), []);
+    f.app
+        .event(EventMsg::QuestionResolved(QuestionResolvedEvent {
+            question_id: "q1".into(),
+            by: None,
+        }));
+    f.app.event(started("push it"));
+    f.app
+        .event(EventMsg::SecretRequest(viy_protocol::SecretRequestEvent {
+            question_id: "q2".into(),
+            prompt: "tok PIN".into(),
+        }));
+    f.screen();
+    f.app
+        .event(EventMsg::QuestionResolved(QuestionResolvedEvent {
+            question_id: "q2".into(),
+            by: None,
+        }));
+    f.app.event(complete());
+    f.app.event(started("again"));
+    f.app.event(EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "1".into(),
+        outcome: TurnOutcome::Capped,
+    }));
+    f.app.event(started("again"));
+    f.app.event(EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "1".into(),
+        outcome: TurnOutcome::Failed {
+            message: "the pod went away".into(),
+        },
+    }));
+    f.app.event(started("again"));
+    f.app.event(EventMsg::TurnAborted(TurnAbortedEvent {
+        turn_id: "1".into(),
+        reason: TurnAbortReason::Interrupted,
+    }));
+    f.screen();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            action("hidden input"),
+            Notification::ResponseReady,
+            Notification::ResponseReady
+        ]
+    );
+    assert_eq!(bells(&f), 1);
+}
+
+/// A chat that did not turn its popups on rings no bell.
+#[test]
+fn without_popups_no_bell() {
+    let mut f = fixture(60, 14);
+    f.app.event(started("install httpx"));
+    ask(&mut f, "q1", network());
+    f.screen();
+    f.app.event(complete());
+    f.screen();
+    assert_eq!(bells(&f), 0);
 }

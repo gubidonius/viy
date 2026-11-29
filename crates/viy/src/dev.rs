@@ -48,7 +48,7 @@ use viy_agent::stream::Endpoint;
 use viy_config::Config;
 use viy_config::Paths;
 use viy_config::Project;
-use viy_exec::{ExecBackend, SystemExec};
+use viy_exec::SystemExec;
 use viy_http::HttpClient;
 use viy_http::ReqwestHttp;
 use viy_pod::backend::Backend;
@@ -57,11 +57,11 @@ use viy_pod::notice::{Alert, desktop_notify};
 use viy_protocol::Answer;
 use viy_protocol::EventMsg;
 use viy_protocol::Op;
-use viy_protocol::{TurnCompleteEvent, TurnOutcome};
 use viy_term::app::App;
 use viy_term::header::Colors;
 use viy_term::header::Header;
 use viy_term::history::History;
+use viy_term::notification::Notification;
 use viy_term::plain::Plain;
 use viy_term::tabtitle;
 use viy_term::tui::Tui;
@@ -415,9 +415,6 @@ pub(crate) async fn tui_chat(
                 }
                 event = engine.next_event() => {
                     let Some(event) = event else { return };
-                    if desktop {
-                        notify_response(&SystemExec, &event.msg);
-                    }
                     if events_tx.send(event).is_err() {
                         return;
                     }
@@ -426,6 +423,13 @@ pub(crate) async fn tui_chat(
         }
     });
     let mut app = App::new(ops, history);
+    // The popups need a desktop; the bell with "Action required" does not
+    // (kb d199).
+    app.notifications(move |notification| {
+        if desktop {
+            desktop_notify(&SystemExec, &alert(notification));
+        }
+    });
     if let Some(header) = header {
         app.header(header);
     }
@@ -437,22 +441,13 @@ pub(crate) async fn tui_chat(
     result.map_err(|e| Failure::from(format!("the terminal: {e}")))
 }
 
-fn notify_response(exec: &dyn ExecBackend, msg: &EventMsg) {
-    if matches!(
-        msg,
-        EventMsg::TurnComplete(TurnCompleteEvent {
-            outcome: TurnOutcome::Answered | TurnOutcome::Capped,
-            ..
-        })
-    ) {
-        desktop_notify(
-            exec,
-            &Alert {
-                title: "viy".into(),
-                body: "Response ready.".into(),
-                urgent: false,
-            },
-        );
+/// The desktop popup for one of the chat's notifications: normal
+/// urgency, as rp's "rp up needs an answer" (kb d186, d199).
+fn alert(notification: Notification) -> Alert {
+    Alert {
+        title: Notification::SUMMARY.into(),
+        body: notification.body(),
+        urgent: false,
     }
 }
 
