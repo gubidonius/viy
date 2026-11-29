@@ -406,21 +406,17 @@ async fn up_until(
                 cfg_at(cfg, "NETWORK_VOLUME_SIZE_GB")
             )
         };
-        let prompt = Question::yes_no(
-            None,
+        // The configured start is announced, not asked, as RunPod's is:
+        // only a start that hit a problem (no capacity) asks.
+        say(
+            report,
+            Tone::Plain,
             format!(
-                "Start billed Nebius RTX PRO 6000 in {region} ({}, {mode}, {workspace}, {} GiB boot disk)?",
+                "Starting billed Nebius RTX PRO 6000 in {region} ({}, {mode}, {workspace}, {} GiB boot disk).",
                 options.preset,
                 request.disk_gb.max(100)
             ),
         );
-        let approved = match ask(&prompt) {
-            Some(answer) => answer.await == Answer::Yes,
-            None => false,
-        };
-        if !approved {
-            return Err(CommandError::Exit("Nebius start cancelled.".into()));
-        }
     }
     // A stopped pod whose host has no GPU free is terminated and `up` goes
     // on to create a pod, as with no pod at all (kb f175, f181).
