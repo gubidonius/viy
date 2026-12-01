@@ -251,9 +251,12 @@ impl Questions {
             KeyCode::Char('q' | 'Q') | KeyCode::Esc if cancels => Answer::Cancel,
             KeyCode::Enter if key.modifiers.is_empty() && !draft => question.default,
             KeyCode::BackTab => {
-                return Some(Taken::CycleMode {
-                    question_id: front.id.clone(),
-                });
+                // The guard starts again: a second press, or a held key,
+                // only changes the mode, so two quick presses from normal
+                // never answer a box by landing in yolo (kb d200).
+                let question_id = front.id.clone();
+                self.typed(now);
+                return Some(Taken::CycleMode { question_id });
             }
             _ => return None,
         };

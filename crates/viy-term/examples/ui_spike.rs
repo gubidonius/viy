@@ -59,7 +59,7 @@ const FRAME: Duration = Duration::from_millis(33);
 /// One word of the fake answer every this often.
 const WORD: Duration = Duration::from_millis(25);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const MODES: [&str; 2] = ["normal", "auto"];
+const MODES: [&str; 3] = ["normal", "auto", "yolo"];
 /// Rows of the answer in progress shown in the live region.
 const ANSWER_ROWS: usize = 8;
 /// Rows one wheel notch scrolls.
@@ -502,6 +502,8 @@ impl App {
     fn footer(&self) -> Line<'static> {
         let mode = match self.mode {
             0 => Span::from(MODES[0]),
+            // yolo in bold red, as the chat's footer (kb d200)
+            2 => format!("⏵⏵ {}", MODES[2]).red().bold(),
             _ => format!("⏵⏵ {}", MODES[self.mode]).yellow(),
         };
         let idle = 3600u64.saturating_sub(self.started.elapsed().as_secs());

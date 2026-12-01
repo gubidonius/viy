@@ -825,32 +825,73 @@ async fn yolo_answers_every_kind_even_one_that_always_waits() {
     assert!(notices_coded(&events, "auto_yes").is_empty());
 }
 
-/// kb d200: Shift+Tab never steps into yolo, and out of yolo it goes to
-/// normal.
+/// kb d200 (amended the same day): Shift+Tab steps from auto into yolo,
+/// and at a question that always waits, which auto leaves to the user,
+/// yolo answers it; from yolo it steps back to normal.
 #[tokio::test]
-async fn shift_tab_skips_yolo_and_leaves_it_for_normal() {
+async fn shift_tab_steps_into_yolo_and_out_to_normal() {
     let mut engine = Engine::spawn_with(Arc::new(StandIn), auto(), true);
-    let _ = engine.next_event().await;
+    let id = engine
+        .submit(Op::UserTurn {
+            text: "askwaits".into(),
+            images: Vec::new(),
+        })
+        .unwrap();
+    let events = until(&mut engine, |e| {
+        matches!(e.msg, EventMsg::QuestionRequest(_))
+    })
+    .await;
+    let EventMsg::QuestionRequest(request) = &events.last().unwrap().msg else {
+        unreachable!()
+    };
+    let qid = request.question_id.clone();
+    engine
+        .submit(Op::CycleMode {
+            question: Some(qid.clone()),
+        })
+        .unwrap();
+    let rest = until(&mut engine, turn_done(&id)).await;
+    assert!(
+        msgs(&rest).contains(&EventMsg::ModeChanged(ModeChangedEvent {
+            mode: "yolo".into(),
+            label: "⏵⏵ yolo".into(),
+        }))
+    );
+    assert!(
+        msgs(&rest).contains(&EventMsg::QuestionResolved(QuestionResolvedEvent {
+            question_id: qid,
+            by: Some("yolo".into()),
+        }))
+    );
+    assert!(msgs(&rest).contains(&delta("answered Yes")));
+    // entering yolo says so in the transcript, before the box is closed
+    let line = notices_coded(&rest, "mode");
+    assert_eq!(line, [modes::get("yolo").unwrap().line().as_str()]);
+    let said = rest
+        .iter()
+        .position(|e| matches!(&e.msg, EventMsg::Notice(n) if n.code == "mode"))
+        .unwrap();
+    let closed = rest
+        .iter()
+        .position(|e| matches!(e.msg, EventMsg::QuestionResolved(_)))
+        .unwrap();
+    assert!(said < closed);
+
     engine.submit(Op::CycleMode { question: None }).unwrap();
-    let changed = until(&mut engine, |e| matches!(e.msg, EventMsg::ModeChanged(_))).await;
-    assert_eq!(
-        changed.last().unwrap().msg,
-        EventMsg::ModeChanged(ModeChangedEvent {
+    engine.submit(Op::CycleMode { question: None }).unwrap();
+    let changed = until(
+        &mut engine,
+        |e| matches!(&e.msg, EventMsg::ModeChanged(m) if m.mode == "auto"),
+    )
+    .await;
+    assert!(
+        msgs(&changed).contains(&EventMsg::ModeChanged(ModeChangedEvent {
             mode: "normal".into(),
             label: String::new(),
-        })
+        }))
     );
-    let mut engine = Engine::spawn_with(Arc::new(StandIn), modes::get("yolo").unwrap(), true);
-    let _ = engine.next_event().await;
-    engine.submit(Op::CycleMode { question: None }).unwrap();
-    let changed = until(&mut engine, |e| matches!(e.msg, EventMsg::ModeChanged(_))).await;
-    assert_eq!(
-        changed.last().unwrap().msg,
-        EventMsg::ModeChanged(ModeChangedEvent {
-            mode: "normal".into(),
-            label: String::new(),
-        })
-    );
+    // leaving it, and the other modes, say nothing more
+    assert!(notices_coded(&changed, "mode").is_empty());
 }
 
 /// Shift+Tab typed ahead names no question: the mode changes and nothing is
@@ -872,8 +913,10 @@ async fn shift_tab_without_a_question_only_changes_the_mode() {
         unreachable!()
     };
     let qid = request.question_id.clone();
-    engine.submit(Op::CycleMode { question: None }).unwrap();
-    engine.submit(Op::CycleMode { question: None }).unwrap();
+    // round the carousel back to normal, past auto and yolo
+    for _ in 0..modes::MODES.len() {
+        engine.submit(Op::CycleMode { question: None }).unwrap();
+    }
     let changed = until(
         &mut engine,
         |e| matches!(&e.msg, EventMsg::ModeChanged(m) if m.mode == "normal"),

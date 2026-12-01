@@ -66,8 +66,8 @@ const HELP: &str = "  /help              show this
   /instructions [on|off]  show the AGENTS.md / QWEN.md / CLAUDE.md files loaded
                      into the system prompt, or stop/start loading them
   /mode [normal|auto|yolo]  who answers the approver's questions: you, yes
-                     by itself for some kinds (auto; Shift+Tab cycles normal
-                     and auto), or for all of them (yolo)
+                     by itself for some kinds (auto), or for all of them
+                     (yolo); Shift+Tab cycles the modes
   /doctrines         show the doctrine files the network reviewer reads: your
                      rules in ~/.config/viy/doctrines/ and .viy/doctrines/ (and
                      rp's places), which can only make it stricter
@@ -561,9 +561,7 @@ impl Chat {
                     }
                     info(
                         "mode",
-                        "Shift+Tab cycles normal and auto, yolo only by name; CHAT_MODE sets the \
-                         one viy chat starts in"
-                            .into(),
+                        "Shift+Tab cycles them; CHAT_MODE sets the one viy chat starts in".into(),
                     );
                 } else if let Some(m) = modes::get(arg) {
                     ctx.set_mode(m);

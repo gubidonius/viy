@@ -414,6 +414,19 @@ impl Questions {
         };
         trace_mode(tracer.as_ref(), mode);
         emit(events, sub_id, mode_changed(mode));
+        // kb d200: Shift+Tab into yolo, which answers everything, says so
+        // in the transcript, not only in the footer's colour.
+        if mode.answers_waiting {
+            emit(
+                events,
+                sub_id,
+                EventMsg::Notice(NoticeEvent {
+                    level: NoticeLevel::Warn,
+                    code: "mode".into(),
+                    message: mode.line(),
+                }),
+            );
+        }
         if let Some((id, open)) = answered {
             trace_yes(tracer.as_ref(), mode.name, &open.question);
             if let Reply::Answer(tx) = open.answer {

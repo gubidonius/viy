@@ -323,8 +323,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // ask (rpctl/approve.py). /tools off to disable for a session, or set
     // TOOLS_ENABLED=0 in .env to default it off.
     ("TOOLS_ENABLED", "1"),
-    // The mode viy chat starts in (rpctl/modes.py; Shift+Tab cycles normal
-    // and auto, /mode picks any):
+    // The mode viy chat starts in (rpctl/modes.py; Shift+Tab cycles them):
     //   normal  every question waits for your answer
     //   auto    says yes to destructive commands, env-file reads,
     //           ask_claude, network commands, fetch_url and commands on

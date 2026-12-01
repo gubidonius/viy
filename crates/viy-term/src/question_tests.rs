@@ -292,6 +292,23 @@ fn shift_tab_at_the_box_names_it_and_leaves_it_open() {
     assert_eq!(q.front().map(|b| b.id.as_str()), Some("q1"));
 }
 
+/// kb d200: Shift+Tab at the box starts the guard again, so a second press
+/// right behind it (a double tap, a held key: normal, auto, yolo) names no
+/// box and only changes the mode; one 300 ms later names it again.
+#[test]
+fn a_second_shift_tab_inside_the_guard_names_no_box() {
+    let t0 = Instant::now();
+    let mut q = shown(Question::yes_no(Some(QuestionKind::Fetch), "go?"), t0);
+    let back_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
+    let named = Some(Taken::CycleMode {
+        question_id: "q1".into(),
+    });
+    assert_eq!(q.key(back_tab, t0 + AFTER, false), named);
+    let quick = t0 + AFTER + Duration::from_millis(30);
+    assert_eq!(q.key(back_tab, quick, false), None);
+    assert_eq!(q.key(back_tab, quick + AFTER, false), named);
+}
+
 #[test]
 fn other_keys_and_modified_ones_are_left_alone() {
     let t0 = Instant::now();

@@ -1,9 +1,9 @@
 //! The chat modes (rpctl's `modes.py`): who answers the questions a turn
 //! asks.
 //!
-//! Shift+Tab steps to the next mode in [`MODES`] that [`Mode::cycles`] and
-//! wraps around; `/mode <name>` picks any. A chat starts in CHAT_MODE
-//! (default normal), and a project's config cannot start it anywhere else
+//! Shift+Tab steps to the next mode in [`MODES`] and wraps around: normal,
+//! auto, yolo, normal (kb d200); `/mode <name>` picks one. A chat starts in
+//! CHAT_MODE (default normal), and a project's config can only step it down
 //! (viy-config's layering).
 //!
 //! The modes never change what the approver decides: the sandbox, the
@@ -46,9 +46,6 @@ pub struct Mode {
     /// escalation (kb d195) or what could send data out under untrusted
     /// text (kb d196). Only yolo (kb d200).
     pub answers_waiting: bool,
-    /// Shift+Tab steps into it. yolo is chosen only by name (`/mode yolo`,
-    /// CHAT_MODE), so a key pressed once too often never turns it on.
-    pub cycles: bool,
 }
 
 /// The modes, in carousel order. To add one, append it.
@@ -59,7 +56,6 @@ pub static MODES: [Mode; 3] = [
         blurb: "every question waits for your answer",
         auto_yes: &[],
         answers_waiting: false,
-        cycles: true,
     },
     // rpctl's auto-yes, renamed on 2026-08-17 (kb d200). Writes to code that
     // runs outside the sandbox and unsandboxed commands still ask (the
@@ -83,10 +79,10 @@ pub static MODES: [Mode; 3] = [
             QuestionKind::Remote,
         ],
         answers_waiting: false,
-        cycles: true,
     },
     // Gregory, 2026-08-17: "an actual auto-yes mode that will actually say
-    // yes to any escalation", untrusted text in the chat or not (kb d200).
+    // yes to any escalation", untrusted text in the chat or not, and in the
+    // Shift+Tab carousel after auto (kb d200).
     Mode {
         name: "yolo",
         label: "⏵⏵ yolo",
@@ -95,7 +91,6 @@ pub static MODES: [Mode; 3] = [
                 could send data to any host",
         auto_yes: &KINDS,
         answers_waiting: true,
-        cycles: false,
     },
 ];
 
@@ -122,12 +117,7 @@ impl Mode {
         } else {
             self.label
         };
-        let key = if self.cycles {
-            "shift+tab to cycle"
-        } else {
-            "shift+tab leaves it"
-        };
-        format!("{name} -- {} ({key})", self.blurb)
+        format!("{name} -- {} (shift+tab to cycle)", self.blurb)
     }
 }
 
@@ -137,13 +127,10 @@ pub fn get(name: &str) -> Option<&'static Mode> {
     MODES.iter().find(|m| m.name == name)
 }
 
-/// The next mode in the carousel: from yolo, which is not in it, normal.
+/// The next mode in the carousel.
 pub fn after(mode: &Mode) -> &'static Mode {
     let i = MODES.iter().position(|m| m == mode).unwrap_or(0);
-    (1..=MODES.len())
-        .map(|k| &MODES[(i + k) % MODES.len()])
-        .find(|m| m.cycles)
-        .unwrap_or(DEFAULT)
+    &MODES[(i + 1) % MODES.len()]
 }
 
 /// What `/mode <name>` and a CHAT_MODE that names no mode say: the modes,
@@ -159,11 +146,6 @@ pub fn unknown(name: &str) -> String {
         "no mode {name}; the modes are {}{renamed}",
         names.join(", ")
     )
-}
-
-/// The modes Shift+Tab steps through, by name.
-pub fn carousel() -> Vec<&'static str> {
-    MODES.iter().filter(|m| m.cycles).map(|m| m.name).collect()
 }
 
 /// A kind as rp's report writes it (`secret_read` → `secret read`).

@@ -24,28 +24,29 @@ fn renamed(rp: &str) -> String {
 fn wraps_around_in_list_order() {
     let mut m = DEFAULT;
     let mut seen = Vec::new();
-    for _ in 0..carousel().len() {
+    for _ in 0..MODES.len() {
         seen.push(m.name);
         m = after(m);
     }
-    assert_eq!(seen, ["normal", "auto"]);
-    assert_eq!(seen, carousel());
+    assert_eq!(seen, MODES.iter().map(|x| x.name).collect::<Vec<_>>());
     assert_eq!(m, DEFAULT);
 }
 
-/// kb d200: Shift+Tab never steps into yolo, and out of it goes to normal.
+/// kb d200 (amended the same day): Shift+Tab steps from auto into yolo and
+/// from yolo back to normal.
 #[test]
-fn yolo_is_chosen_only_by_name() {
-    assert!(!yolo().cycles);
-    for m in &MODES {
-        assert_ne!(after(m), yolo(), "{}", m.name);
-    }
+fn yolo_comes_after_auto_in_the_carousel() {
+    assert_eq!(
+        MODES.iter().map(|m| m.name).collect::<Vec<_>>(),
+        ["normal", "auto", "yolo"]
+    );
+    assert_eq!(after(auto()), yolo());
     assert_eq!(after(yolo()), DEFAULT);
     assert_eq!(
         yolo().line(),
         "⏵⏵ yolo -- says yes to every approval question, untrusted text in the chat or not: \
          commands outside the sandbox, writes to the client's own files, and what could send \
-         data to any host (shift+tab leaves it)"
+         data to any host (shift+tab to cycle)"
     );
 }
 
@@ -153,7 +154,7 @@ fn the_table_is_rpctls() {
     for (m, t) in MODES.iter().zip(theirs) {
         assert_eq!(m.name, renamed(t["name"].as_str().unwrap()));
         assert_eq!(m.label, renamed(t["label"].as_str().unwrap()));
-        assert!(m.cycles && !m.answers_waiting, "{}", m.name);
+        assert!(!m.answers_waiting, "{}", m.name);
         // viy's auto also says what always waits (kb d196).
         let blurb = t["blurb"].as_str().unwrap().to_string();
         let blurb = if m.name == "auto" {
@@ -181,9 +182,15 @@ fn the_table_is_rpctls() {
             pair[0]
         );
     }
+    // rp's carousel with yolo between its last mode and its first.
     for pair in case["after"].as_array().unwrap() {
         let m = get(&renamed(pair[0].as_str().unwrap())).unwrap();
-        assert_eq!(after(m).name, renamed(pair[1].as_str().unwrap()));
+        let next = renamed(pair[1].as_str().unwrap());
+        if after(m) == yolo() {
+            assert_eq!(after(yolo()).name, next);
+        } else {
+            assert_eq!(after(m).name, next);
+        }
     }
 }
 

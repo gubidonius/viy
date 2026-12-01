@@ -935,8 +935,7 @@ async fn mode_command() {
     assert!(listed[2].starts_with("  yolo       says yes to every approval question"));
     assert_eq!(
         listed[3],
-        "Shift+Tab cycles normal and auto, yolo only by name; CHAT_MODE sets the one viy chat \
-         starts in"
+        "Shift+Tab cycles them; CHAT_MODE sets the one viy chat starts in"
     );
 
     d.cmd("/mode YOLO").await;
@@ -948,7 +947,7 @@ async fn mode_command() {
             label: "⏵⏵ yolo".into(),
         }))
     );
-    assert!(notices(&events)[0].ends_with("(shift+tab leaves it)"));
+    assert!(notices(&events)[0].ends_with("(shift+tab to cycle)"));
 
     d.cmd("/mode Normal ").await;
     assert_eq!(d.ctx.mode().name, "normal");
