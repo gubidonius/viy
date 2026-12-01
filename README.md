@@ -369,9 +369,9 @@ and the student must hold out until dawn.
         yes for destructive commands, network commands, fetches, env-file
         reads and commands on servers you lent with <code>/ssh</code>. Writes
         to code that runs outside the sandbox and unsandboxed commands still
-        ask. <code>/mode yolo</code> says yes to all of it, those too, even
-        with web text in the chat. Shift+Tab never turns it on. The modes
-        never change what is refused.</li>
+        ask. Yolo mode, next after auto, says yes to all of it, those too,
+        even with web text in the chat. The modes never change what is
+        refused.</li>
         <li><b>Rules.</b> Answer "always" to a network question and the
         command's prefix is saved as a rule, in a file the model's tools
         can't reach. Commands with that prefix then go to the network without
