@@ -1161,6 +1161,18 @@ fn always_for_a_command_outside_the_sandbox_saves_a_narrow_prefix_or_none() {
         ("echo $(id)", None),
         ("udisksctl mount > log.txt", None),
         ("udisksctl mount && bash x.sh", None),
+        // what logs in or copies over SSH or changes the agent (kb d201)
+        ("sftp backup@host", Some(&["sftp", "backup@host"][..])),
+        ("sshfs host:/srv /mnt/srv", None),
+        ("ssh-copy-id -i k.pub host", None),
+        ("ssh-add -D", Some(&["ssh-add", "-D"][..])),
+        ("mosh host", None),
+        (
+            "ansible-playbook site.yml",
+            Some(&["ansible-playbook", "site.yml"][..]),
+        ),
+        ("hg push", None),
+        ("svn commit -m x", None),
     ] {
         assert_eq!(p(cmd, proposed), None, "{cmd}");
     }

@@ -180,8 +180,11 @@ const RULES_HEADER: &str = "# viy chat approval rules. Only you edit this file; 
 /// and package tools, which run code from the project the model writes
 /// (build.rs, tests, package.json scripts, setup.py, conftest.py), so a rule
 /// for one would run that code unasked, and d149's check sees only the
-/// command's own words; and wrappers, which run whatever follows them.
-pub const NO_UNSANDBOXED_PROGRAMS: [&str; 62] = [
+/// command's own words; wrappers, which run whatever follows them; and the
+/// programs besides ssh, scp and rsync that log in or copy over SSH or
+/// change the agent, since an escalated command has the user's ssh agent
+/// (kb d201): each such command is asked.
+pub const NO_UNSANDBOXED_PROGRAMS: [&str; 74] = [
     "rm",
     "cargo",
     "rustc",
@@ -244,6 +247,18 @@ pub const NO_UNSANDBOXED_PROGRAMS: [&str; 62] = [
     "su",
     "systemd-run",
     "script",
+    "sftp",
+    "sshfs",
+    "ssh-copy-id",
+    "ssh-add",
+    "sshpass",
+    "autossh",
+    "mosh",
+    "ansible",
+    "ansible-playbook",
+    "ansible-pull",
+    "hg",
+    "svn",
 ];
 
 /// More wrappers "always" never saves a rule for: tracers, debuggers and

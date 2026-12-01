@@ -3261,12 +3261,48 @@ fn an_escalated_command_gets_no_keys_tokens_or_passwords_from_the_environment() 
         "XDG_DATA_DIRS",
         "MANPATH",
         "PASSPORT_DIR",
+        "SSH_AUTH_SOCK",
     ] {
         assert!(
             !crate::chat::user_shell::secret_env_name(name.as_ref()),
             "{name}"
         );
     }
+    // Kept by its exact name only (kb d201).
+    for name in ["ssh_auth_sock", "MY_SSH_AUTH_SOCK", "SSH_AUTH_SOCK_TOKEN"] {
+        assert!(
+            crate::chat::user_shell::secret_env_name(name.as_ref()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_escalated_command_keeps_the_ssh_agent_and_the_given_path() {
+    let vars = [
+        ("SSH_AUTH_SOCK", "/run/user/1000/keyring/ssh"),
+        ("TAVILY_API_KEY", "tvly-x"),
+        ("DOCKER_AUTH_CONFIG", "{}"),
+        ("HOME", "/home/u"),
+        ("PATH", "/usr/bin"),
+    ]
+    .map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)));
+    let env = crate::chat::user_shell::model_env(vars.clone(), "/opt/bin:/usr/bin".into());
+    let get = |env: &[(std::ffi::OsString, std::ffi::OsString)], k: &str| {
+        env.iter()
+            .filter(|(n, _)| n == k)
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(get(&env, "SSH_AUTH_SOCK"), ["/run/user/1000/keyring/ssh"]);
+    assert_eq!(get(&env, "HOME"), ["/home/u"]);
+    assert_eq!(get(&env, "PATH"), ["/opt/bin:/usr/bin"]);
+    assert!(get(&env, "TAVILY_API_KEY").is_empty());
+    assert!(get(&env, "DOCKER_AUTH_CONFIG").is_empty());
+    // No PATH given: none, not viy's own.
+    let env = crate::chat::user_shell::model_env(vars, std::ffi::OsString::new());
+    assert!(get(&env, "PATH").is_empty());
+    assert_eq!(get(&env, "SSH_AUTH_SOCK").len(), 1);
 }
 
 #[tokio::test]

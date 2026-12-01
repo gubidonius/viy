@@ -80,14 +80,46 @@ async fn run_user_command(
     Ok(running.finish_draining(timeout, shell::IO_DRAIN).await)
 }
 
+/// Names kept in an escalated command's environment although a part of
+/// them looks secret. `SSH_AUTH_SOCK` is the ssh agent's socket (kb d201,
+/// Gregory's choice): with it ssh, scp, rsync and git over SSH sign with
+/// the keys the user unlocked, as in the user's own `!`. Its value is a
+/// path, but the socket is power: the command can sign as the user, forward
+/// the agent (`ssh -A`), add, remove or lock its keys (`ssh-add -D`, `-x`),
+/// and a locked key makes the keyring ask for its passphrase on the user's
+/// screen. The filter was never what kept the agent out: `XDG_RUNTIME_DIR`
+/// passes it, and the socket's path is fixed. Matched exactly, case and
+/// all.
+const KEPT_ENV: [&str; 1] = ["SSH_AUTH_SOCK"];
+
+/// An escalated command's environment from viy's `vars`: without the
+/// variables [`secret_env_name`] picks, and `path` as PATH when it is
+/// not empty.
+pub(crate) fn model_env(
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+    path: OsString,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = vars
+        .into_iter()
+        .filter(|(k, _)| !secret_env_name(k) && k != "PATH")
+        .collect();
+    if !path.is_empty() {
+        env.push(("PATH".into(), path));
+    }
+    env
+}
+
 /// Whether an environment variable's name looks like it holds a key, a
 /// secret, a token or a password: left out of a command the model asked to
 /// run outside the sandbox. Codex's default excludes (`*KEY*`, `*SECRET*`,
 /// `*TOKEN*`, protocol/src/shell_environment.rs) and more: passwords
 /// (`PGPASSWORD`, `MYSQL_PWD`), credentials, auth and cookies, personal
 /// access tokens (`GITHUB_PAT`), connection strings (`DATABASE_URL`,
-/// `*_DSN`). `PWD`, `OLDPWD`, `PATH` and `GIT_AUTHOR_*` stay.
+/// `*_DSN`). `PWD`, `OLDPWD`, `PATH`, `GIT_AUTHOR_*` and [`KEPT_ENV`] stay.
 pub(crate) fn secret_env_name(name: &std::ffi::OsStr) -> bool {
+    if KEPT_ENV.iter().any(|k| name == std::ffi::OsStr::new(k)) {
+        return false;
+    }
     let upper = name.to_string_lossy().to_uppercase();
     let part = |w: &str| upper.split('_').any(|p| p == w);
     [
@@ -123,7 +155,7 @@ impl Chat {
     /// Runs `command` for the model outside the sandbox, in the workspace:
     /// `bash -c` (not a login shell, whose profile could export the tokens
     /// left out again), `path` as PATH (the login shell's, kb d149), viy's
-    /// environment without the variables [`secret_env_name`] picks.
+    /// environment as [`model_env`] filters it.
     pub(crate) async fn run_for_model_unsandboxed(
         &self,
         command: &str,
@@ -131,12 +163,7 @@ impl Chat {
         path: OsString,
     ) -> std::io::Result<shell::Ran> {
         let argv: Vec<OsString> = vec!["bash".into(), "-c".into(), command.into()];
-        let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
-            .filter(|(k, _)| !secret_env_name(k) && k != "PATH")
-            .collect();
-        if !path.is_empty() {
-            env.push(("PATH".into(), path));
-        }
+        let env = model_env(std::env::vars_os(), path);
         let began = Instant::now();
         let r = run_user_command(&argv, &self.places.workspace, env, timeout).await?;
         Ok(shell::Ran {
