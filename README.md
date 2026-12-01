@@ -273,7 +273,7 @@ and the student must hold out until dawn.
         open a forged turn.</li>
         <li><b>The handprints.</b> Once internet text is in the chat, the
         chat is tainted. From then on every network command is a question,
-        for you, or for auto-yes if you turned it on.</li>
+        for you, or for the mode you turned on.</li>
         <li><b>A narrow door.</b> A network command has no network of its
         own, only a proxy, and no DNS. It reaches package registries and the
         hosts written in the command, on public addresses only, and a blocked
@@ -365,11 +365,13 @@ and the student must hold out until dawn.
         to the reviewer inside the command or its files counts as an attack.
         When the review fails, you are asked.</li>
         <li><b>Modes.</b> In normal mode every question waits for you. In
-        auto-yes mode (Shift+Tab or <code>/mode</code>) the familiar answers
+        auto mode (Shift+Tab or <code>/mode</code>) the familiar answers
         yes for destructive commands, network commands, fetches, env-file
         reads and commands on servers you lent with <code>/ssh</code>. Writes
         to code that runs outside the sandbox and unsandboxed commands still
-        ask. The modes never change what is refused.</li>
+        ask. <code>/mode yolo</code> says yes to all of it, those too, even
+        with web text in the chat. Shift+Tab never turns it on. The modes
+        never change what is refused.</li>
         <li><b>Rules.</b> Answer "always" to a network question and the
         command's prefix is saved as a rule, in a file the model's tools
         can't reach. Commands with that prefix then go to the network without
