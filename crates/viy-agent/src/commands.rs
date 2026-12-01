@@ -65,8 +65,9 @@ const HELP: &str = "  /help              show this
   /tools on|off      let the model build: write/read/list files & run shell (on)
   /instructions [on|off]  show the AGENTS.md / QWEN.md / CLAUDE.md files loaded
                      into the system prompt, or stop/start loading them
-  /mode [normal|auto-yes]  who answers the approver's questions: you, or
-                     yes by itself for some kinds (Shift+Tab cycles the modes)
+  /mode [normal|auto|yolo]  who answers the approver's questions: you, yes
+                     by itself for some kinds (auto; Shift+Tab cycles normal
+                     and auto), or for all of them (yolo)
   /doctrines         show the doctrine files the network reviewer reads: your
                      rules in ~/.config/viy/doctrines/ and .viy/doctrines/ (and
                      rp's places), which can only make it stricter
@@ -560,17 +561,15 @@ impl Chat {
                     }
                     info(
                         "mode",
-                        "Shift+Tab cycles them; CHAT_MODE sets the one viy chat starts in".into(),
+                        "Shift+Tab cycles normal and auto, yolo only by name; CHAT_MODE sets the \
+                         one viy chat starts in"
+                            .into(),
                     );
                 } else if let Some(m) = modes::get(arg) {
                     ctx.set_mode(m);
                     info("mode", m.line());
                 } else {
-                    let names: Vec<&str> = modes::MODES.iter().map(|m| m.name).collect();
-                    warn(
-                        "mode",
-                        format!("no mode {arg}; the modes are {}", names.join(", ")),
-                    );
+                    warn("mode", modes::unknown(arg));
                 }
             }
             "doctrines" => {

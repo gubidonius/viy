@@ -11,7 +11,7 @@
 //!   `{"op": "body", "messages", "last"}` → `{"body"}`
 //!   `{"op": "gate", "url"}` → `{"decision"}`: go, ask or refuse
 //!   `{"op": "shell_gate", "command", "needs_network", "escalated"}` →
-//!   `{"auto_yes"}`: runs, waits or offline in auto-yes now (kb d196)
+//!   `{"auto_yes"}`: runs, waits or offline in auto now (kb d196, d200)
 //!
 //! The chat is DEFAULTS with the build tools and web search on and no
 //! instruction files, its workspace the working directory, its model

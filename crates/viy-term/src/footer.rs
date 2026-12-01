@@ -3,14 +3,14 @@
 //! to say, so an idle chat with no pod shows little:
 //!
 //! ```text
-//! ⏵⏵ auto-yes │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok
+//! ⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok
 //! ```
 //!
 //! The values come from the engine's events ([`Status::event`]); the
 //! footer computes nothing but the idle countdown since the last
 //! [`PodStatusEvent`]. When the line is too narrow the least important
 //! items go first, as in Codex's footer: what you must act on (questions
-//! waiting, rows below, messages queued, an `auto-yes` mode) stays longest.
+//! waiting, rows below, messages queued, an `auto` or `yolo` mode) stays longest.
 //!
 //! The context gauge takes rp's prompt colours: yellow from 60% of the
 //! budget, red from the auto-compact point. The idle countdown turns yellow
@@ -43,7 +43,8 @@ const GAUGE_WARNING: f64 = 0.6;
 /// What the engine has said, as the footer shows it.
 #[derive(Debug, Default)]
 pub struct Status {
-    pub mode: Option<String>,
+    /// The mode's name and label ([`viy_protocol::ModeChangedEvent`]).
+    pub mode: Option<(String, String)>,
     pub effort: Option<String>,
     pub context: Option<TokenCountEvent>,
     /// The last pod status and when it came.
@@ -75,7 +76,7 @@ impl Status {
     /// Takes in `msg` if it is a status; true if it was.
     pub fn event(&mut self, msg: &EventMsg, now: Instant) -> bool {
         match msg {
-            EventMsg::ModeChanged(e) => self.mode = Some(e.label.clone()),
+            EventMsg::ModeChanged(e) => self.mode = Some((e.mode.clone(), e.label.clone())),
             EventMsg::EffortChanged(e) => self.effort = Some(e.effort.clone()),
             EventMsg::TokenCount(e) => self.context = Some(e.clone()),
             EventMsg::PodStatus(e) => self.pod = Some((e.clone(), now)),
@@ -164,9 +165,15 @@ impl Status {
             )),
             None => {}
         }
-        if let Some(label) = self.mode.as_deref().filter(|l| !l.is_empty()) {
-            // rp's prompt label: none for the normal mode.
-            items.push(Item::new(8, label.to_string(), Style::new().yellow()));
+        if let Some((name, label)) = self.mode.as_ref().filter(|(_, l)| !l.is_empty()) {
+            // rp's prompt label: none for the normal mode. yolo, which
+            // answers every question, is red (kb d200).
+            let style = if name == "yolo" {
+                Style::new().red().bold()
+            } else {
+                Style::new().yellow()
+            };
+            items.push(Item::new(8, label.clone(), style));
         }
         if let Some(effort) = &self.effort {
             items.push(Item::new(2, format!("effort {effort}"), dim()));

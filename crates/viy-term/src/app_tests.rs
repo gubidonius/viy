@@ -782,10 +782,10 @@ fn shift_tab_asks_for_the_next_mode_and_the_footer_shows_it() {
     assert_eq!(f.ops(), [Op::CycleMode { question: None }]);
     f.app
         .event(EventMsg::ModeChanged(viy_protocol::ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         }));
-    assert_eq!(f.screen()[3], "⏵⏵ auto-yes");
+    assert_eq!(f.screen()[3], "⏵⏵ auto");
     f.app
         .event(EventMsg::ModeChanged(viy_protocol::ModeChangedEvent {
             mode: "normal".into(),

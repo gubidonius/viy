@@ -24,8 +24,8 @@ use crate::tabtitle::Encoding;
 fn statuses() -> Vec<EventMsg> {
     vec![
         EventMsg::ModeChanged(ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         }),
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
@@ -73,7 +73,7 @@ fn the_footer_shows_the_engines_statuses() {
     f.type_text("next");
     f.key(KeyCode::Enter);
     let footer = f.screen().pop().unwrap();
-    assert_eq!(footer, "⏵⏵ auto-yes │ ctx 41% 107K/262K │ 1 queued");
+    assert_eq!(footer, "⏵⏵ auto │ ctx 41% 107K/262K │ 1 queued");
 }
 
 /// A status ends nothing: a turn running goes on.
@@ -93,7 +93,7 @@ fn statuses_mid_turn_leave_the_turn_alone() {
     // At 80 columns the effort is the first to go.
     assert_eq!(
         screen[7],
-        "⏵⏵ auto-yes │ ctx 41% 107K/262K │ A100 1.79$/h · 0.61$ │ idle 52m │ tunnel ok"
+        "⏵⏵ auto │ ctx 41% 107K/262K │ A100 1.79$/h · 0.61$ │ idle 52m │ tunnel ok"
     );
 }
 
@@ -259,7 +259,7 @@ fn the_tab_title_asks_for_every_box_until_none_waits() {
     f.app
         .event(EventMsg::QuestionResolved(QuestionResolvedEvent {
             question_id: "q1".into(),
-            by: Some("auto-yes".into()),
+            by: Some("auto".into()),
         }));
     f.clock += tabtitle::BLINK;
     f.screen();

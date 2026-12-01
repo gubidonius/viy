@@ -764,7 +764,7 @@ impl App {
             EventMsg::QuestionResolved(e) => {
                 if let Some(question) = self.questions.resolve(&e.question_id) {
                     // Answered by the mode (Shift+Tab at the box): rp's
-                    // "y (auto-yes)" where the user's answer would be.
+                    // "y (auto)" where the user's answer would be.
                     let cell = match &e.by {
                         _ if question.is_secret() => question.secret_cell(false),
                         Some(mode) => question.cell_by(viy_protocol::Answer::Yes, mode),

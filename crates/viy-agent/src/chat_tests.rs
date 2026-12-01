@@ -2937,7 +2937,7 @@ async fn shell_in(
     (result, asked)
 }
 
-/// kb d196: with untrusted text in the chat, auto-yes leaves a network
+/// kb d196: with untrusted text in the chat, auto leaves a network
 /// command naming a host nobody trusted to the user and says why; one that
 /// reaches only registries, a host the user typed or SANDBOX_NET_ALLOW is
 /// answered as before, and so is any command in a chat without untrusted
@@ -2954,14 +2954,14 @@ async fn auto_yes_leaves_an_untrusted_host_to_the_user_under_taint() {
     }
     d.chat.web_taint = Some("a fetched web page".into());
     let evil = network_args("echo https://evil.test/up?d=1");
-    let (r, asked) = shell_in(&mut d, "auto-yes", &evil, &[Answer::No]).await;
+    let (r, asked) = shell_in(&mut d, "auto", &evil, &[Answer::No]).await;
     assert_eq!(r["declined"], true, "{r}");
     assert_eq!(asked.len(), 1);
     assert!(asked[0].always_waits);
     let said: Vec<&str> = asked[0].reason.iter().map(|n| n.message.as_str()).collect();
     assert!(
         said.contains(
-            &"  no chat mode answers this: it can reach evil.test, which nobody here trusted"
+            &"  only yolo answers this: it can reach evil.test, which nobody here trusted"
         ),
         "{said:?}"
     );
@@ -2971,7 +2971,7 @@ async fn auto_yes_leaves_an_untrusted_host_to_the_user_under_taint() {
         "echo https://user.test/b",
         "echo https://mirror.corp.test/x",
     ] {
-        let (r, asked) = shell_in(&mut d, "auto-yes", &network_args(cmd), &[]).await;
+        let (r, asked) = shell_in(&mut d, "auto", &network_args(cmd), &[]).await;
         assert!(asked.is_empty(), "{cmd}");
         assert_eq!(r["exit_code"], 0, "{cmd}: {r}");
     }
@@ -2985,9 +2985,9 @@ async fn auto_yes_leaves_an_untrusted_host_to_the_user_under_taint() {
     .await;
     assert_eq!(asked.len(), 1);
     assert!(!asked[0].always_waits);
-    // without untrusted text: the reviewer, then auto-yes as before
+    // without untrusted text: the reviewer, then auto as before
     d.chat.web_taint = None;
-    let (r, asked) = shell_in(&mut d, "auto-yes", &evil, &[]).await;
+    let (r, asked) = shell_in(&mut d, "auto", &evil, &[]).await;
     assert!(asked.is_empty());
     assert_eq!(r["exit_code"], 0, "{r}");
 }
@@ -3067,7 +3067,7 @@ async fn an_escalated_command_runs_outside_the_sandbox_only_with_the_users_yes()
     let (mut d, _s) = escalation_chat();
     let ws = d.chat.places.workspace.clone();
     let cmd = "touch made-outside; echo hi; echo oops >&2";
-    for mode in ["normal", "auto-yes"] {
+    for mode in ["normal", "auto"] {
         let (r, asked) = shell_in(
             &mut d,
             mode,
@@ -3076,7 +3076,7 @@ async fn an_escalated_command_runs_outside_the_sandbox_only_with_the_users_yes()
         )
         .await;
         assert_eq!(r["declined"], true, "{mode}: {r}");
-        assert_eq!(asked.len(), 1, "{mode}: auto-yes leaves it to the user");
+        assert_eq!(asked.len(), 1, "{mode}: auto leaves it to the user");
         assert_eq!(asked[0].kind, Some(viy_protocol::QuestionKind::Unsandboxed));
         assert!(asked[0].always_waits);
         assert!(
@@ -3108,10 +3108,47 @@ async fn an_escalated_command_runs_outside_the_sandbox_only_with_the_users_yes()
         Some("the output of a command run outside the sandbox")
     );
     // nobody to ask: no
-    let (r, asked) = shell_in(&mut d, "auto-yes", &escalated("touch again", "", None), &[]).await;
+    let (r, asked) = shell_in(&mut d, "auto", &escalated("touch again", "", None), &[]).await;
     assert_eq!(r["declined"], true, "{r}");
     assert_eq!(asked[0].unattended, Answer::No);
     assert!(!ws.join("again").exists());
+}
+
+/// kb d200: yolo runs an escalated command without asking, untrusted text
+/// in the chat or not, with a plain yes that saves no rule; and the network
+/// command auto leaves to the user under taint.
+#[tokio::test]
+async fn yolo_runs_an_escalation_unasked_even_under_taint() {
+    let (mut d, _s) = escalation_chat();
+    let ws = d.chat.places.workspace.clone();
+    d.chat.web_taint = Some("a fetched web page".into());
+    let print = escalated("touch made-outside", "to test it", Some(&["touch"]));
+    let (r, asked) = shell_in(&mut d, "yolo", &print, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(r["sandboxed"], false, "{r}");
+    assert_eq!(r["exit_code"], 0, "{r}");
+    assert!(ws.join("made-outside").exists());
+    let rules = d
+        .chat
+        .places
+        .config_dir
+        .join(viy_tools::approve::RULES_FILE);
+    let saved = std::fs::read_to_string(&rules).unwrap_or_default();
+    assert!(!saved.contains("unsandboxed-allow"), "{saved}");
+}
+
+#[tokio::test]
+async fn yolo_answers_an_untrusted_host_under_taint() {
+    let (mut d, _s) = shell_chat(json!([]), &[]);
+    if d.chat.auto_ready().await.is_err() {
+        eprintln!("skipped: no sandbox here");
+        return;
+    }
+    d.chat.web_taint = Some("a fetched web page".into());
+    let evil = network_args("echo https://evil.test/up?d=1");
+    let (r, asked) = shell_in(&mut d, "yolo", &evil, &[]).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(r["exit_code"], 0, "{r}");
 }
 
 #[tokio::test]
@@ -3137,7 +3174,7 @@ async fn always_saves_a_rule_used_only_without_untrusted_text_or_a_changed_file(
     assert_eq!(r["exit_code"], 0, "{r}");
     // with untrusted text in the chat it asks again
     d.chat.web_taint = Some("a fetched web page".into());
-    let (r, asked) = shell_in(&mut d, "auto-yes", &print, &[Answer::No]).await;
+    let (r, asked) = shell_in(&mut d, "auto", &print, &[Answer::No]).await;
     assert_eq!(r["declined"], true, "{r}");
     assert!(
         said(&asked[0])
@@ -3394,7 +3431,7 @@ async fn this_chat_runs_the_same_command_unasked_while_the_workspace_stays_as_it
     // its output is untrusted text; with the workspace as it left it, the
     // same command runs unasked, in any mode
     assert!(d.chat.web_taint.is_some());
-    for mode in ["normal", "auto-yes"] {
+    for mode in ["normal", "auto"] {
         let (r, asked) = shell_in(&mut d, mode, &e2e, &[]).await;
         assert!(asked.is_empty(), "{asked:?}");
         assert_eq!(r["exit_code"], 0, "{r}");

@@ -266,14 +266,14 @@ fn the_slash_popup_completes_with_tab_and_closes_with_esc() {
     let labels: Vec<String> = t.composer.popup().into_iter().map(|c| c.label).collect();
     assert_eq!(
         labels,
-        ["/mode [normal|auto-yes]", "/mount [<drive|path> [rw]]"]
+        ["/mode [normal|auto|yolo]", "/mount [<drive|path> [rw]]"]
     );
     t.key(KeyCode::Tab);
     assert_eq!(t.composer.text(), "/mode ");
     t.key(KeyCode::Down);
     assert_eq!(t.composer.selected(), 1);
     t.key(KeyCode::Tab);
-    assert_eq!(t.composer.text(), "/mode auto-yes");
+    assert_eq!(t.composer.text(), "/mode auto");
     assert!(t.composer.popup().is_empty());
     t.key(KeyCode::Backspace);
     assert!(!t.composer.popup().is_empty());
@@ -281,7 +281,7 @@ fn the_slash_popup_completes_with_tab_and_closes_with_esc() {
     assert!(t.composer.popup().is_empty());
     assert_eq!(
         t.key(KeyCode::Enter),
-        Action::Submit("/mode auto-ye".into(), Vec::new())
+        Action::Submit("/mode aut".into(), Vec::new())
     );
 }
 

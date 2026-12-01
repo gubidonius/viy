@@ -426,7 +426,7 @@ impl QuestionBox {
     /// What the transcript keeps once the box is gone: the reason and the
     /// question as rp leaves them on screen, with the answer after it, or
     /// nothing after it when nobody answered.
-    /// The question as the mode answered it: `y (auto-yes)` after it.
+    /// The question as the mode answered it: `y (auto)` after it.
     pub fn cell_by(&self, answer: Answer, mode: &str) -> Cell {
         self.cell_with(Some(answer), Some(mode))
     }

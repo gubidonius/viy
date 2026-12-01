@@ -1326,7 +1326,8 @@ impl Chat {
                 None => Question::yes_no(Some(QuestionKind::Unsandboxed), prompt),
             };
             // Only the user answers: it runs as them, with their files and
-            // network (kb d195: never a chat mode, never the reviewer).
+            // network (kb d195: never the reviewer; of the chat modes only
+            // yolo, the user's own choice, kb d200).
             q.always_waits = true;
             // Never for a destructive command (rp's rule for "always"), nor
             // one that runs code it does not name (kb d198).
@@ -1581,7 +1582,7 @@ impl Chat {
                 ctx,
                 NoticeLevel::Warn,
                 "tools",
-                "there is one approval now: every command runs in the sandbox and only risky ones ask. /mode auto-yes answers some of those questions for you.",
+                "there is one approval now: every command runs in the sandbox and only risky ones ask. /mode auto answers some of those questions for you, /mode yolo all of them.",
             ),
             _ => notice(ctx, NoticeLevel::Warn, "tools", "usage: /tools [on|off]"),
         }

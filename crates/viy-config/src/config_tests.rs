@@ -210,13 +210,44 @@ fn project_config_cannot_loosen_consult() {
 fn project_config_cannot_start_auto_yes() {
     let tree = Tree::new();
     tree.write("config/viy/config", "");
-    tree.write("project/.viy/config", "CHAT_MODE=auto-yes\n");
+    tree.write("project/.viy/config", "CHAT_MODE=yolo\n");
     assert_eq!(tree.load().get("CHAT_MODE"), Some("normal"));
     // your own config may; the project may then only go back to normal
-    tree.write("config/viy/config", "CHAT_MODE=auto-yes\n");
-    assert_eq!(tree.load().get("CHAT_MODE"), Some("auto-yes"));
+    tree.write("config/viy/config", "CHAT_MODE=yolo\n");
+    assert_eq!(tree.load().get("CHAT_MODE"), Some("yolo"));
     tree.write("project/.viy/config", "CHAT_MODE=normal\n");
     assert_eq!(tree.load().get("CHAT_MODE"), Some("normal"));
+}
+
+/// kb d200: with three modes a project may step down from yours, yolo to
+/// auto or normal, auto to normal, never up, and never to a name that is
+/// not exactly a mode.
+#[test]
+fn a_project_may_only_step_the_chat_mode_down() {
+    let tree = Tree::new();
+    let cases = [
+        ("yolo", "auto", "auto"),
+        ("yolo", "normal", "normal"),
+        // rp's guard compares the project's name exactly (`config/layering`
+        // project_chat_mode_case_is_not_normalised)
+        ("yolo", "Normal", "yolo"),
+        ("Yolo ", "auto", "auto"),
+        ("yolo", "bogus", "yolo"),
+        ("auto", "yolo", "auto"),
+        ("auto", "normal", "normal"),
+        ("normal", "auto", "normal"),
+        ("auto-yes", "auto", "auto-yes"),
+        ("auto-yes", "normal", "normal"),
+    ];
+    for (yours, project, starts) in cases {
+        tree.write("config/viy/config", &format!("CHAT_MODE={yours}\n"));
+        tree.write("project/.viy/config", &format!("CHAT_MODE={project}\n"));
+        assert_eq!(
+            tree.load().get("CHAT_MODE"),
+            Some(starts),
+            "{yours} then {project}"
+        );
+    }
 }
 
 // rpctl tests/test_features.py ConfigGuardTests
@@ -262,7 +293,7 @@ fn a_tightening_in_rps_project_file_holds_under_viys() {
     let tree = Tree::new();
     tree.write(
         "config/viy/config",
-        "CHAT_MODE=auto-yes\nCONSULT_APPROVAL=auto\nSANDBOX_NET=host\nPOD_NAME=global\n",
+        "CHAT_MODE=yolo\nCONSULT_APPROVAL=auto\nSANDBOX_NET=host\nPOD_NAME=global\n",
     );
     tree.write(
         "project/.rpctl/config",
@@ -270,7 +301,7 @@ fn a_tightening_in_rps_project_file_holds_under_viys() {
     );
     tree.write(
         "project/.viy/config",
-        "CHAT_MODE=auto-yes\nCONSULT_APPROVAL=auto\nSANDBOX_NET=host\nPOD_NAME=viy\n",
+        "CHAT_MODE=yolo\nCONSULT_APPROVAL=auto\nSANDBOX_NET=host\nPOD_NAME=viy\n",
     );
     let cfg = tree.load();
     assert_eq!(cfg.get("CHAT_MODE"), Some("normal"));

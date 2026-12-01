@@ -82,9 +82,10 @@ pub trait Hearing: Send {
 pub const RECOVERABLE_SAID: &str =
     "  deletes only what git can restore or a build makes again: not asked";
 
-/// Why no chat mode answers a network command under taint (kb d196).
+/// Why auto leaves a network command under taint to the user, and only
+/// yolo answers it (kb d196, d200).
 pub fn untrusted_reach_line(reach: &str) -> String {
-    format!("  no chat mode answers this: it can reach {reach}, which nobody here trusted")
+    format!("  only yolo answers this: it can reach {reach}, which nobody here trusted")
 }
 
 /// The outcome: run it, or the refusal the model reads.

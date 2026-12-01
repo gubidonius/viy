@@ -367,25 +367,20 @@ fn a_bad_line_is_refused_and_the_chat_goes_on() {
 }
 
 /// Under --answer-questions the chat mode answers first, as for the person
-/// at the terminal: auto-yes takes the destructive command itself, and the
+/// at the terminal: auto takes the destructive command itself, and the
 /// caller is not asked.
 #[test]
 fn with_the_flag_the_chat_mode_answers_first() {
     let r = rig();
     std::fs::create_dir_all(r.project.join("build")).unwrap();
-    let lines = r.chat_with(
-        &[("CHAT_MODE", "auto-yes")],
-        true,
-        destructive(),
-        |line, tx| {
-            if line["type"] == "begin" {
-                let _ = tx.send(user("clean up"));
-            }
-            if line["type"] == "turn.completed" {
-                let _ = tx.send(Ok(Input::End));
-            }
-        },
-    );
+    let lines = r.chat_with(&[("CHAT_MODE", "auto")], true, destructive(), |line, tx| {
+        if line["type"] == "begin" {
+            let _ = tx.send(user("clean up"));
+        }
+        if line["type"] == "turn.completed" {
+            let _ = tx.send(Ok(Input::End));
+        }
+    });
     assert!(
         lines.iter().all(|l| l["type"] != "question.requested"),
         "{lines:?}"
@@ -400,7 +395,7 @@ fn without_the_flag_the_chat_mode_does_not_say_yes() {
     let r = rig();
     std::fs::create_dir_all(r.project.join("build")).unwrap();
     r.chat_with(
-        &[("CHAT_MODE", "auto-yes")],
+        &[("CHAT_MODE", "auto")],
         false,
         destructive(),
         |line, tx| {

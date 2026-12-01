@@ -102,6 +102,16 @@ const CONSULT_PINNED: &[&str] = &[
     "CONSULT_ROOT",
 ];
 
+/// The chat modes from the fewest yeses to the most (viy-tools'
+/// `modes::MODES`, whose test checks this list): a project file may only
+/// move CHAT_MODE down it (kb d200).
+pub const CHAT_MODES_BY_YES: [&str; 3] = ["normal", "auto", "yolo"];
+
+/// Where `mode` stands in [`CHAT_MODES_BY_YES`].
+fn chat_mode_rank(mode: &str) -> Option<usize> {
+    CHAT_MODES_BY_YES.iter().position(|m| *m == mode)
+}
+
 /// A project file may change these only to the stricter value.
 const CONSULT_STRICTER: &[(&str, &str)] = &[
     ("CONSULT_ENABLED", "0"),
@@ -173,9 +183,19 @@ impl Config {
                 restore(self, key);
             }
         }
+        // Down the list only: yolo to auto or normal, auto to normal. The
+        // one before counts as the chat would start in it (case and spaces
+        // ignored, a name that is no mode is normal); the project's must
+        // name a mode exactly, as rp's guard compares it.
         let mode = self.get("CHAT_MODE");
-        if mode != before.get("CHAT_MODE") && mode != Some("normal") {
-            restore(self, "CHAT_MODE");
+        if mode != before.get("CHAT_MODE") {
+            let was = before
+                .get("CHAT_MODE")
+                .and_then(|m| chat_mode_rank(&m.trim().to_lowercase()))
+                .unwrap_or(0);
+            if mode.and_then(chat_mode_rank).is_none_or(|now| now > was) {
+                restore(self, "CHAT_MODE");
+            }
         }
         if sandbox_net_is_host(self.get("SANDBOX_NET")) {
             restore(self, "SANDBOX_NET");

@@ -12,7 +12,7 @@ use crate::NoticeEvent;
 pub type Asking = Pin<Box<dyn Future<Output = Answer> + Send>>;
 
 /// A question the engine asks the user (rp's `_confirm`, the failover and
-/// resume questions). The chat mode's auto-yes is decided by the engine
+/// resume questions). The chat mode's yes is decided by the engine
 /// before a question reaches the UI (rpctl `modes.py`); the UI only shows
 /// and collects.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,8 +35,9 @@ pub struct Question {
     /// What [`Choices::Pick`] picks from, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
-    /// No chat mode answers it, whatever its kind: with untrusted text in
-    /// the chat, it could send data to a host nobody trusted (kb d196).
+    /// No chat mode but yolo answers it, whatever its kind (kb d200): with
+    /// untrusted text in the chat, it could send data to a host nobody
+    /// trusted (kb d196), or it runs outside the sandbox (kb d195).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_waits: bool,
     /// [`Answer::ThisChat`] is offered too: yes, and the same request is
@@ -142,7 +143,8 @@ pub enum QuestionKind {
     Fetch,
     /// Write the client's code, `.git`, `.venv`, env files...
     ProtectedWrite,
-    /// The sandbox is broken: run on the host?
+    /// Run on the host, outside the sandbox: the model asked for it
+    /// (`require_escalated`, kb d195), or the sandbox is broken.
     Unsandboxed,
     /// A command on a server the user lent with `/ssh`.
     Remote,

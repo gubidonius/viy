@@ -19,7 +19,9 @@
 //! approval), as in `viy exec --json`, unless the chat was started with
 //! `--answer-questions` (Gregory, 2026-08-08: "Only with a flag"): then
 //! the chat mode (CHAT_MODE) answers first, as for the person at the
-//! terminal, and a question the reviewer and the mode leave to the user is
+//! terminal (in yolo every question with a kind, kb d200, so the caller
+//! sees none of those), and a question the reviewer and the mode leave to
+//! the user is
 //! a `question.requested` line, with the answers it takes, and waits for
 //! the caller's `answer`; at the end of input every waiting question takes
 //! its unattended answer. A secret is never taken over the pipe. A line

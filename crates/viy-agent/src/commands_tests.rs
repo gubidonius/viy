@@ -892,43 +892,92 @@ async fn opening_without_a_chat_named_picks_one() {
 
 /// rpctl test_modes CarouselTests.test_mode_command: `/mode <name>` picks
 /// one (case and spaces ignored), an unknown name changes nothing, `/mode`
-/// lists them with the current one marked.
+/// lists them with the current one marked. rp's auto-yes is viy's auto, and
+/// its name is no mode (kb d200).
 #[tokio::test]
 async fn mode_command() {
     let mut d = direct(ok(0), &[]);
-    d.cmd("/mode auto-yes").await;
-    assert_eq!(d.ctx.mode().name, "auto-yes");
+    d.cmd("/mode auto").await;
+    assert_eq!(d.ctx.mode().name, "auto");
     let events = d.events();
     assert!(
         events.contains(&EventMsg::ModeChanged(viy_protocol::ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         }))
     );
-    assert!(notices(&events)[0].starts_with("⏵⏵ auto-yes -- says yes to destructive commands"));
+    assert!(notices(&events)[0].starts_with("⏵⏵ auto -- says yes to destructive commands"));
 
     d.cmd("/mode nope").await;
-    assert_eq!(d.ctx.mode().name, "auto-yes");
+    assert_eq!(d.ctx.mode().name, "auto");
     assert_eq!(
         notices(&d.events()),
-        ["no mode nope; the modes are normal, auto-yes"]
+        ["no mode nope; the modes are normal, auto, yolo"]
+    );
+    d.cmd("/mode Auto-Yes").await;
+    assert_eq!(d.ctx.mode().name, "auto");
+    assert_eq!(
+        notices(&d.events()),
+        [
+            "no mode Auto-Yes; the modes are normal, auto, yolo (auto-yes is called auto now; \
+             yolo says yes to every question)"
+        ]
     );
 
     d.cmd("/mode").await;
     let listed = notices(&d.events());
-    assert_eq!(listed.len(), 3);
+    assert_eq!(listed.len(), 4);
     assert_eq!(
         listed[0],
         "  normal     every question waits for your answer"
     );
-    assert!(listed[1].starts_with("* auto-yes   says yes to"));
+    assert!(listed[1].starts_with("* auto       says yes to"));
+    assert!(listed[2].starts_with("  yolo       says yes to every approval question"));
     assert_eq!(
-        listed[2],
-        "Shift+Tab cycles them; CHAT_MODE sets the one viy chat starts in"
+        listed[3],
+        "Shift+Tab cycles normal and auto, yolo only by name; CHAT_MODE sets the one viy chat \
+         starts in"
     );
+
+    d.cmd("/mode YOLO").await;
+    assert_eq!(d.ctx.mode().name, "yolo");
+    let events = d.events();
+    assert!(
+        events.contains(&EventMsg::ModeChanged(viy_protocol::ModeChangedEvent {
+            mode: "yolo".into(),
+            label: "⏵⏵ yolo".into(),
+        }))
+    );
+    assert!(notices(&events)[0].ends_with("(shift+tab leaves it)"));
 
     d.cmd("/mode Normal ").await;
     assert_eq!(d.ctx.mode().name, "normal");
+}
+
+/// kb d200: a CHAT_MODE that names no mode starts normal, and the chat
+/// says so when it opens; rp's auto-yes gets the rename.
+#[tokio::test]
+async fn a_chat_mode_that_names_no_mode_is_said_at_the_start() {
+    let mut d = direct(ok(0), &[("CHAT_MODE", "auto-yes")]);
+    d.chat.opened(&d.ctx);
+    let said = notices(&d.events());
+    assert!(
+        said.contains(
+            &"CHAT_MODE: no mode auto-yes; the modes are normal, auto, yolo (auto-yes is called \
+              auto now; yolo says yes to every question); this chat starts in normal"
+                .to_string()
+        ),
+        "{said:?}"
+    );
+    for good in ["yolo", "Auto"] {
+        let mut d = direct(ok(0), &[("CHAT_MODE", good)]);
+        d.chat.opened(&d.ctx);
+        let said = notices(&d.events());
+        assert!(
+            !said.iter().any(|n| n.contains("CHAT_MODE")),
+            "{good}: {said:?}"
+        );
+    }
 }
 
 // ------------------------------------------------------------ /mount

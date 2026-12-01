@@ -185,8 +185,8 @@ impl Chat {
         }
         say(
             NoticeLevel::Info,
-            "  the reviewer rates every command; then it waits for your y/N, which auto-yes \
-             answers for you"
+            "  the reviewer rates every command; then it waits for your y/N, which auto may \
+             answer for you and yolo does"
                 .into(),
         );
         if !self.tools_on {
@@ -340,14 +340,15 @@ impl Chat {
             return (refusal, card);
         }
         // kb d196, as Gregory chose on 2026-08-13: lent with full, the command
-        // has the server's internet, so with untrusted text in the chat no
-        // mode answers it unless the reviewer rated it low.
+        // has the server's internet, so with untrusted text in the chat auto
+        // answers it only when the reviewer rated it low (yolo always, kb
+        // d200).
         let waits = !host.boxed && self.web_taint.is_some() && !low;
         if waits && let Some(taint) = &self.web_taint {
             reason.push(line(
                 NoticeLevel::Warn,
                 format!(
-                    "  no chat mode answers this: untrusted text is in this chat ({taint}), {} \
+                    "  only yolo answers this: untrusted text is in this chat ({taint}), {} \
                      lends its own internet, and the review was not low",
                     host.alias
                 ),

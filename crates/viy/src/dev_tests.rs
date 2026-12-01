@@ -471,8 +471,13 @@ fn the_headers_directory_is_written_from_home() {
 fn start_mode_comes_from_config() {
     let mut cfg = viy_config::Config::defaults();
     assert_eq!(super::chat_mode(&cfg).name, "normal");
-    cfg.set("CHAT_MODE", "Auto-Yes ");
-    assert_eq!(super::chat_mode(&cfg).name, "auto-yes");
+    cfg.set("CHAT_MODE", "Auto ");
+    assert_eq!(super::chat_mode(&cfg).name, "auto");
+    cfg.set("CHAT_MODE", "yolo");
+    assert_eq!(super::chat_mode(&cfg).name, "yolo");
+    // rpctl's name is no mode now (kb d200): normal, never more yes.
+    cfg.set("CHAT_MODE", "auto-yes");
+    assert_eq!(super::chat_mode(&cfg).name, "normal");
     cfg.set("CHAT_MODE", "bogus");
     assert_eq!(super::chat_mode(&cfg).name, "normal");
 }

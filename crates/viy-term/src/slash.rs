@@ -60,9 +60,9 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "mode",
-        "[normal|auto-yes]",
+        "[normal|auto|yolo]",
         "who answers the approver's questions",
-        &["normal", "auto-yes"],
+        &["normal", "auto", "yolo"],
     ),
     cmd(
         "doctrines",

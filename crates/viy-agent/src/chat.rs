@@ -588,6 +588,23 @@ impl Chat {
         }));
         self.refresh_history_gauge(ctx);
         self.announce_label(ctx, None);
+        // A CHAT_MODE that names no mode starts normal (kb d200): say so,
+        // and what rp's auto-yes became.
+        if let Some(name) = self
+            .cfg
+            .get("CHAT_MODE")
+            .filter(|n| viy_tools::modes::get(n).is_none())
+        {
+            notice(
+                ctx,
+                NoticeLevel::Warn,
+                "mode",
+                format!(
+                    "CHAT_MODE: {}; this chat starts in normal",
+                    viy_tools::modes::unknown(name)
+                ),
+            );
+        }
     }
 
     /// The context gauge at `used` tokens.

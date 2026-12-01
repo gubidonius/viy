@@ -323,14 +323,18 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // ask (rpctl/approve.py). /tools off to disable for a session, or set
     // TOOLS_ENABLED=0 in .env to default it off.
     ("TOOLS_ENABLED", "1"),
-    // The mode rp chat starts in (rpctl/modes.py; Shift+Tab cycles them):
-    //   normal    every question waits for your answer
-    //   auto-yes  says yes to destructive commands, env-file reads,
-    //             ask_claude, network commands, fetch_url and commands on
-    //             /ssh servers; writes to the client's own files still ask,
-    //             and once untrusted text is in the chat so does whatever
-    //             could send data to a host nobody trusted (kb d196)
-    // A project's .rpctl/config cannot set it.
+    // The mode viy chat starts in (rpctl/modes.py; Shift+Tab cycles normal
+    // and auto, /mode picks any):
+    //   normal  every question waits for your answer
+    //   auto    says yes to destructive commands, env-file reads,
+    //           ask_claude, network commands, fetch_url and commands on
+    //           /ssh servers; writes to the client's own files still ask,
+    //           and once untrusted text is in the chat so does whatever
+    //           could send data to a host nobody trusted (kb d196); rp's
+    //           auto-yes (kb d200)
+    //   yolo    says yes to every approval question, commands outside the
+    //           sandbox and untrusted text in the chat included (kb d200)
+    // A project's .viy/config cannot set it.
     ("CHAT_MODE", "normal"),
     // Where sandboxed network commands can connect (netaccess Stage 6):
     //   proxy  their own network namespace whose only way out is the

@@ -36,8 +36,8 @@ fn full(now: Instant) -> Status {
     let mut s = Status::default();
     for msg in [
         EventMsg::ModeChanged(ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         }),
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
@@ -61,9 +61,40 @@ fn the_layout_of_ui_plan_3() {
     let line = full(now).line(Counts::default(), 100, now);
     assert_eq!(
         text(&line),
-        "⏵⏵ auto-yes │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok"
+        "⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok"
     );
-    assert_eq!(colour(&line, "auto-yes"), Some(Color::Yellow));
+    assert_eq!(colour(&line, "auto"), Some(Color::Yellow));
+}
+
+/// kb d200: yolo, which answers every question, shows red; normal shows
+/// nothing.
+#[test]
+fn yolo_is_red() {
+    let now = Instant::now();
+    let mut s = Status::default();
+    for (mode, label, want) in [
+        ("yolo", "⏵⏵ yolo", Some(Color::Red)),
+        ("auto", "⏵⏵ auto", Some(Color::Yellow)),
+    ] {
+        s.event(
+            &EventMsg::ModeChanged(ModeChangedEvent {
+                mode: mode.into(),
+                label: label.into(),
+            }),
+            now,
+        );
+        let line = s.line(Counts::default(), 100, now);
+        assert_eq!(text(&line), label);
+        assert_eq!(colour(&line, mode), want, "{mode}");
+    }
+    s.event(
+        &EventMsg::ModeChanged(ModeChangedEvent {
+            mode: "normal".into(),
+            label: String::new(),
+        }),
+        now,
+    );
+    assert_eq!(text(&s.line(Counts::default(), 100, now)), "");
 }
 
 #[test]
@@ -100,7 +131,7 @@ fn narrow_drops_the_least_important_first() {
     let wide = text(&s.line(counts, 200, now));
     assert_eq!(
         wide,
-        "⏵⏵ auto-yes │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ \
+        "⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ \
          tunnel ok │ 2 questions waiting │ 1 queued │ Pod costs │ ↓ 21 rows (End)"
     );
     let mut last = usize::MAX;
@@ -113,12 +144,12 @@ fn narrow_drops_the_least_important_first() {
         last = n;
     }
     assert_eq!(
-        text(&s.line(counts, 62, now)),
-        "⏵⏵ auto-yes │ 2 questions waiting │ 1 queued │ ↓ 21 rows (End)"
+        text(&s.line(counts, 58, now)),
+        "⏵⏵ auto │ 2 questions waiting │ 1 queued │ ↓ 21 rows (End)"
     );
     assert_eq!(
-        text(&s.line(counts, 61, now)),
-        "⏵⏵ auto-yes │ 2 questions waiting │ ↓ 21 rows (End)"
+        text(&s.line(counts, 57, now)),
+        "⏵⏵ auto │ 2 questions waiting │ ↓ 21 rows (End)"
     );
     assert_eq!(
         text(&s.line(counts, 40, now)),

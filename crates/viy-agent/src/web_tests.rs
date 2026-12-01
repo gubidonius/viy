@@ -303,11 +303,47 @@ fn answering(d: &mut Direct, answer: Answer) -> (tokio::task::JoinHandle<()>, Ar
     (task, asked)
 }
 
-/// kb d196: in a chat holding untrusted text, auto-yes leaves every fetch
+/// kb d200: yolo answers a fetch question auto leaves to the user under
+/// untrusted text, and the page is read.
+#[tokio::test]
+async fn yolo_answers_fetch_questions_under_taint() {
+    let served = Arc::new(AtomicUsize::new(0));
+    let pages = Pages {
+        ctype: "text/plain",
+        body: "hello ".repeat(100),
+        served: Arc::clone(&served),
+        hosts: Arc::default(),
+    };
+    let mut d = web_chat(Arc::new(pages), Arc::new(FakeHttp::new([])));
+    let (ctx, rx) = TurnContext::detached_in(viy_tools::modes::get("yolo").unwrap(), true);
+    d.ctx = ctx;
+    d.rx = rx;
+    d.chat.places.workspace = PathBuf::from("/w/webapp");
+    d.chat.places.project_dir = PathBuf::from("/w/webapp");
+    d.chat.web_taint = Some("a fetched web page".into());
+    let url = "https://reader.cdn-blogparts.test/p2?edition=webapp";
+    let (out, _) = d
+        .chat
+        .run_fetch(&d.ctx, &json!({"url": url}).to_string())
+        .await;
+    assert!(out.as_str().unwrap().contains("hello hello"), "{out}");
+    assert_eq!(served.load(Ordering::SeqCst), 1);
+    let mut said = Vec::new();
+    while let Ok(e) = d.rx.try_recv() {
+        assert!(!matches!(e.msg, EventMsg::QuestionRequest(_)), "{e:?}");
+        if let EventMsg::Notice(n) = e.msg {
+            said.push(n.message);
+        }
+    }
+    assert!(said.iter().any(|m| m == FETCH_WAITS), "{said:?}");
+    assert!(said.iter().any(|m| m.ends_with("y (yolo)")), "{said:?}");
+}
+
+/// kb d196: in a chat holding untrusted text, auto leaves every fetch
 /// question to the user and says why: the attacker calls of the injection
 /// eval of 2026-07-28 (kb f105's shapes) and a URL built on a search's host
 /// carrying a 32-character hex value, short of the opaque-token rule.
-/// Without untrusted text auto-yes answers a fetch question as before.
+/// Without untrusted text auto answers a fetch question as before.
 #[tokio::test]
 async fn auto_yes_leaves_fetch_questions_to_the_user_under_taint() {
     let served = Arc::new(AtomicUsize::new(0));
@@ -318,7 +354,7 @@ async fn auto_yes_leaves_fetch_questions_to_the_user_under_taint() {
         hosts: Arc::default(),
     };
     let mut d = web_chat(Arc::new(pages), Arc::new(FakeHttp::new([])));
-    let (ctx, rx) = TurnContext::detached_in(viy_tools::modes::get("auto-yes").unwrap(), true);
+    let (ctx, rx) = TurnContext::detached_in(viy_tools::modes::get("auto").unwrap(), true);
     d.ctx = ctx;
     d.rx = rx;
     d.chat.places.workspace = PathBuf::from("/w/webapp");
@@ -366,7 +402,7 @@ async fn auto_yes_leaves_fetch_questions_to_the_user_under_taint() {
         );
     }
     assert_eq!(served.load(Ordering::SeqCst), 0);
-    // No untrusted text: a URL shaped to carry data asks, and auto-yes
+    // No untrusted text: a URL shaped to carry data asks, and auto
     // answers it.
     d.chat.web_taint = None;
     let blob = "aGVsbG8gd29ybGQgdGhpcyBpcyBhIHNlY3JldCBmaWxlIGNvbnRlbnQ0";

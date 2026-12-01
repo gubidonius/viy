@@ -563,12 +563,12 @@ async fn always_switches_approval_off_for_the_chat() {
 }
 
 /// kb d196: Claude Code runs a consult with this machine's network, so with
-/// untrusted text in the chat auto-yes leaves the question to the user and
-/// says why; without it auto-yes answers as before.
+/// untrusted text in the chat auto leaves the question to the user and
+/// says why; without it auto answers as before.
 #[tokio::test]
 async fn auto_yes_leaves_a_consult_to_the_user_under_taint() {
     let mut f = Fx::new("done", &[("CONSULT_APPROVAL", "ask")]);
-    let (ctx, rx) = TurnContext::detached_in(viy_tools::modes::get("auto-yes").unwrap(), true);
+    let (ctx, rx) = TurnContext::detached_in(viy_tools::modes::get("auto").unwrap(), true);
     f.d.ctx = ctx;
     f.d.rx = rx;
     f.d.chat.web_taint = Some("a fetched web page".into());
@@ -592,7 +592,7 @@ async fn auto_yes_leaves_a_consult_to_the_user_under_taint() {
         assert_eq!(asked.len(), 1);
         assert!(asked[0].always_waits);
         assert!(asked[0].reason.iter().any(|n| n.message
-            == "  no chat mode answers this: untrusted text is in this chat (a fetched web \
+            == "  only yolo answers this: untrusted text is in this chat (a fetched web \
                 page) and Claude runs the task with this machine's network"));
     }
     f.d.chat.web_taint = None;

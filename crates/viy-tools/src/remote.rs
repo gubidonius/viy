@@ -12,7 +12,7 @@
 //!   reach ssh or the sandbox;
 //! - every such command is first rated by the reviewer (with the server
 //!   described); `critical` refuses it in every mode. Otherwise it is a
-//!   question of kind `remote` that the user or auto-yes answers, with no
+//!   question of kind `remote` that the user, auto or yolo answers, with no
 //!   "always"; with nobody to ask the answer is no;
 //! - the output counts as outside text, like a web page.
 //!

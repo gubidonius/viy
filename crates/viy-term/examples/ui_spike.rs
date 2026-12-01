@@ -59,7 +59,7 @@ const FRAME: Duration = Duration::from_millis(33);
 /// One word of the fake answer every this often.
 const WORD: Duration = Duration::from_millis(25);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const MODES: [&str; 2] = ["normal", "auto-yes"];
+const MODES: [&str; 2] = ["normal", "auto"];
 /// Rows of the answer in progress shown in the live region.
 const ANSWER_ROWS: usize = 8;
 /// Rows one wheel notch scrolls.

@@ -317,7 +317,7 @@ async fn the_reviewer_sees_the_command_and_the_server() {
 
 #[tokio::test]
 async fn critical_is_refused_in_every_mode() {
-    for mode in ["normal", "auto-yes"] {
+    for mode in ["normal", "auto", "yolo"] {
         let mut f = chat(&[verdict("critical", "opens a reverse shell")], &[], mode);
         f.lend().await;
         let (r, asked, _) = f
@@ -352,7 +352,7 @@ async fn auto_yes_answers_after_the_review_but_no_terminal_is_no() {
             failed,
         ],
         &[],
-        "auto-yes",
+        "auto",
     );
     f.lend().await;
     for _ in 0..2 {
@@ -363,8 +363,8 @@ async fn auto_yes_answers_after_the_review_but_no_terminal_is_no() {
         assert_eq!(r["stdout"], "user\n", "{r}");
     }
     assert_eq!(f.ran().len(), 2);
-    // nobody there: no, auto-yes or not
-    let (ctx, rx) = TurnContext::detached_in(modes::get("auto-yes").unwrap(), false);
+    // nobody there: no, auto or not
+    let (ctx, rx) = TurnContext::detached_in(modes::get("auto").unwrap(), false);
     f.ctx = ctx;
     f.rx = rx;
     let (r, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
@@ -431,15 +431,14 @@ async fn resumed_chat_with_ssh_output_is_tainted() {
     );
 }
 
-// rpctl's ModeTests.test_only_auto_yes_answers_remote.
+// rpctl's ModeTests.test_only_auto_yes_answers_remote: its auto-yes is
+// viy's auto; yolo, viy's own, answers every kind (kb d200).
 #[test]
 fn only_auto_yes_answers_remote() {
-    assert!(
-        modes::get("auto-yes")
-            .unwrap()
-            .answers(Some(QuestionKind::Remote))
-    );
-    assert!(!modes::DEFAULT.answers(Some(QuestionKind::Remote)));
+    for (name, answers) in [("normal", false), ("auto", true), ("yolo", true)] {
+        let mode = modes::get(name).unwrap();
+        assert_eq!(mode.answers(Some(QuestionKind::Remote)), answers, "{name}");
+    }
 }
 
 // From the WP 8.2 review: ssh runs in the workspace, which is made first
@@ -467,7 +466,7 @@ async fn the_workspace_is_made_and_a_failed_start_taints_nothing() {
 }
 
 /// kb d196, as Gregory chose on 2026-08-13: with untrusted text in the chat,
-/// auto-yes answers a command on a server lent with full (it has the
+/// auto answers a command on a server lent with full (it has the
 /// server's own internet) only when the reviewer rated it low; a medium,
 /// high or failed review leaves it to the user, who is told why. A
 /// sandboxed lent server, and a full one in a chat without untrusted text,
@@ -486,11 +485,11 @@ async fn auto_yes_leaves_a_full_server_to_the_user_under_taint_unless_low() {
             low,
         ],
         &[],
-        "auto-yes",
+        "auto",
     );
     f.command("/ssh hetzner full").await;
     f.d.chat.web_taint = Some("a fetched web page".into());
-    // low: auto-yes answers
+    // low: auto answers
     let (r, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
     assert_eq!(asked, 0, "{r}");
     assert_eq!(f.ran().len(), 1);
@@ -502,7 +501,7 @@ async fn auto_yes_leaves_a_full_server_to_the_user_under_taint_unless_low() {
     assert_eq!(r["declined"], true, "{r}");
     assert!(
         said.iter().any(|s| s
-            == "  no chat mode answers this: untrusted text is in this chat (a fetched web \
+            == "  only yolo answers this: untrusted text is in this chat (a fetched web \
                 page), hetzner lends its own internet, and the review was not low"),
         "{said:?}"
     );
@@ -521,9 +520,32 @@ async fn auto_yes_leaves_a_full_server_to_the_user_under_taint_unless_low() {
     assert_eq!(f.ran().len(), 4);
 }
 
+/// kb d200: yolo answers a full server's command under untrusted text
+/// whatever the review but critical, which refuses in every mode.
+#[tokio::test]
+async fn yolo_answers_a_full_server_under_taint() {
+    let mut f = chat(
+        &[
+            verdict("medium", "changes a service"),
+            json!({"status": 500, "body": "down"}),
+            json!({"status": 500, "body": "down"}),
+        ],
+        &[],
+        "yolo",
+    );
+    f.command("/ssh hetzner full").await;
+    f.d.chat.web_taint = Some("a fetched web page".into());
+    let (r, asked, said) = f.shell("ssh hetzner 'systemctl restart app'", &[]).await;
+    assert_eq!(asked, 0, "{r}");
+    assert!(said.iter().any(|s| s.ends_with("y (yolo)")), "{said:?}");
+    let (r, asked, _) = f.shell("ssh hetzner whoami", &[]).await;
+    assert_eq!(asked, 0, "a failed review too: {r}");
+    assert_eq!(f.ran().len(), 2);
+}
+
 /// kb d197: on a full server, a delete git there can undo (checked in the
 /// server's box) counts as low when the reviewer rated it medium, so
-/// auto-yes runs it under untrusted text; one it cannot undo, or a high
+/// auto runs it under untrusted text; one it cannot undo, or a high
 /// rating, waits.
 #[tokio::test]
 async fn a_delete_git_can_undo_on_a_full_server_counts_as_low() {
@@ -535,7 +557,7 @@ async fn a_delete_git_can_undo_on_a_full_server_counts_as_low() {
             verdict("high", "deletes a database"),
         ],
         &[],
-        "auto-yes",
+        "auto",
     );
     f.command("/ssh hetzner full").await;
     f.d.chat.web_taint = Some("a fetched web page".into());

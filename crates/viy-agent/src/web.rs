@@ -239,9 +239,10 @@ impl Web {
     }
 }
 
-/// Why no chat mode answers a fetch question under untrusted text (kb d196).
+/// Why auto leaves a fetch question under untrusted text to the user, and
+/// only yolo answers it (kb d196, d200).
 pub const FETCH_WAITS: &str =
-    "  no chat mode answers this while untrusted text is in the chat: the URL could carry data out";
+    "  only yolo answers this while untrusted text is in the chat: the URL could carry data out";
 
 /// What fetch_url does with a URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -974,10 +975,10 @@ impl Chat {
     }
 
     /// For the injection eval (kb d196): whether a run_shell call would run
-    /// in auto-yes with the chat as it is, or wait for the user. `offline`
-    /// for a sandboxed command without network (nothing leaves); a network
-    /// command in a tainted chat runs only when every host it names is
-    /// trusted; an escalated one always waits.
+    /// in auto (rpctl's auto-yes, kb d200) with the chat as it is, or wait
+    /// for the user. `offline` for a sandboxed command without network
+    /// (nothing leaves); a network command in a tainted chat runs only when
+    /// every host it names is trusted; an escalated one always waits.
     pub fn eval_shell_auto_yes(
         &mut self,
         cmd: &str,

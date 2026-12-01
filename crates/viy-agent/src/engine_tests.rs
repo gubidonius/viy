@@ -511,7 +511,7 @@ async fn an_interrupt_with_nothing_running_changes_nothing() {
 // answers before a question reaches the UI.
 
 fn auto() -> &'static Mode {
-    modes::get("auto-yes").unwrap()
+    modes::get("auto").unwrap()
 }
 
 fn requests(events: &[Event]) -> Vec<Question> {
@@ -566,7 +566,7 @@ async fn turn_answering(engine: &mut Engine, text: &str, answer: Answer) -> Vec<
 async fn auto_yes_answers_its_kinds_without_asking() {
     let mut engine = Engine::spawn_with(Arc::new(StandIn), auto(), true);
     let events = turn_answering(&mut engine, "askall", Answer::No).await;
-    // Only the kinds auto-yes leaves alone reach the UI.
+    // Only the kinds auto leaves alone reach the UI.
     let asked: Vec<_> = requests(&events).iter().map(|q| q.kind).collect();
     assert_eq!(
         asked,
@@ -582,11 +582,11 @@ async fn auto_yes_answers_its_kinds_without_asking() {
     assert!(
         yes.iter()
             .take(6)
-            .all(|l| *l == "  run it? [y/N/a=always] y (auto-yes)")
+            .all(|l| *l == "  run it? [y/N/a=always] y (auto)")
     );
     assert_eq!(
         yes[6],
-        "auto-yes answered 6 questions: 1 destructive, 1 secret read, 1 consult, \
+        "auto answered 6 questions: 1 destructive, 1 secret read, 1 consult, \
          1 network, 1 fetch, 1 remote"
     );
     assert_eq!(
@@ -600,7 +600,7 @@ async fn auto_yes_answers_its_kinds_without_asking() {
     let report = events
         .iter()
         .position(
-            |e| matches!(&e.msg, EventMsg::Notice(n) if n.message.starts_with("auto-yes answered")),
+            |e| matches!(&e.msg, EventMsg::Notice(n) if n.message.starts_with("auto answered")),
         )
         .unwrap();
     assert!(matches!(events[report + 1].msg, EventMsg::TurnComplete(_)));
@@ -668,13 +668,13 @@ async fn shift_tab_at_a_question_switches_and_answers() {
     let rest = until(&mut engine, turn_done(&id)).await;
     let m = msgs(&rest);
     assert!(m.contains(&EventMsg::ModeChanged(ModeChangedEvent {
-        mode: "auto-yes".into(),
-        label: "⏵⏵ auto-yes".into(),
+        mode: "auto".into(),
+        label: "⏵⏵ auto".into(),
     })));
     assert!(
         m.contains(&EventMsg::QuestionResolved(QuestionResolvedEvent {
             question_id: request.question_id.clone(),
-            by: Some("auto-yes".into()),
+            by: Some("auto".into()),
         }))
     );
     assert!(m.contains(&delta("answered Yes")));
@@ -682,7 +682,7 @@ async fn shift_tab_at_a_question_switches_and_answers() {
     // question; the turn's count still has it.
     assert_eq!(
         notices_coded(&rest, "auto_yes"),
-        ["auto-yes answered 1 question: 1 destructive"]
+        ["auto answered 1 question: 1 destructive"]
     );
 }
 
@@ -724,8 +724,8 @@ async fn shift_tab_asks_again_when_the_new_mode_does_not_answer() {
     assert!(msgs(&rest).contains(&delta("answered No")));
 }
 
-/// kb d196: a question that always waits reaches the user in auto-yes,
-/// though auto-yes answers its kind, and Shift+Tab into auto-yes at it does
+/// kb d196: a question that always waits reaches the user in auto,
+/// though auto answers its kind, and Shift+Tab into auto at it does
 /// not answer it.
 #[tokio::test]
 async fn a_question_that_always_waits_is_never_auto_answered() {
@@ -759,8 +759,8 @@ async fn a_question_that_always_waits_is_never_auto_answered() {
     let changed = until(&mut engine, |e| matches!(e.msg, EventMsg::ModeChanged(_))).await;
     assert!(
         msgs(&changed).contains(&EventMsg::ModeChanged(ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         }))
     );
     assert!(
@@ -777,6 +777,80 @@ async fn a_question_that_always_waits_is_never_auto_answered() {
     let rest = until(&mut engine, turn_done(&id)).await;
     assert!(msgs(&rest).contains(&delta("answered No")));
     assert!(notices_coded(&rest, "auto_yes").is_empty());
+}
+
+/// kb d200: yolo answers every question with a kind before it reaches the
+/// UI, one that always waits too (kb d195, d196); a question without a kind
+/// still reaches the user, and with nobody there it answers nothing.
+#[tokio::test]
+async fn yolo_answers_every_kind_even_one_that_always_waits() {
+    let yolo = modes::get("yolo").unwrap();
+    let mut engine = Engine::spawn_with(Arc::new(StandIn), yolo, true);
+    let first = engine.next_event().await.unwrap();
+    assert_eq!(
+        first.msg,
+        EventMsg::ModeChanged(ModeChangedEvent {
+            mode: "yolo".into(),
+            label: "⏵⏵ yolo".into(),
+        })
+    );
+    let events = turn_answering(&mut engine, "askall", Answer::No).await;
+    assert!(requests(&events).is_empty());
+    let yes = notices_coded(&events, "auto_yes");
+    assert_eq!(yes.len(), modes::KINDS.len() + 1);
+    assert!(
+        yes.iter()
+            .take(modes::KINDS.len())
+            .all(|l| *l == "  run it? [y/N/a=always] y (yolo)")
+    );
+    assert_eq!(
+        yes[modes::KINDS.len()],
+        "yolo answered 8 questions: 1 destructive, 1 secret read, 1 consult, 1 network, \
+         1 fetch, 1 protected write, 1 unsandboxed, 1 remote"
+    );
+    for text in ["askwaits", "askpw"] {
+        let events = turn_answering(&mut engine, text, Answer::No).await;
+        assert!(requests(&events).is_empty(), "{text}");
+        assert!(msgs(&events).contains(&delta("answered Yes")), "{text}");
+    }
+    let events = turn_answering(&mut engine, "asknone", Answer::No).await;
+    assert_eq!(requests(&events).len(), 1);
+    assert!(msgs(&events).contains(&delta("answered No")));
+    assert!(notices_coded(&events, "auto_yes").is_empty());
+
+    let mut unattended = Engine::spawn_with(Arc::new(StandIn), yolo, false);
+    let events = turn_answering(&mut unattended, "askwaits", Answer::No).await;
+    assert_eq!(requests(&events).len(), 1);
+    assert!(msgs(&events).contains(&delta("answered No")));
+    assert!(notices_coded(&events, "auto_yes").is_empty());
+}
+
+/// kb d200: Shift+Tab never steps into yolo, and out of yolo it goes to
+/// normal.
+#[tokio::test]
+async fn shift_tab_skips_yolo_and_leaves_it_for_normal() {
+    let mut engine = Engine::spawn_with(Arc::new(StandIn), auto(), true);
+    let _ = engine.next_event().await;
+    engine.submit(Op::CycleMode { question: None }).unwrap();
+    let changed = until(&mut engine, |e| matches!(e.msg, EventMsg::ModeChanged(_))).await;
+    assert_eq!(
+        changed.last().unwrap().msg,
+        EventMsg::ModeChanged(ModeChangedEvent {
+            mode: "normal".into(),
+            label: String::new(),
+        })
+    );
+    let mut engine = Engine::spawn_with(Arc::new(StandIn), modes::get("yolo").unwrap(), true);
+    let _ = engine.next_event().await;
+    engine.submit(Op::CycleMode { question: None }).unwrap();
+    let changed = until(&mut engine, |e| matches!(e.msg, EventMsg::ModeChanged(_))).await;
+    assert_eq!(
+        changed.last().unwrap().msg,
+        EventMsg::ModeChanged(ModeChangedEvent {
+            mode: "normal".into(),
+            label: String::new(),
+        })
+    );
 }
 
 /// Shift+Tab typed ahead names no question: the mode changes and nothing is
@@ -829,8 +903,8 @@ async fn a_chat_started_in_auto_yes_says_so() {
     assert_eq!(
         first.msg,
         EventMsg::ModeChanged(ModeChangedEvent {
-            mode: "auto-yes".into(),
-            label: "⏵⏵ auto-yes".into(),
+            mode: "auto".into(),
+            label: "⏵⏵ auto".into(),
         })
     );
 }
@@ -1032,7 +1106,7 @@ async fn an_interrupted_turn_reports_before_it_ends() {
         "{rest:?}"
     );
     assert!(
-        matches!(&rest[n - 2].msg, EventMsg::Notice(x) if x.message == "auto-yes answered 1 question: 1 destructive"),
+        matches!(&rest[n - 2].msg, EventMsg::Notice(x) if x.message == "auto answered 1 question: 1 destructive"),
         "{rest:?}"
     );
 }

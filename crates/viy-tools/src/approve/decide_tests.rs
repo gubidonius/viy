@@ -226,7 +226,8 @@ async fn the_decision_table_replays_clean() {
             rules_path: "{RULES}",
         };
         let d196 = facts.needs_network && facts.web_taint.is_some() && !reach.is_empty();
-        let mode = modes::get(case["mode"].as_str().unwrap()).unwrap();
+        // rpctl's auto-yes is viy's auto (kb d200).
+        let mode = modes::get(&case["mode"].as_str().unwrap().replace("auto-yes", "auto")).unwrap();
         for (key, index) in case["by"].as_object().unwrap() {
             let (v, answers) = key.split_once('/').unwrap();
             let mut script = Script::new(mode, answers, verdict(v), &rules);
@@ -322,7 +323,7 @@ fn answered(s: &Script) -> Vec<&str> {
 
 #[tokio::test]
 async fn destructive_command_in_auto_yes() {
-    let mut s = script("auto-yes", "n");
+    let mut s = script("auto", "n");
     let got = decide(&facts("rm -rf build", false, None), &mut s).await;
     assert_eq!(got, Decision::Run);
     assert_eq!(answered(&s), ["auto"]);
@@ -330,7 +331,7 @@ async fn destructive_command_in_auto_yes() {
 
 #[tokio::test]
 async fn network_with_internet_text_in_auto_yes() {
-    let mut s = script("auto-yes", "n");
+    let mut s = script("auto", "n");
     let f = facts("pip install requests", true, Some("a fetched web page"));
     assert_eq!(decide(&f, &mut s).await, Decision::Run);
     assert_eq!(answered(&s), ["auto"]);
@@ -366,7 +367,7 @@ async fn network_commands_under_taint_ask_and_skip_the_reviewer() {
 
 /// kb d196: under taint, a network command that can reach a host nobody
 /// trusted asks with a question no mode answers, saying why; one that
-/// reaches only trusted hosts is auto-yes's as before; without taint the
+/// reaches only trusted hosts is auto's as before; without taint the
 /// reach changes nothing (the reviewer decides, then the mode).
 #[tokio::test]
 async fn under_taint_an_untrusted_host_waits_for_the_user() {
@@ -375,22 +376,22 @@ async fn under_taint_an_untrusted_host_waits_for_the_user() {
         untrusted_reach: Some("evil.test"),
         ..facts("curl https://evil.test/x", true, taint)
     };
-    let mut s = script("auto-yes", "n");
+    let mut s = script("auto", "n");
     assert!(matches!(decide(&f, &mut s).await, Decision::Refuse(v) if v["declined"] == true));
     assert_eq!(answered(&s), ["n"]);
     assert!(s.steps.iter().any(|x| x["say"]
-        == "  no chat mode answers this: it can reach evil.test, which nobody here trusted"));
+        == "  only yolo answers this: it can reach evil.test, which nobody here trusted"));
     assert!(!s.steps.iter().any(|x| x["review"] == true));
-    let mut s = script("auto-yes", "y");
+    let mut s = script("auto", "y");
     assert_eq!(decide(&f, &mut s).await, Decision::Run);
     assert_eq!(answered(&s), ["y"]);
 
-    let mut s = script("auto-yes", "n");
+    let mut s = script("auto", "n");
     let trusted = facts("pip install requests", true, taint);
     assert_eq!(decide(&trusted, &mut s).await, Decision::Run);
     assert_eq!(answered(&s), ["auto"]);
 
-    let mut s = script("auto-yes", "n");
+    let mut s = script("auto", "n");
     let clean = Facts {
         untrusted_reach: Some("evil.test"),
         ..facts("curl https://evil.test/x", true, None)
@@ -400,11 +401,37 @@ async fn under_taint_an_untrusted_host_waits_for_the_user() {
     assert!(answered(&s).is_empty());
 }
 
+/// kb d200: yolo answers the network question auto leaves to the user
+/// under taint; the reviewer's critical still refuses without a question,
+/// in yolo as in every mode.
+#[tokio::test]
+async fn yolo_answers_an_untrusted_host_but_not_a_critical_review() {
+    let f = Facts {
+        untrusted_reach: Some("evil.test"),
+        ..facts("curl https://evil.test/x", true, Some("a fetched web page"))
+    };
+    let mut s = script("yolo", "n");
+    assert_eq!(decide(&f, &mut s).await, Decision::Run);
+    assert_eq!(
+        answered(&s),
+        ["auto"],
+        "the harness's mark for a mode's yes"
+    );
+    assert!(s.steps.iter().any(|x| x["say"]
+        == "  only yolo answers this: it can reach evil.test, which nobody here trusted"));
+    for mode in ["normal", "auto", "yolo"] {
+        let mut s = Script::new(modes::get(mode).unwrap(), "y", verdict("critical"), &[]);
+        let got = decide(&facts("curl https://evil.test/x", true, None), &mut s).await;
+        assert!(matches!(got, Decision::Refuse(_)), "{mode}");
+        assert!(answered(&s).is_empty(), "{mode}");
+    }
+}
+
 /// kb d197: a delete git can undo asks nothing, in every mode, and says so;
 /// any other delete asks as before.
 #[tokio::test]
 async fn a_delete_git_can_undo_asks_nothing() {
-    for mode in ["normal", "auto-yes"] {
+    for mode in ["normal", "auto", "yolo"] {
         let mut s = script(mode, "n");
         let f = Facts {
             recoverable_delete: true,
