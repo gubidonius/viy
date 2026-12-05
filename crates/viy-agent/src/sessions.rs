@@ -237,12 +237,16 @@ pub struct State {
     pub updated: Option<f64>,
 }
 
-/// Where a chat's turns go (kb d204): `pod`, or `chatgpt` with the model
-/// and effort picked for it. Kept in the chat's log, so a resumed or forked
-/// chat goes on where it was.
+/// Where a chat's turns go (kb d204, d205): `pod`, or a subscription's
+/// backend (`chatgpt`, `claude`) with the profile, model and effort picked
+/// for it. Kept in the chat's log, so a resumed or forked chat goes on
+/// where it was. A route from before profiles names none: the backend's
+/// default profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
     pub backend: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,6 +256,9 @@ pub struct Route {
 impl Route {
     pub fn event(&self) -> Value {
         let mut ev = json!({"t": "route", "backend": self.backend});
+        if let Some(profile) = &self.profile {
+            ev["profile"] = json!(profile);
+        }
         if let Some(model) = &self.model {
             ev["model"] = json!(model);
         }

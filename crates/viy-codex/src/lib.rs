@@ -33,7 +33,9 @@ mod rpc;
 
 pub use catalog::Catalog;
 pub use catalog::Model;
+pub use client::SignedIn;
 pub use client::Subscription;
+pub use client::signed_in;
 pub use home::Home;
 
 /// The base URL the chat's endpoint has on this route. Nothing is sent

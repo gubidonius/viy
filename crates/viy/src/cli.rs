@@ -14,6 +14,7 @@ use clap::Subcommand;
 use clap::ValueEnum;
 
 use crate::model::ModelArgs;
+pub use crate::profile::ProfileArgs;
 
 pub const COMPLETION_ENV: &str = "VIY_SHELL_COMPLETE";
 
@@ -142,11 +143,15 @@ pub enum Command {
     #[command(about = "manage the weights network volume")]
     Volume(VolumeArgs),
     #[command(
-        about = "sign in to ChatGPT for /backend chatgpt (Codex's sign-in, kept in viy's own Codex home)"
+        about = "sign in to ChatGPT for /backend chatgpt (Codex's sign-in, in the default ChatGPT profile's home)"
     )]
     Login(LoginArgs),
     #[command(about = "sign out of ChatGPT (/backend chatgpt)")]
     Logout,
+    #[command(
+        about = "the subscription accounts /backend picks: list, add <backend> <email>, login, remove, rename, default"
+    )]
+    Profile(ProfileArgs),
     /// Show or switch the machine-wide GPU rental provider.
     Provider {
         #[command(subcommand)]
@@ -196,6 +201,7 @@ impl Command {
             Self::Volume(_) => "volume",
             Self::Login(_) => "login",
             Self::Logout => "logout",
+            Self::Profile(_) => "profile",
             Self::Provider { .. } => "provider",
             Self::Completion { .. } => "completion",
             Self::CaptureBoot { .. } => "capture-boot",

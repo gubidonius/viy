@@ -26,7 +26,8 @@ fn shell_completes_commands_options_and_live_profiles() {
         );
         String::from_utf8(result.stdout).unwrap()
     };
-    assert_eq!(run(&["pro"], true).trim(), "provider");
+    assert_eq!(run(&["pro"], true).trim(), "profile\nprovider");
+    assert_eq!(run(&["prov"], true).trim(), "provider");
     assert_eq!(run(&["provider", "neb"], true).trim(), "nebius");
     assert_eq!(run(&["provider", "run"], true).trim(), "runpod");
     assert_eq!(

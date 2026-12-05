@@ -228,10 +228,11 @@ fn fork_copies_history_into_a_new_session() {
 
 #[test]
 fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
-    // kb d204.
+    // kb d204, d205.
     let s = store();
     let route = |effort: &str| Route {
         backend: "chatgpt".into(),
+        profile: Some("chatgpt2".into()),
         model: Some("gpt-sol".into()),
         effort: Some(effort.into()),
     };
@@ -246,8 +247,8 @@ fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
     log.set_route(route("xhigh")).unwrap();
     assert_eq!(
         Value::Object(read_events(log.path()).unwrap()[4].clone()),
-        json!({"t": "route", "backend": "chatgpt", "model": "gpt-sol", "effort": "xhigh",
-               "ts": 1761868800.25})
+        json!({"t": "route", "backend": "chatgpt", "profile": "chatgpt2", "model": "gpt-sol",
+               "effort": "xhigh", "ts": 1761868800.25})
     );
     assert_eq!(replay(log.path()).unwrap().route, Some(route("xhigh")));
     let mut twin = log.fork(None, &msgs, None).unwrap();
@@ -259,6 +260,7 @@ fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
     assert_eq!(replay(copy.path()).unwrap().route, Some(route("xhigh")));
     log.set_route(Route {
         backend: "pod".into(),
+        profile: None,
         model: None,
         effort: None,
     })

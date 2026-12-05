@@ -93,7 +93,7 @@ impl Failure {
     }
 
     fn not_signed_in() -> Self {
-        Self::new(401, "Not signed in to ChatGPT. Sign in with: viy login")
+        Self::new(401, NOT_SIGNED_IN)
     }
 
     fn response(self) -> Result<Response, HttpError> {
@@ -124,6 +124,9 @@ pub(crate) trait Launch: Send + Sync + 'static {
     fn connect(&self) -> BoxFuture<'_, Result<Rpc, Failure>>;
 }
 
+/// What a home that is not signed in says, before how to sign in.
+const NOT_SIGNED_IN: &str = "Not signed in to ChatGPT.";
+
 /// The chat on a ChatGPT subscription, as an [`HttpClient`] (module docs).
 #[derive(Clone)]
 pub struct Subscription {
@@ -136,11 +139,22 @@ impl Subscription {
         Self::with_launch(Box::new(Codex { home }), QUIET)
     }
 
+    /// The subscription of the account `name`, signed in to in `home`
+    /// (kb d205): a sign-in that ended says to sign in to `name` again.
+    pub fn for_account(home: Home, name: &str) -> Self {
+        let mut sub = Self::new(home);
+        if let Some(inner) = Arc::get_mut(&mut sub.inner) {
+            inner.sign_in = format!("viy profile login {name}");
+        }
+        sub
+    }
+
     pub(crate) fn with_launch(launch: Box<dyn Launch>, quiet: Duration) -> Self {
         Self {
             inner: Arc::new(Inner {
                 launch,
                 quiet,
+                sign_in: "viy login".into(),
                 gate: Semaphore::new(1),
                 rpc: Mutex::default(),
                 catalog: Mutex::default(),
@@ -166,6 +180,8 @@ impl HttpClient for Subscription {
 struct Inner {
     launch: Box<dyn Launch>,
     quiet: Duration,
+    /// The command that signs this account in again.
+    sign_in: String,
     /// One start at a time.
     gate: Semaphore,
     rpc: Mutex<Option<Arc<Rpc>>>,
@@ -193,11 +209,23 @@ impl Inner {
         Failure::new(404, format!("{path}: not found on the ChatGPT route")).response()
     }
 
+    /// A sign-in that ended, with the command that signs in again.
+    fn said(&self, f: Failure) -> Failure {
+        if f.status == 401 && f.message == NOT_SIGNED_IN {
+            Failure::new(
+                401,
+                format!("{NOT_SIGNED_IN} Sign in with: {}", self.sign_in),
+            )
+        } else {
+            f
+        }
+    }
+
     async fn catalog(&self) -> Result<Catalog, Failure> {
         if let Some(catalog) = lock(&self.catalog).clone() {
             return Ok(catalog);
         }
-        let catalog = self.launch.catalog().await?;
+        let catalog = self.launch.catalog().await.map_err(|f| self.said(f))?;
         *lock(&self.catalog) = Some(catalog.clone());
         Ok(catalog)
     }
@@ -218,7 +246,7 @@ impl Inner {
         }
         self.catalog().await?;
         let rpc = Arc::new(self.launch.connect().await?);
-        handshake(&rpc).await?;
+        handshake(&rpc).await.map_err(|f| self.said(f))?;
         *lock(&self.rpc) = Some(Arc::clone(&rpc));
         // Threads of a server that stopped are gone with it.
         lock(&self.pool).retain(|live| Arc::ptr_eq(&live.rpc, &rpc));
@@ -809,6 +837,37 @@ fn failure_of(error: &Value) -> Failure {
 
 /// Starts the app-server and checks it is signed in to ChatGPT.
 async fn handshake(rpc: &Rpc) -> Result<(), Failure> {
+    match account(rpc).await? {
+        Some(_) => Ok(()),
+        None => Err(Failure::not_signed_in()),
+    }
+}
+
+/// Who a Codex home is signed in to ChatGPT as (kb d205).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    pub email: Option<String>,
+    /// ChatGPT's plan: `plus`, `pro`.
+    pub plan: Option<String>,
+}
+
+impl SignedIn {
+    /// From `account/read`'s answer; `None` unless it is a ChatGPT sign-in.
+    pub(crate) fn from_account(answer: &Value) -> Option<Self> {
+        let account = &answer["account"];
+        if account["type"] != "chatgpt" {
+            return None;
+        }
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        Some(Self {
+            email: text(&account["email"]),
+            plan: text(&account["planType"]).filter(|p| p != "unknown"),
+        })
+    }
+}
+
+/// Initializes the app-server and reads its account.
+async fn account(rpc: &Rpc) -> Result<Option<SignedIn>, Failure> {
     rpc.request(
         "initialize",
         json!({
@@ -818,13 +877,20 @@ async fn handshake(rpc: &Rpc) -> Result<(), Failure> {
     )
     .await?;
     rpc.notify("initialized", json!({}));
-    let account = rpc
+    let answer = rpc
         .request("account/read", json!({"refreshToken": false}))
         .await?;
-    if account["account"]["type"] != "chatgpt" {
-        return Err(Failure::not_signed_in());
-    }
-    Ok(())
+    Ok(SignedIn::from_account(&answer))
+}
+
+/// Who `home` is signed in to ChatGPT as, asked of a plain app-server
+/// there; `None` when it is not signed in.
+pub async fn signed_in(home: &Home) -> Result<Option<SignedIn>, String> {
+    home.prepare()
+        .map_err(|e| format!("{}: {e}", home.dir.display()))?;
+    let codex = Codex { home: home.clone() };
+    let rpc = codex.spawn(None).map_err(|f| f.message)?;
+    account(&rpc).await.map_err(|f| f.message)
 }
 
 /// Codex itself, in the chat's Codex home.

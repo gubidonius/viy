@@ -639,3 +639,31 @@ async fn models_are_listed_with_their_window() {
     assert_eq!(list["data"][0]["id"], "gpt-test");
     assert_eq!(list["data"][0]["max_model_len"], 258400);
 }
+
+#[test]
+fn the_account_read_names_a_chatgpt_sign_in() {
+    let read = |v: serde_json::Value| SignedIn::from_account(&v);
+    assert_eq!(
+        read(
+            serde_json::json!({"account": {"type": "chatgpt", "email": "me@x.com", "planType": "plus"}})
+        ),
+        Some(SignedIn {
+            email: Some("me@x.com".into()),
+            plan: Some("plus".into())
+        })
+    );
+    assert_eq!(
+        read(
+            serde_json::json!({"account": {"type": "chatgpt", "email": null, "planType": "unknown"}})
+        ),
+        Some(SignedIn {
+            email: None,
+            plan: None
+        })
+    );
+    assert_eq!(
+        read(serde_json::json!({"account": {"type": "apiKey"}})),
+        None
+    );
+    assert_eq!(read(serde_json::json!({"account": null})), None);
+}

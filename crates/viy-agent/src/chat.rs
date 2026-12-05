@@ -146,8 +146,12 @@ pub struct Chat {
     /// The pod's address, model and effort while the turns go to ChatGPT
     /// ([`route`], kb d204).
     pod_side: Option<route::PodSide>,
-    /// The ChatGPT route's client, once used.
-    subscription: Option<Arc<viy_codex::Subscription>>,
+    /// The ChatGPT client of the account last used, by its name.
+    subscription: Option<(String, Arc<viy_codex::Subscription>)>,
+    /// The subscription account the turns go to while `pod_side` is set.
+    account: Option<viy_config::accounts::Account>,
+    /// What a resumed chat's route could not follow, said once.
+    route_note: Option<String>,
     /// Whether the turns go to ChatGPT, for [`ChatTurns`] between turns.
     on_chatgpt_flag: Arc<AtomicBool>,
     messages: Vec<Value>,
@@ -411,6 +415,8 @@ impl Chat {
             touch,
             pod_side: None,
             subscription: None,
+            account: None,
+            route_note: None,
             on_chatgpt_flag: Arc::default(),
             messages: Vec::new(),
             system: None,
@@ -593,6 +599,7 @@ impl Chat {
     /// the reasoning effort, the context gauge, the chat's name.
     pub fn opened(&mut self, ctx: &TurnContext) {
         self.announce_effort(ctx);
+        self.say_route_note(ctx);
         self.refresh_history_gauge(ctx);
         self.announce_label(ctx, None);
         // A CHAT_MODE that names no mode starts normal (kb d200): say so,
@@ -849,6 +856,7 @@ impl Chat {
         self.continue_in(log, st);
         self.refresh_gauge_limits(ctx);
         self.announce_effort(ctx);
+        self.say_route_note(ctx);
         self.announce_label(ctx, None);
         true
     }

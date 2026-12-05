@@ -55,11 +55,13 @@ const HELP: &str = "  /help              show this
   /resume [query]    switch to a saved chat
   /temp <float>      sampling temperature (default 1.0)
   /effort [xhigh|medium|low]  how hard the model thinks (default medium); on
-                     ChatGPT the model's own levels, no argument picks one
-  /backend [pod|chatgpt]  send the turns to the pod, or to ChatGPT on your
-                     subscription (viy login signs in); the same tools and
+                     a subscription the model's own levels, no argument
+                     picks one
+  /backend [pod|<profile>]  send the turns to the pod, or to a subscription
+                     profile (viy profile adds one) by its name, its email,
+                     or chatgpt for the default; the same tools and
                      safeguards. No argument picks one. The chat keeps it
-  /model [name]      ChatGPT's model; no argument picks one
+  /model [name]      the subscription's model; no argument picks one
   /maxtok <int>      max tokens per reply, reasoning trace included
   /think on|off      stream the reasoning trace, or hide it behind a spinner
   /md on|off         render Markdown in replies (tables, headings, math), or

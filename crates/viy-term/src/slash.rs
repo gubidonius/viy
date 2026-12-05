@@ -130,11 +130,11 @@ pub const COMMANDS: &[Command] = &[
     cmd("stats", "", "last response timing", &[]),
     cmd(
         "backend",
-        "[pod|chatgpt]",
-        "send the turns to the pod or to ChatGPT",
+        "[pod|profile]",
+        "send the turns to the pod or a subscription profile",
         &["pod", "chatgpt"],
     ),
-    cmd("model", "[name]", "pick ChatGPT's model", &[]),
+    cmd("model", "[name]", "pick the subscription's model", &[]),
     cmd(
         "provider",
         "[show|list|nebius|runpod|use|stock]",

@@ -18,6 +18,7 @@ pub mod migrate;
 pub mod model;
 pub mod pod_server;
 pub mod pods;
+pub mod profile;
 pub mod sessions_cli;
 pub mod shutdown;
 pub mod toolbox_cli;
@@ -263,6 +264,10 @@ fn dispatch(
         Command::Logout => {
             let paths = paths()?;
             login::cmd_logout(&paths, &config(&paths)?, out)
+        }
+        Command::Profile(args) => {
+            let paths = paths()?;
+            profile::cmd_profile(args, &paths, &config(&paths)?, out)
         }
         Command::Trace(args) => {
             let lines =
