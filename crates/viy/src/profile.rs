@@ -458,6 +458,9 @@ fn add(
         accounts.remove(&name);
         let _ = std::fs::remove_dir_all(&home);
     };
+    if let Some(tip) = browser_tip(backend) {
+        say!(out, "{tip}");
+    }
     if let Err(f) =
         make_home(&home).and_then(|()| programs.login(backend, &home, email, device_auth))
     {
@@ -492,6 +495,9 @@ fn sign_in(
     let account = accounts.get(name).cloned().ok_or("no such profile")?;
     let home = accounts.home(name);
     make_home(&home)?;
+    if let Some(tip) = browser_tip(account.backend) {
+        say!(out, "{tip}");
+    }
     programs.login(account.backend, &home, &account.email, device_auth)?;
     match check(accounts, programs, name, &account.email) {
         Ok(said) => {
@@ -504,6 +510,18 @@ fn sign_in(
             Err(f)
         }
     }
+}
+
+/// What to know before the backend's sign-in opens the browser: claude.ai
+/// signs in as the account the browser is signed in to, without asking,
+/// and `claude auth login --email` only fills in its login page. The link
+/// Claude Code prints returns to it on `localhost`, from any window.
+fn browser_tip(backend: Backend) -> Option<&'static str> {
+    (backend == Backend::Claude).then_some(
+        "A browser already signed in to claude.ai signs in as that account without asking: \
+         to choose another, close the tab that opens and open the link Claude Code prints \
+         in a private window.",
+    )
 }
 
 /// After a sign-in: who the home is signed in as must be `email` (any,
@@ -528,12 +546,18 @@ fn check(
     };
     let reported = w.email.clone().unwrap_or_else(|| email.to_string());
     if !email.is_empty() && !reported.eq_ignore_ascii_case(email) {
-        return Err(format!(
+        let mut said = format!(
             "you signed in as {reported}, not {email}: signed out again \
              (viy profile add {} {reported} adds that account)",
             backend.name()
-        )
-        .into());
+        );
+        if backend == Backend::Claude {
+            said.push_str(&format!(
+                ". To sign in as {email}, open the link Claude Code prints in a private \
+                 browser window"
+            ));
+        }
+        return Err(said.into());
     }
     accounts.update(name, &reported, w.plan.clone());
     Ok(format!(

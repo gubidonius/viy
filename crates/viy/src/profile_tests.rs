@@ -418,17 +418,33 @@ fn add_claude_names_its_profiles_claude_claude2() {
     let said = act(add("claude", "me@c.com"), state, &fake).unwrap();
     assert_eq!(
         said,
-        "claude: signed in as me@c.com, ends between 2027-01-01 and 2027-01-04: \
-         /backend claude in a chat sends its turns there\n"
+        format!(
+            "{}\nclaude: signed in as me@c.com, ends between 2027-01-01 and 2027-01-04: \
+             /backend claude in a chat sends its turns there\n",
+            browser_tip(Backend::Claude).unwrap()
+        )
     );
-    act(add("claude", "two@c.com"), state, &fake).unwrap();
+    // The browser signed in as the other account: undone, and how to
+    // choose.
+    *fake.next.lock().unwrap() = Some(Some(as_email("me@c.com", "max")));
+    let failed = act(add("claude", "other@c.com"), state, &fake).unwrap_err();
+    assert_eq!(
+        failed.message().unwrap(),
+        "you signed in as me@c.com, not other@c.com: signed out again (viy profile add \
+         claude me@c.com adds that account). To sign in as other@c.com, open the link \
+         Claude Code prints in a private browser window"
+    );
     assert_eq!(
         fake.calls(),
         [
             "login claude claude me@c.com",
-            "login claude claude2 two@c.com"
+            "login claude claude2 other@c.com",
+            "logout claude claude2"
         ]
     );
+    assert!(!load(state).unwrap().home("claude2").exists());
+    act(add("claude", "two@c.com"), state, &fake).unwrap();
+    assert_eq!(fake.calls(), ["login claude claude2 two@c.com"]);
     let said = act(None, state, &fake).unwrap();
     assert_eq!(
         said,
