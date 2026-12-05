@@ -180,8 +180,9 @@ async fn backend_chatgpt_sends_the_turns_to_chatgpt_not_the_pod() {
         efforts(&seen),
         [EffortChangedEvent {
             effort: "medium".into(),
-            model: Some("me@x.com gpt-sol".into()),
             backend: Some("chatgpt".into()),
+            profile: Some("me@x.com".into()),
+            model: Some("gpt-sol".into()),
         }]
     );
     assert!(d.chat.on_subscription());
@@ -300,14 +301,28 @@ async fn the_log_keeps_the_route_for_resume_and_new() {
     events(&mut d);
     assert!(d.chat.attach_session(&d.ctx, &first).await);
     assert_eq!(d.chat.route(), chatgpt("gpt-sol", "high"));
+    let seen = events(&mut d);
     assert_eq!(
-        efforts(&events(&mut d)),
+        efforts(&seen),
         [EffortChangedEvent {
             effort: "high".into(),
-            model: Some("me@x.com gpt-sol".into()),
             backend: Some("chatgpt".into()),
+            profile: Some("me@x.com".into()),
+            model: Some("gpt-sol".into()),
         }]
     );
+    // The footer's gauge: that chat's history against the window the
+    // profile's catalog gives Sol (kb d208).
+    let gauges: Vec<_> = seen
+        .iter()
+        .filter_map(|e| match e {
+            EventMsg::TokenCount(c) => Some(c.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gauges.len(), 1, "{gauges:?}");
+    assert_eq!(gauges[0].budget, 380_000);
+    assert!(gauges[0].used > 0);
 }
 
 #[test]
@@ -368,10 +383,8 @@ async fn profile_switches_between_the_accounts_on_the_backend() {
         said(&seen),
         ["profile chatgpt work@y.com: Sol (gpt-work), effort medium"]
     );
-    assert_eq!(
-        efforts(&seen)[0].model.as_deref(),
-        Some("work@y.com gpt-work")
-    );
+    assert_eq!(efforts(&seen)[0].profile.as_deref(), Some("work@y.com"));
+    assert_eq!(efforts(&seen)[0].model.as_deref(), Some("gpt-work"));
     assert_eq!(d.chat.route().profile.as_deref(), Some("work@y.com"));
     // `/backend chatgpt` on ChatGPT stays on the account the chat is on.
     d.chat.command(&d.ctx, "/backend chatgpt").await;
@@ -415,8 +428,7 @@ async fn profile_switches_between_the_accounts_on_the_backend() {
 /// the real one does, on both streams, and with `ok` puts `after` (the
 /// registry with the account added) in place and succeeds.
 fn fake_viy(dir: &std::path::Path, state: &std::path::Path, ok: bool) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let script = dir.join("viy");
+    let script = dir.join(if ok { "viy-ok" } else { "viy-fails" });
     let end = if ok {
         format!(
             "cp '{}' '{}'\nprintf 'Paste code here if prompted > '\necho 'chatgpt new@z.com: signed in'\n",
@@ -426,15 +438,36 @@ fn fake_viy(dir: &std::path::Path, state: &std::path::Path, ok: bool) -> std::pa
     } else {
         "echo 'the sign-in did not finish: nothing was added' >&2\nexit 1\n".to_string()
     };
-    std::fs::write(
+    write_script(
         &script,
-        format!(
-            "#!/bin/sh\necho \"asked: $*\"\nprintf '\\033[1mOpening browser\\033[0m\\r\\n'\n{end}"
-        ),
+        &format!("echo \"asked: $*\"\nprintf '\\033[1mOpening browser\\033[0m\\r\\n'\n{end}"),
+    );
+    script
+}
+
+/// Writes a shell script with `body` and waits until it can be run: a
+/// sibling test that forks while it is open for writing makes exec fail
+/// with ETXTBSY for a moment (as web_tests.rs waits). The probe runs with
+/// PROBE set, which ends the script before `body`.
+fn write_script(path: &std::path::Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(
+        path,
+        format!("#!/bin/sh\n[ -n \"$PROBE\" ] && exit 0\n{body}"),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    script
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for _ in 0..100 {
+        let run = std::process::Command::new(path)
+            .env("PROBE", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .status();
+        if !run.is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 /// `/profile add <email>` runs `viy profile add <backend> <email>
@@ -515,20 +548,17 @@ async fn profile_add_signs_in_and_goes_to_the_account() {
 /// the whole process group, the browser's helpers included.
 #[tokio::test]
 async fn a_profile_add_stopped_half_way_ends_its_sign_in() {
-    use std::os::unix::fs::PermissionsExt as _;
     let (mut d, _state) = rig();
     let bin = ScratchDir::new("route-viy-stop").unwrap();
     let pid_file = bin.path().join("pid");
     let script = bin.path().join("viy");
-    std::fs::write(
+    write_script(
         &script,
-        format!(
-            "#!/bin/sh\nsleep 30 &\necho $! > '{}.tmp'\nmv '{0}.tmp' '{0}'\nwait\n",
+        &format!(
+            "sleep 30 &\necho $! > '{}.tmp'\nmv '{0}.tmp' '{0}'\nwait\n",
             pid_file.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     d.chat.places.viy = Some(script);
     d.chat.command(&d.ctx, "/backend chatgpt").await;
     let Direct { mut chat, ctx, .. } = d;
@@ -571,6 +601,40 @@ fn sign_in_lines_lose_escapes_and_the_code_prompt() {
     );
     assert_eq!(sign_in_line("Paste code here if prompted > "), None);
     assert_eq!(sign_in_line("  "), None);
+}
+
+/// The footer's gauge follows the route (kb d208): the subscription's
+/// window when the turns go there, the pod's again when they come back,
+/// and a resumed chat's from the catalog before any turn asks.
+#[tokio::test]
+async fn the_gauge_takes_the_routes_window() {
+    let (mut d, state) = rig();
+    add_claude(state.path(), "me@c.com");
+    // The pod's, as asked of it.
+    d.chat.max_model_len = 524_288;
+    d.chat.discovered = true;
+    let budgets = |events: &[EventMsg]| -> Vec<u64> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                EventMsg::TokenCount(c) => Some(c.budget),
+                _ => None,
+            })
+            .collect()
+    };
+    d.chat.command(&d.ctx, "/backend claude").await;
+    assert_eq!(budgets(&events(&mut d)), [viy_claude::WINDOW]);
+    d.chat.command(&d.ctx, "/backend chatgpt").await;
+    assert_eq!(budgets(&events(&mut d)), [380_000]);
+    d.chat.command(&d.ctx, "/backend pod").await;
+    assert_eq!(budgets(&events(&mut d)), [524_288]);
+    d.chat
+        .follow_route(Some(&claude("me@c.com", "opus", "high")));
+    assert_eq!(d.chat.max_model_len(), viy_claude::WINDOW);
+    d.chat.follow_route(Some(&chatgpt("gpt-mini", "low")));
+    assert_eq!(d.chat.max_model_len(), 100_000);
+    d.chat.follow_route(None);
+    assert_eq!(d.chat.max_model_len(), 524_288);
 }
 
 /// A resumed chat whose profile was removed opens on the pod and says so.
@@ -689,8 +753,9 @@ async fn backend_claude_sends_the_turns_to_claude_code() {
         efforts(&seen),
         [EffortChangedEvent {
             effort: "xhigh".into(),
-            model: Some("two@c.com opus".into()),
             backend: Some("claude".into()),
+            profile: Some("two@c.com".into()),
+            model: Some("opus".into()),
         }]
     );
     assert_eq!(d.chat.max_model_len(), viy_claude::WINDOW);

@@ -1165,8 +1165,9 @@ async fn the_chat_says_its_effort_context_and_name() {
         opening[0],
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "low".into(),
-            model: None,
             backend: None,
+            profile: None,
+            model: None,
         })
     );
     let (window, prompt_budget) = rig

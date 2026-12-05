@@ -654,9 +654,18 @@ impl Chat {
         count
     }
 
+    /// Tells the footer the window and the auto-compact point as they are
+    /// now: the last count against them, or the history's estimate when
+    /// the server changed and its count went with it (a route switched,
+    /// kb d208).
     fn refresh_gauge_limits(&mut self, ctx: &TurnContext) {
-        if let Some(previous) = &self.gauge {
-            self.publish_count(ctx, self.token_count(previous.used, previous.estimated));
+        match &self.gauge {
+            Some(previous) => {
+                self.publish_count(ctx, self.token_count(previous.used, previous.estimated));
+            }
+            None => {
+                self.refresh_history_gauge(ctx);
+            }
         }
     }
 
@@ -861,7 +870,8 @@ impl Chat {
         };
         self.end_session(ctx, "switch").await;
         self.continue_in(log, st);
-        self.refresh_gauge_limits(ctx);
+        // Its history, against the window of the route it went to.
+        self.refresh_history_gauge(ctx);
         self.announce_effort(ctx);
         self.say_route_note(ctx);
         self.announce_label(ctx, None);

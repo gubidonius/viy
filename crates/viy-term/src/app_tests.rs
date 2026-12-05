@@ -1144,8 +1144,9 @@ fn the_profile_popup_follows_the_chats_backend() {
     let route = |backend: Option<&str>| {
         EventMsg::EffortChanged(viy_protocol::EffortChangedEvent {
             effort: "high".into(),
-            model: backend.map(|_| "me@c.com opus".into()),
             backend: backend.map(Into::into),
+            profile: backend.map(|_| "me@c.com".into()),
+            model: backend.map(|_| "opus".into()),
         })
     };
     f.type_text("/profile ");

@@ -41,8 +41,9 @@ fn full(now: Instant) -> Status {
         }),
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
-            model: None,
             backend: None,
+            profile: None,
+            model: None,
         }),
         EventMsg::TokenCount(TokenCountEvent {
             estimated: false,
@@ -68,29 +69,98 @@ fn the_layout_of_ui_plan_3() {
     assert_eq!(colour(&line, "auto"), Some(Color::Yellow));
 }
 
-/// kb d204: a chat on ChatGPT names it before the effort; back on the pod
-/// it does not.
+/// A subscription route as the engine says it (kb d204, d208); `None`:
+/// the pod.
+fn route(effort: &str, on: Option<(&str, &str, &str)>) -> EventMsg {
+    EventMsg::EffortChanged(EffortChangedEvent {
+        effort: effort.into(),
+        backend: on.map(|(b, _, _)| b.into()),
+        profile: on.map(|(_, p, _)| p.into()),
+        model: on.map(|(_, _, m)| m.into()),
+    })
+}
+
+/// kb d204, d208: a chat on a subscription names the backend and model,
+/// then the profile, before the effort; back on the pod it does not.
 #[test]
-fn the_chatgpt_route_is_named() {
+fn the_subscription_route_is_named() {
     let now = Instant::now();
     let mut s = full(now);
-    let effort = |model: Option<&str>| {
-        EventMsg::EffortChanged(EffortChangedEvent {
-            effort: "xhigh".into(),
-            model: model.map(Into::into),
-            backend: None,
-        })
-    };
-    s.event(&effort(Some("ChatGPT gpt-sol")), now);
+    s.event(
+        &route("xhigh", Some(("chatgpt", "me@x.com", "gpt-sol"))),
+        now,
+    );
     let line = s.line(Counts::default(), 120, now);
     assert!(
-        text(&line).starts_with("⏵⏵ auto │ ChatGPT gpt-sol │ effort xhigh │ ctx"),
+        text(&line).starts_with("⏵⏵ auto │ ChatGPT gpt-sol │ me@x.com │ effort xhigh │ ctx"),
         "{}",
         text(&line)
     );
     assert_eq!(colour(&line, "ChatGPT"), Some(Color::Cyan));
-    s.event(&effort(None), now);
-    assert!(!text(&s.line(Counts::default(), 120, now)).contains("ChatGPT"));
+    s.event(&route("high", Some(("claude", "me@x.com", "opus"))), now);
+    assert!(
+        text(&s.line(Counts::default(), 120, now))
+            .starts_with("⏵⏵ auto │ Claude opus │ me@x.com │"),
+    );
+    s.event(&route("medium", None), now);
+    let shown = text(&s.line(Counts::default(), 120, now));
+    assert!(
+        !shown.contains("Claude") && !shown.contains("me@x.com"),
+        "{shown}"
+    );
+}
+
+/// kb d208: on a subscription the pod is one item, and only while it is
+/// there: no provider, no tunnel, no "no pod (/up)", nothing for an
+/// address the chat was given. Narrow, it goes before the route.
+#[test]
+fn on_a_subscription_the_pod_is_one_item_while_it_is_up() {
+    let now = Instant::now();
+    let mut s = full(now);
+    s.event(&route("high", Some(("claude", "me@x.com", "opus"))), now);
+    let shown = |s: &Status, width| text(&s.line(Counts::default(), width, now));
+    assert_eq!(
+        shown(&s, 200),
+        "⏵⏵ auto │ Claude opus │ me@x.com │ effort high │ ctx 41% 107K/262K │ \
+         pod A100 1.79$/h, idle 52m"
+    );
+    // Narrow: the effort, the pod, the profile, then the gauge go.
+    assert_eq!(shown(&s, 46), "⏵⏵ auto │ Claude opus │ ctx 41% 107K/262K");
+    assert_eq!(shown(&s, 40), "⏵⏵ auto │ Claude opus");
+    let nebius = |state| PodStatusEvent {
+        backend: "nebius".into(),
+        ..pod(state)
+    };
+    s.event(&EventMsg::PodStatus(nebius(PodState::Absent)), now);
+    assert_eq!(
+        shown(&s, 200),
+        "⏵⏵ auto │ Claude opus │ me@x.com │ effort high │ ctx 41% 107K/262K"
+    );
+    s.event(
+        &EventMsg::PodStatus(nebius(PodState::Booting {
+            stage: "pulling".into(),
+        })),
+        now,
+    );
+    assert!(shown(&s, 200).ends_with("│ pod booting: pulling"));
+    s.event(&EventMsg::PodStatus(nebius(PodState::Stopping)), now);
+    assert!(shown(&s, 200).ends_with("│ pod stopping"));
+    s.event(
+        &EventMsg::PodStatus(PodStatusEvent {
+            backend: "openai".into(),
+            model: Some("m".into()),
+            ..pod(PodState::Ready)
+        }),
+        now,
+    );
+    assert!(!shown(&s, 200).contains("openai"));
+    // Back on the pod, the pod's own items.
+    s.event(&route("medium", None), now);
+    s.event(&EventMsg::PodStatus(nebius(PodState::Absent)), now);
+    assert_eq!(
+        shown(&s, 200),
+        "⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ Nebius │ no pod (/up)"
+    );
 }
 
 /// kb d200: yolo, which answers every question, shows red; normal shows

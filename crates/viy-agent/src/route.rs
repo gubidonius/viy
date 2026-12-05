@@ -94,6 +94,9 @@ pub(crate) struct PodSide {
     effort: String,
     is_vllm: bool,
     touch: Touch,
+    /// The pod's context window as last known: the gauge's until the pod
+    /// is asked again.
+    window: u64,
 }
 
 impl Chat {
@@ -215,6 +218,7 @@ impl Chat {
                 effort: self.settings.reasoning_effort.clone(),
                 is_vllm: self.settings.is_vllm,
                 touch: std::mem::replace(&mut self.touch, quiet),
+                window: self.max_model_len,
             });
             self.settings.is_vllm = false;
             self.settings.effort_field = true;
@@ -234,7 +238,8 @@ impl Chat {
     }
 
     /// Sends the turns to the pod again, as they went before; the next
-    /// turn asks it for its address and context.
+    /// turn asks it for its address and context, and until then the
+    /// gauge shows the context it had.
     pub(crate) fn use_pod(&mut self) {
         let Some(pod) = self.pod_side.take() else {
             return;
@@ -247,6 +252,25 @@ impl Chat {
         self.touch = pod.touch;
         self.on_subscription_flag.store(false, Ordering::SeqCst);
         self.server_changed();
+        self.max_model_len = pod.window;
+    }
+
+    /// The context window `model` has on `account` as far as is known
+    /// without asking anyone: Claude Code's catalog, or the model list the
+    /// ChatGPT profile's home keeps, however old (a resumed chat's gauge).
+    fn known_window(&self, account: &Account, model: &str) -> Option<u64> {
+        let catalog = match account.backend {
+            Backend::Claude => viy_claude::catalog(),
+            Backend::Chatgpt => {
+                let home = viy_codex::Home::new(
+                    Accounts::home_in(&self.places.state_dir, account),
+                    self.program("CODEX_BIN", "codex"),
+                );
+                let bytes = std::fs::read(home.catalog_file()).ok()?;
+                viy_codex::catalog::parse(&serde_json::from_slice(&bytes).ok()?)?
+            }
+        };
+        catalog.get(model)?.context_window
     }
 
     /// Goes where a resumed chat's log says its turns went: its profile's
@@ -287,7 +311,8 @@ impl Chat {
         let effort = effort
             .clone()
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
-        if let Err(why) = self.use_account(&account, model, &effort, None) {
+        let window = self.known_window(&account, model);
+        if let Err(why) = self.use_account(&account, model, &effort, window) {
             self.use_pod();
             self.route_note = Some(format!(
                 "this chat went to {}, which cannot be reached ({why}): it is on the pod \
@@ -318,15 +343,15 @@ impl Chat {
         }
     }
 
-    /// Tells the footer the effort, and the profile and model when the
-    /// turns go to a subscription.
+    /// Tells the footer the effort, and the backend, profile and model
+    /// when the turns go to a subscription.
     pub(crate) fn announce_effort(&self, ctx: &TurnContext) {
+        let account = self.account();
         ctx.emit(EventMsg::EffortChanged(EffortChangedEvent {
             effort: self.settings.reasoning_effort.clone(),
-            model: self
-                .account()
-                .map(|a| format!("{} {}", a.email, self.settings.model)),
-            backend: self.account().map(|a| a.backend.name().to_string()),
+            backend: account.map(|a| a.backend.name().to_string()),
+            profile: account.map(|a| a.email.clone()),
+            model: account.map(|_| self.settings.model.clone()),
         }));
     }
 

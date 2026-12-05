@@ -6,6 +6,16 @@
 //! ⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok
 //! ```
 //!
+//! On a subscription (`/backend`, `/profile`, kb d204, d208) the footer is
+//! that route's: the backend and model, the profile, the model's effort
+//! and window. The pod shows only while it is up, booting or stopping, as
+//! one item, since it still costs and the reaper still counts; its
+//! provider, its tunnel and "no pod" belong to the pod route:
+//!
+//! ```text
+//! Claude opus │ me@x.com │ effort high │ ctx 6% 12K/190K │ pod A100 1.79$/h, idle 40m
+//! ```
+//!
 //! The values come from the engine's events ([`Status::event`]); the
 //! footer computes nothing but the idle countdown since the last
 //! [`PodStatusEvent`]. When the line is too narrow the least important
@@ -46,8 +56,8 @@ pub struct Status {
     /// The mode's name and label ([`viy_protocol::ModeChangedEvent`]).
     pub mode: Option<(String, String)>,
     pub effort: Option<String>,
-    /// Where the turns go when it is not the pod (kb d204).
-    pub route: Option<String>,
+    /// Where the turns go when it is not the pod (kb d204, d208).
+    pub route: Option<Route>,
     pub context: Option<TokenCountEvent>,
     /// The last pod status and when it came.
     pub pod: Option<(PodStatusEvent, Instant)>,
@@ -56,6 +66,31 @@ pub struct Status {
     /// The chat's name: its title, else its first message (rp's
     /// `_tab_label`).
     pub title: Option<String>,
+}
+
+/// A subscription route as the footer names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    /// `chatgpt`, `claude`.
+    pub backend: String,
+    /// The profile's email.
+    pub profile: Option<String>,
+    pub model: Option<String>,
+}
+
+impl Route {
+    /// `Claude opus`: the backend as said to the user, and the model.
+    fn label(&self) -> String {
+        let backend = match self.backend.as_str() {
+            "chatgpt" => "ChatGPT",
+            "claude" => "Claude",
+            other => other,
+        };
+        match &self.model {
+            Some(model) => format!("{backend} {model}"),
+            None => backend.to_string(),
+        }
+    }
 }
 
 /// What the app adds: counts it keeps itself.
@@ -81,7 +116,11 @@ impl Status {
             EventMsg::ModeChanged(e) => self.mode = Some((e.mode.clone(), e.label.clone())),
             EventMsg::EffortChanged(e) => {
                 self.effort = Some(e.effort.clone());
-                self.route.clone_from(&e.model);
+                self.route = e.backend.as_ref().map(|backend| Route {
+                    backend: backend.clone(),
+                    profile: e.profile.clone(),
+                    model: e.model.clone(),
+                });
             }
             EventMsg::TokenCount(e) => self.context = Some(e.clone()),
             EventMsg::PodStatus(e) => self.pod = Some((e.clone(), now)),
@@ -181,7 +220,11 @@ impl Status {
             items.push(Item::new(8, label.clone(), style));
         }
         if let Some(route) = &self.route {
-            items.push(Item::new(4, route.clone(), Style::new().cyan()));
+            // Who answers: kept as long as "no pod" is on the pod route.
+            items.push(Item::new(6, route.label(), Style::new().cyan()));
+            if let Some(profile) = &route.profile {
+                items.push(Item::new(4, profile.clone(), Style::new().cyan()));
+            }
         }
         if let Some(effort) = &self.effort {
             items.push(Item::new(2, format!("effort {effort}"), dim()));
@@ -190,7 +233,11 @@ impl Status {
             items.push(gauge);
         }
         if let Some((pod, _)) = &self.pod {
-            items.extend(pod_items(pod, self.idle_left(now)));
+            if self.route.is_some() {
+                items.extend(pod_aside(pod, self.idle_left(now)));
+            } else {
+                items.extend(pod_items(pod, self.idle_left(now)));
+            }
         }
         if !self.background.is_empty() {
             let work: Vec<String> = self
@@ -346,6 +393,31 @@ fn pod_items(pod: &PodStatusEvent, idle_left: Option<Duration>) -> Vec<Item> {
         }
     }
     items
+}
+
+/// The pod while the turns go to a subscription: one item, and only while
+/// a pod is there (it costs, and the reaper counts its idle time); nothing
+/// for a chat on an address it was given.
+fn pod_aside(pod: &PodStatusEvent, idle_left: Option<Duration>) -> Option<Item> {
+    if !matches!(pod.backend.as_str(), "runpod" | "nebius") {
+        return None;
+    }
+    let text = match &pod.state {
+        PodState::Absent => return None,
+        PodState::Booting { stage } => format!("pod booting: {stage}"),
+        PodState::Stopping => "pod stopping".into(),
+        _ => {
+            let mut text = format!("pod {}", pod.gpu.as_deref().unwrap_or("up"));
+            if let Some(price) = pod.price_usd_per_hour {
+                text.push_str(&format!(" {price:.2}$/h"));
+            }
+            if let Some(left) = idle_left {
+                text.push_str(&format!(", idle {}", minutes(left)));
+            }
+            text
+        }
+    };
+    Some(Item::new(3, text, dim()))
 }
 
 /// `52m`, `1h05m`, rounded up to the minute; `0m` once it has run out.
