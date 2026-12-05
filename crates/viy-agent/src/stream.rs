@@ -33,8 +33,8 @@ pub struct Endpoint {
     /// Without a trailing `/`.
     pub base: String,
     pub key: String,
-    /// The backend's name: `runpod`, `openai` or `local`, or `chatgpt`
-    /// for the ChatGPT route (kb d204).
+    /// The backend's name: `runpod`, `openai` or `local`, or a
+    /// subscription's, `chatgpt` (kb d204) or `claude` (kb d206).
     pub backend: String,
     pub is_vllm: bool,
     pub http: Arc<dyn HttpClient>,
@@ -47,6 +47,12 @@ impl Endpoint {
             .header("User-Agent", user_agent::RP_REQUESTS)
             .header("Accept", "*/*")
             .header("Authorization", format!("Bearer {}", self.key))
+    }
+
+    /// Whether the turns go to a subscription, whose route says in its
+    /// own words what went wrong and what to do.
+    fn is_subscription(&self) -> bool {
+        viy_config::accounts::Backend::parse(&self.backend).is_some()
     }
 
     /// Whether the base URL is the local end of the SSH tunnel.
@@ -328,7 +334,7 @@ pub(crate) async fn stream_with_context(
                      --status",
                 );
             }
-            if endpoint.backend != "chatgpt" {
+            if !endpoint.is_subscription() {
                 sink.notice(
                     NoticeLevel::Info,
                     "server_hint",
@@ -348,7 +354,7 @@ pub(crate) async fn stream_with_context(
             "http_error",
             format!("HTTP {status}: {shown}"),
         );
-        let hint = if endpoint.backend == "chatgpt" {
+        let hint = if endpoint.is_subscription() {
             // The route's own words say what to do.
             None
         } else if status == 401 && endpoint.backend == "openai" {
@@ -380,8 +386,9 @@ pub(crate) async fn stream_with_context(
             Err(error) => {
                 // The pod or the tunnel went away mid-reply: the chat goes
                 // on, and what streamed so far stays in `answer`.
-                // The ChatGPT route says why (a usage limit, Codex gone).
-                let why = if endpoint.backend == "chatgpt" {
+                // A subscription's route says why (a usage limit, its
+                // program gone).
+                let why = if endpoint.is_subscription() {
                     format!("{}: {}", class_name(&error), detail(&error))
                 } else {
                     class_name(&error).to_string()

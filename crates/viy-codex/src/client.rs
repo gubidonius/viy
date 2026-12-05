@@ -838,7 +838,7 @@ impl Codex {
         std::fs::write(&tmp, stripped.to_string())
             .and_then(|()| std::fs::rename(&tmp, &path))
             .map_err(|e| Failure::new(0, format!("{}: {e}", path.display())))?;
-        Catalog::parse(&stripped).ok_or_else(|| Failure::new(502, "ChatGPT offers no model"))
+        crate::catalog::parse(&stripped).ok_or_else(|| Failure::new(502, "ChatGPT offers no model"))
     }
 }
 
@@ -858,7 +858,7 @@ impl Launch for Codex {
                 && let Some(catalog) = std::fs::read(&path)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                    .and_then(|v| Catalog::parse(&v))
+                    .and_then(|v| crate::catalog::parse(&v))
             {
                 return Ok(catalog);
             }

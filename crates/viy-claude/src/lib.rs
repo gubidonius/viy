@@ -35,6 +35,7 @@ pub use client::MODELS;
 pub use client::Relay;
 pub use client::Subscription;
 pub use client::WINDOW;
+pub use client::catalog;
 pub use client::signed_in;
 pub use home::Home;
 pub use home::Run;

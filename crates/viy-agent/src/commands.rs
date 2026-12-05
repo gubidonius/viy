@@ -59,8 +59,9 @@ const HELP: &str = "  /help              show this
                      picks one
   /backend [pod|<profile>]  send the turns to the pod, or to a subscription
                      profile (viy profile adds one) by its name, its email,
-                     or chatgpt for the default; the same tools and
-                     safeguards. No argument picks one. The chat keeps it
+                     or chatgpt or claude for that one's default; the same
+                     tools and safeguards. No argument picks one. The chat
+                     keeps it
   /model [name]      the subscription's model; no argument picks one
   /maxtok <int>      max tokens per reply, reasoning trace included
   /think on|off      stream the reasoning trace, or hide it behind a spinner

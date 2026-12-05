@@ -47,6 +47,7 @@ enum End {
 #[derive(Debug, Default)]
 struct Seen {
     args: Vec<String>,
+    system: String,
     seeded: Vec<Value>,
     stdin: Vec<Value>,
     /// The MCP results its calls got.
@@ -186,6 +187,8 @@ async fn claude(
         &std::fs::read_to_string(arg(&args, "--mcp-config").unwrap()).unwrap(),
     )
     .unwrap();
+    seen.lock().unwrap().system =
+        std::fs::read_to_string(arg(&args, "--system-prompt-file").unwrap()).unwrap();
     if let Some(path) = arg(&args, "--resume") {
         let rows = std::fs::read_to_string(path).unwrap();
         seen.lock().unwrap().seeded = rows
@@ -418,7 +421,8 @@ async fn a_turn_streams_thinking_and_text() {
     assert_eq!(arg(args, "--output-format"), Some("stream-json"));
     assert_eq!(arg(args, "--permission-mode"), Some("dontAsk"));
     assert_eq!(arg(args, "--allowedTools"), Some("mcp__local"));
-    assert_eq!(arg(args, "--system-prompt"), Some("SYSTEM"));
+    assert_eq!(arg(args, "--system-prompt"), None);
+    assert_eq!(seen.system, "SYSTEM");
     assert_eq!(arg(args, "--model"), Some("opus"));
     assert_eq!(arg(args, "--effort"), Some("high"));
     assert_eq!(arg(args, "--resume"), None);
@@ -706,6 +710,28 @@ async fn results_without_their_process_are_seeded_with_their_calls() {
         seen.stdin[0]["message"]["content"],
         json!([{"type": "text", "text": "and?"}])
     );
+}
+
+#[tokio::test]
+async fn the_catalog_is_claude_codes_aliases_and_its_full_ids() {
+    let c = catalog();
+    let slugs: Vec<&str> = c.listed().map(|m| m.slug.as_str()).collect();
+    assert_eq!(slugs, MODELS);
+    assert_eq!(c.default_model().unwrap().name, "Claude Opus");
+    let full = c.find("claude-sonnet-5-5").unwrap();
+    assert_eq!(
+        (full.efforts.len(), full.context_window, full.listed),
+        (EFFORTS.len(), Some(WINDOW), false)
+    );
+    assert_eq!(c.find("Claude Haiku").unwrap().slug, "haiku");
+    assert_eq!(c.get("gpt-5"), None);
+    // Nothing else reaches Claude Code's --model.
+    let r = rig(Fake::new(vec![]));
+    let mut asked = body(json!([{"role": "user", "content": "hi"}]));
+    asked["model"] = json!("--dangerously-skip-permissions");
+    let (status, text) = post(&r.sub, &asked).await;
+    assert_eq!(status, 400, "{text}");
+    assert_eq!(r.fake.starts(), 0);
 }
 
 #[tokio::test]

@@ -223,7 +223,7 @@ struct FakeLaunch(Arc<Fake>);
 impl Launch for FakeLaunch {
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, Failure>> {
         Box::pin(async {
-            Ok(Catalog::parse(&json!({"models": [{
+            Ok(crate::catalog::parse(&json!({"models": [{
                 "slug": "gpt-test", "display_name": "GPT Test", "priority": 1,
                 "visibility": "list", "context_window": 272000,
                 "effective_context_window_percent": 95,

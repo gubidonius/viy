@@ -20,7 +20,7 @@ fn cache() -> Value {
 
 #[test]
 fn the_catalog_is_in_codex_order_with_the_window_codex_keeps() {
-    let c = Catalog::parse(&cache()).unwrap();
+    let c = parse(&cache()).unwrap();
     let slugs: Vec<&str> = c.models.iter().map(|m| m.slug.as_str()).collect();
     assert_eq!(slugs, vec!["hidden", "a", "b"]);
     assert_eq!(c.default_model().unwrap().slug, "a");
@@ -31,7 +31,7 @@ fn the_catalog_is_in_codex_order_with_the_window_codex_keeps() {
     assert_eq!(b.effort_for("xhigh"), Some("high".into()));
     assert_eq!(c.get("a").unwrap().context_window, Some(100000));
     assert_eq!(c.listed().count(), 2);
-    assert_eq!(Catalog::parse(&json!({"models": []})), None);
+    assert_eq!(parse(&json!({"models": []})), None);
 }
 
 #[test]

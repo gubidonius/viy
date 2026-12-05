@@ -132,7 +132,7 @@ pub const COMMANDS: &[Command] = &[
         "backend",
         "[pod|profile]",
         "send the turns to the pod or a subscription profile",
-        &["pod", "chatgpt"],
+        &["pod", "chatgpt", "claude"],
     ),
     cmd("model", "[name]", "pick the subscription's model", &[]),
     cmd(

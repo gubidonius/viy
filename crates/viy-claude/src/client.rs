@@ -42,8 +42,10 @@ use viy_http::Method;
 use viy_http::Request;
 use viy_http::Response;
 use viy_reply::Call;
+use viy_reply::Catalog;
 use viy_reply::Failure;
 use viy_reply::Mark;
+use viy_reply::Model;
 use viy_reply::Out;
 use viy_reply::json_response;
 
@@ -67,9 +69,14 @@ const MAX_PROCESSES: usize = 3;
 /// list).
 pub const WINDOW: u64 = 190_000;
 
-/// The models `/v1/models` lists: Claude Code's aliases, which it maps to
-/// the newest of each.
-pub const MODELS: &[&str] = &["opus", "sonnet", "haiku"];
+/// The models `/v1/models` lists and the pickers offer: Claude Code's
+/// aliases, which it maps to the newest model of each family, the first
+/// the default. Claude Code also takes its full model ids
+/// (`claude-opus-5-5`), which [`catalog`] lets `/model` name.
+pub const MODELS: &[&str] = &["opus", "sonnet", "haiku", "fable"];
+
+/// The default effort: Claude Code's own default for its newest models.
+const DEFAULT_EFFORT: &str = "high";
 
 /// The efforts Claude Code takes (`--effort`).
 pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -256,6 +263,16 @@ impl Inner {
 
     /// A new process holding the request's history, its turn begun.
     fn start(&self, parsed: &Parsed) -> Result<Live, Failure> {
+        if !parsed.model.is_empty() && !known_model(&parsed.model) {
+            return Err(Failure::new(
+                400,
+                format!(
+                    "{}: not a Claude model ({}, or a full id such as claude-opus-5-5)",
+                    parsed.model,
+                    MODELS.join(", ")
+                ),
+            ));
+        }
         let cut = convert::seeded(&parsed.entries);
         let rest = &parsed.entries[cut..];
         if rest.iter().all(|e| e.content.is_empty()) {
@@ -311,13 +328,16 @@ impl Inner {
         ]
         .map(String::from)
         .into();
+        // In a file: a system prompt can be longer than an argument may be.
+        let system_file = dir.join("system.txt");
+        std::fs::write(&system_file, &parsed.system).map_err(local)?;
         args.extend([
             "--mcp-config".into(),
             config_file.display().to_string(),
             "--allowedTools".into(),
             format!("mcp__{SERVER}"),
-            "--system-prompt".into(),
-            parsed.system.clone(),
+            "--system-prompt-file".into(),
+            system_file.display().to_string(),
         ]);
         if !parsed.model.is_empty() {
             args.extend(["--model".into(), parsed.model.clone()]);
@@ -793,6 +813,37 @@ fn failure_of(v: &Value) -> Failure {
 }
 
 /// `GET /v1/models` as the chat reads it (`max_model_len`).
+/// The models `/backend`, `/model` and `/effort` offer: [`MODELS`], and
+/// any of Claude Code's full model ids.
+pub fn catalog() -> Catalog {
+    let models = MODELS
+        .iter()
+        .map(|alias| {
+            let mut name = alias.to_string();
+            name[..1].make_ascii_uppercase();
+            Model {
+                slug: (*alias).to_string(),
+                description: format!("the newest {name}, as Claude Code picks it"),
+                name: format!("Claude {name}"),
+                efforts: EFFORTS.iter().map(|e| (*e).to_string()).collect(),
+                default_effort: Some(DEFAULT_EFFORT.into()),
+                context_window: Some(WINDOW),
+                listed: true,
+            }
+        })
+        .collect();
+    Catalog {
+        models,
+        ids_with_prefix: Some("claude-".into()),
+    }
+}
+
+/// A model Claude Code is asked for: one of [`catalog`]'s, nothing it
+/// would read as a flag.
+fn known_model(model: &str) -> bool {
+    catalog().get(model).is_some()
+}
+
 fn models_list() -> Value {
     let data: Vec<Value> = MODELS
         .iter()
@@ -860,11 +911,10 @@ async fn signed_in_with(home: &Home, run: &Run) -> Result<Option<SignedIn>, Fail
 }
 
 /// Who `home` is signed in to Claude as, asked of `claude auth status`
-/// run as the route runs it; `None` when it is not signed in with a
-/// claude.ai subscription.
-pub async fn signed_in(home: &Home) -> Result<Option<SignedIn>, String> {
-    let run = Run::for_user().map_err(|e| e.to_string())?;
-    signed_in_with(home, &run).await.map_err(|f| f.message)
+/// run as the route runs it, in `run`; `None` when it is not signed in
+/// with a claude.ai subscription.
+pub async fn signed_in(home: &Home, run: &Run) -> Result<Option<SignedIn>, String> {
+    signed_in_with(home, run).await.map_err(|f| f.message)
 }
 
 #[cfg(test)]

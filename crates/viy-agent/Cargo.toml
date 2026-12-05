@@ -33,12 +33,14 @@ shlex = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 libc = { workspace = true }
+viy-claude = { workspace = true }
 viy-codex = { workspace = true }
 viy-config = { workspace = true }
 viy-engine = { workspace = true }
 viy-exec = { workspace = true }
 viy-http = { workspace = true }
 viy-protocol = { workspace = true }
+viy-reply = { workspace = true }
 viy-time = { workspace = true }
 viy-tools = { workspace = true }
 

@@ -48,6 +48,21 @@ fn only_a_claude_ai_sign_in_counts() {
             ends: Some("1767225600000".into()),
         })
     );
+    // Claude Code 2.1.337 says it as an ISO time; epoch milliseconds read
+    // the same.
+    let at = |ends: &str| {
+        SignedIn {
+            email: None,
+            plan: None,
+            ends: Some(ends.into()),
+        }
+        .ends_at()
+        .map(|t| t.to_rfc3339())
+    };
+    let iso = Some("2026-01-01T00:00:00+00:00".to_string());
+    assert_eq!(at("2026-01-01T00:00:00.000Z"), iso);
+    assert_eq!(at("1767225600000"), iso);
+    assert_eq!(at("soon"), None);
     for other in [
         json!({"loggedIn": false}),
         json!({"loggedIn": true, "authMethod": "api_key", "email": "me@x.com"}),

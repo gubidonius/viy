@@ -1,7 +1,8 @@
-//! `/backend`, `/model` and `/effort` (kb d204, d205). The catalog is the
-//! one a profile's Codex home keeps, so no Codex runs: a turn on ChatGPT
-//! here meets a CODEX_BIN that is not there, which shows where it went.
-//! The app-server itself is viy-codex's to test.
+//! `/backend`, `/model` and `/effort` (kb d204, d205, d206). The ChatGPT
+//! catalog is the one a profile's Codex home keeps, so no Codex runs, and
+//! no Claude Code either: a turn on a subscription here meets a CODEX_BIN
+//! or CLAUDE_BIN that is not there, which shows where it went. The
+//! app-server and Claude Code are viy-codex's and viy-claude's to test.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -60,17 +61,44 @@ fn add_profile(state: &std::path::Path, name: &str, email: &str, catalog: &Value
     std::fs::write(home.join("catalog.json"), catalog.to_string()).unwrap();
 }
 
+/// Adds a Claude profile.
+fn add_claude(state: &std::path::Path, name: &str, email: &str) {
+    let mut accounts = Accounts::load(state).unwrap();
+    accounts
+        .insert(Account {
+            name: name.into(),
+            backend: Backend::Claude,
+            email: email.into(),
+            plan: Some("max".into()),
+        })
+        .unwrap();
+    accounts.save().unwrap();
+}
+
 /// A chat with one ChatGPT profile, `chatgpt`, whose Codex home holds a
-/// fresh catalog, and whose CODEX_BIN is not there.
+/// fresh catalog, and whose CODEX_BIN and CLAUDE_BIN are not there.
 fn rig() -> (Direct, ScratchDir) {
     let state = ScratchDir::new("route").unwrap();
     let mut d = direct(
         json!([{"stream": [{"content": "from the pod"}]}]),
-        &[("CODEX_BIN", "/nonexistent/codex")],
+        &[
+            ("CODEX_BIN", "/nonexistent/codex"),
+            ("CLAUDE_BIN", "/nonexistent/claude"),
+        ],
     );
     d.chat.places.state_dir = state.path().to_path_buf();
+    d.chat.places.claude_run = Some(state.path().join("claude-run"));
     add_profile(state.path(), "chatgpt", "me@x.com", &catalog());
     (d, state)
+}
+
+fn claude(profile: &str, model: &str, effort: &str) -> Route {
+    Route {
+        backend: "claude".into(),
+        profile: Some(profile.into()),
+        model: Some(model.into()),
+        effort: Some(effort.into()),
+    }
 }
 
 /// Every event since the last call.
@@ -158,7 +186,7 @@ async fn backend_chatgpt_sends_the_turns_to_chatgpt_not_the_pod() {
             model: Some("chatgpt gpt-sol".into()),
         }]
     );
-    assert!(d.chat.on_chatgpt());
+    assert!(d.chat.on_subscription());
     // Codex keeps 95% of the window.
     assert_eq!(d.chat.max_model_len(), 380_000);
     d.send("hi").await;
@@ -185,7 +213,7 @@ async fn backend_pod_goes_back_to_the_pod() {
     let seen = events(&mut d);
     assert_eq!(said(&seen), ["backend pod: m, effort xhigh"]);
     assert_eq!(efforts(&seen)[0].model, None);
-    assert!(!d.chat.on_chatgpt());
+    assert!(!d.chat.on_subscription());
     d.send("hi").await;
     let sent = d.mock.chat_bodies();
     assert_eq!(sent.len(), 1);
@@ -201,11 +229,11 @@ async fn backend_without_a_name_is_a_pick() {
     assert_eq!(options.len(), 2);
     assert!(options[0].starts_with("pod      m:"), "{options:?}");
     assert_eq!(options[1], "chatgpt  ChatGPT, me@x.com (plus)");
-    assert!(d.chat.on_chatgpt());
+    assert!(d.chat.on_subscription());
     assert!(said(&seen)[0].starts_with("backend chatgpt: Sol"));
     // Cancelled: nothing changes.
     answering(&mut d, "/backend", Answer::No).await;
-    assert!(d.chat.on_chatgpt());
+    assert!(d.chat.on_subscription());
 }
 
 #[tokio::test]
@@ -234,7 +262,7 @@ async fn model_picks_and_the_effort_follows_what_it_takes() {
 }
 
 #[tokio::test]
-async fn effort_takes_the_models_levels_on_chatgpt_and_rps_on_the_pod() {
+async fn effort_takes_the_models_levels_on_subscription_and_rps_on_the_pod() {
     let (mut d, _state) = rig();
     d.chat.command(&d.ctx, "/effort high").await;
     assert_eq!(said(&events(&mut d)), ["usage: /effort xhigh|medium|low"]);
@@ -286,9 +314,10 @@ async fn the_log_keeps_the_route_for_resume_and_new() {
 fn a_chat_that_never_chose_is_on_the_pod() {
     let (mut d, _state) = rig();
     d.chat
-        .use_account(&account("chatgpt", "me@x.com"), "gpt-sol", "high", None);
+        .use_account(&account("chatgpt", "me@x.com"), "gpt-sol", "high", None)
+        .unwrap();
     d.chat.follow_route(None);
-    assert!(!d.chat.on_chatgpt());
+    assert!(!d.chat.on_subscription());
     assert_eq!(d.chat.model(), "m");
     d.chat.follow_route(Some(&chatgpt("gpt-mini", "low")));
     assert_eq!(d.chat.route(), chatgpt("gpt-mini", "low"));
@@ -299,7 +328,7 @@ fn a_chat_that_never_chose_is_on_the_pod() {
         model: None,
         effort: None,
     }));
-    assert!(!d.chat.on_chatgpt());
+    assert!(!d.chat.on_subscription());
     // A route from before profiles goes to ChatGPT's default profile.
     d.chat.follow_route(Some(&Route {
         profile: None,
@@ -359,7 +388,7 @@ async fn a_chat_whose_profile_is_gone_opens_on_the_pod() {
     accounts.save().unwrap();
     events(&mut d);
     assert!(d.chat.attach_session(&d.ctx, &first).await);
-    assert!(!d.chat.on_chatgpt());
+    assert!(!d.chat.on_subscription());
     assert_eq!(
         said(&events(&mut d)),
         [
@@ -383,7 +412,8 @@ async fn backend_without_profiles_says_how_to_add_one() {
     assert_eq!(
         said(&events(&mut d)),
         [
-            "backend pod: m. No subscription profile yet: viy profile add chatgpt <email> signs one in"
+            "backend pod: m. No subscription profile yet: viy profile add chatgpt|claude <email> \
+             signs one in"
         ]
     );
     d.chat.command(&d.ctx, "/backend chatgpt").await;
@@ -413,7 +443,7 @@ impl Server for NoPod {
 }
 
 #[tokio::test]
-async fn a_chat_on_chatgpt_neither_asks_nor_leases_the_pod() {
+async fn a_chat_on_subscription_neither_asks_nor_leases_the_pod() {
     let (mut d, _state) = rig();
     d.chat.command(&d.ctx, "/backend chatgpt").await;
     let ctx = d.ctx.clone();
@@ -432,4 +462,102 @@ async fn a_chat_on_chatgpt_neither_asks_nor_leases_the_pod() {
         Err("no pod: viy up".into())
     );
     assert!(turns.turn_lease().is_err());
+}
+
+/// Two Claude profiles beside the ChatGPT one: `/backend claude2` sends
+/// the turns to Claude Code in that profile's home, with Claude Code's
+/// models and efforts, and the footer names the profile.
+#[tokio::test]
+async fn backend_claude_sends_the_turns_to_claude_code() {
+    let (mut d, state) = rig();
+    add_claude(state.path(), "claude", "me@c.com");
+    add_claude(state.path(), "claude2", "two@c.com");
+    d.chat.settings.reasoning_effort = "xhigh".into();
+    d.chat.command(&d.ctx, "/backend claude2").await;
+    let seen = events(&mut d);
+    assert_eq!(
+        said(&seen),
+        [
+            "backend claude2: Claude Opus (opus), effort xhigh, Claude as two@c.com \
+          (/model, /effort; /backend pod goes back)"
+        ]
+    );
+    assert_eq!(
+        efforts(&seen),
+        [EffortChangedEvent {
+            effort: "xhigh".into(),
+            model: Some("claude2 opus".into()),
+        }]
+    );
+    assert_eq!(d.chat.max_model_len(), viy_claude::WINDOW);
+    assert_eq!(d.chat.route(), claude("claude2", "opus", "xhigh"));
+    d.send("hi").await;
+    let shown = said(&events(&mut d));
+    assert!(
+        shown.iter().any(|s| s
+            .starts_with("connection failed: could not start /nonexistent/claude (")
+            && s.ends_with("); install Claude Code or set CLAUDE_BIN")),
+        "{shown:?}"
+    );
+    assert!(!shown.iter().any(|s| s.contains("viy status")), "{shown:?}");
+    assert!(d.mock.chat_bodies().is_empty());
+    // The profile's home, and the run folder, the user's alone.
+    use std::os::unix::fs::PermissionsExt as _;
+    for dir in [
+        Accounts::home_in(state.path(), "claude2"),
+        state.path().join("claude-run"),
+    ] {
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{}", dir.display());
+    }
+    // `/backend claude` is the default Claude profile.
+    d.chat.command(&d.ctx, "/backend claude").await;
+    assert_eq!(d.chat.route(), claude("claude", "opus", "xhigh"));
+}
+
+#[tokio::test]
+async fn model_on_claude_takes_its_aliases_and_full_ids() {
+    let (mut d, state) = rig();
+    add_claude(state.path(), "claude", "me@c.com");
+    d.chat.command(&d.ctx, "/backend claude").await;
+    events(&mut d);
+    let (options, _) = answering(&mut d, "/model", Answer::Pick(1)).await;
+    assert_eq!(
+        options,
+        [
+            "Claude Opus (opus): the newest Opus, as Claude Code picks it",
+            "Claude Sonnet (sonnet): the newest Sonnet, as Claude Code picks it",
+            "Claude Haiku (haiku): the newest Haiku, as Claude Code picks it",
+            "Claude Fable (fable): the newest Fable, as Claude Code picks it",
+        ]
+    );
+    assert_eq!(d.chat.model(), "sonnet");
+    d.chat.command(&d.ctx, "/model claude-opus-5-5").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        ["model claude-opus-5-5 (claude-opus-5-5), effort medium"]
+    );
+    assert_eq!(
+        d.chat.route(),
+        claude("claude", "claude-opus-5-5", "medium")
+    );
+    d.chat.command(&d.ctx, "/model gpt-sol").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        ["Claude offers no gpt-sol: opus, sonnet, haiku, fable, or a full id (claude-...)"]
+    );
+    // Its efforts, max among them.
+    d.chat.command(&d.ctx, "/effort max").await;
+    assert_eq!(said(&events(&mut d)), ["reasoning effort = max"]);
+    d.chat.command(&d.ctx, "/effort minimal").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        ["usage: /effort low|medium|high|xhigh|max"]
+    );
+    // A resumed chat goes back to its Claude profile, full id and all.
+    d.chat.follow_route(None);
+    assert!(!d.chat.on_subscription());
+    d.chat
+        .follow_route(Some(&claude("claude", "claude-opus-5-5", "max")));
+    assert_eq!(d.chat.route(), claude("claude", "claude-opus-5-5", "max"));
 }

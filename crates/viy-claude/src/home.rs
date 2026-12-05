@@ -10,6 +10,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
 
+use chrono::DateTime;
+use chrono::Utc;
 use serde_json::Value;
 
 /// The MCP server's name, which Claude Code puts in the tool names it
@@ -167,7 +169,25 @@ impl SignedIn {
             ends: text(&status["loginExpiresAt"]),
         })
     }
+
+    /// When the sign-in ends, at the latest: Claude Code's
+    /// `loginExpiresAt`, its refresh token's end. Claude Code 2.1.337 says
+    /// it may end up to [`ENDS_EARLY_DAYS`] before (kb f218).
+    pub fn ends_at(&self) -> Option<DateTime<Utc>> {
+        let ends = self.ends.as_deref()?;
+        DateTime::parse_from_rfc3339(ends)
+            .map(|t| t.with_timezone(&Utc))
+            .ok()
+            .or_else(|| DateTime::from_timestamp_millis(ends.parse().ok()?))
+    }
 }
+
+/// How long before `loginExpiresAt` a Claude sign-in may end (kb f218).
+pub const ENDS_EARLY_DAYS: i64 = 3;
+
+/// How long before `loginExpiresAt` Claude Code warns that a sign-in ends,
+/// and `viy profile add` and `login` sign in again (kb f219).
+pub const RENEW_DAYS: i64 = 10;
 
 /// The folder the route runs Claude Code in: `terminal-chat` in the
 /// user's runtime folder (`$XDG_RUNTIME_DIR`, which the sandbox covers),

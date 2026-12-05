@@ -96,6 +96,10 @@ pub(crate) trait Programs {
 /// Codex and Claude Code, as CODEX_BIN and CLAUDE_BIN name them.
 pub(crate) struct Installed {
     codex: PathBuf,
+    claude: PathBuf,
+    /// Where `claude auth status` runs, as the route runs Claude Code;
+    /// `None`: the route's own folder.
+    claude_run: Option<PathBuf>,
 }
 
 impl Installed {
@@ -110,17 +114,50 @@ impl Installed {
         };
         Self {
             codex: bin("CODEX_BIN", "codex"),
+            claude: bin("CLAUDE_BIN", "claude"),
+            claude_run: None,
         }
     }
 
     fn codex_home(&self, home: &Path) -> viy_codex::Home {
         viy_codex::Home::new(home, &self.codex)
     }
+
+    fn claude_home(&self, home: &Path) -> viy_claude::Home {
+        viy_claude::Home::new(home, &self.claude)
+    }
+
+    fn claude_run(&self) -> Result<viy_claude::Run, String> {
+        match &self.claude_run {
+            Some(dir) => Ok(viy_claude::Run::new(dir)),
+            None => viy_claude::Run::for_user().map_err(|e| e.to_string()),
+        }
+    }
 }
 
-/// The Claude backend arrives with WP 9.72.
-fn no_claude_yet() -> Failure {
-    Failure::from("viy cannot sign in to Claude yet: the Claude route is still being built")
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// What a Claude sign-in's end says at `now`: the days it may end between
+/// (kb f218), and whether to sign in again now (kb f219).
+fn claude_ends(
+    ends: chrono::DateTime<chrono::Utc>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (String, bool) {
+    let day = |t: chrono::DateTime<chrono::Utc>| t.format("%Y-%m-%d").to_string();
+    let earliest = ends - chrono::Duration::days(viy_claude::home::ENDS_EARLY_DAYS);
+    let span = format!("between {} and {}", day(earliest), day(ends));
+    let said = if ends <= now {
+        format!("may have ended {span}")
+    } else {
+        format!("ends {span}")
+    };
+    let renew = ends - now < chrono::Duration::days(viy_claude::home::RENEW_DAYS);
+    (said, renew)
 }
 
 impl Programs for Installed {
@@ -128,7 +165,7 @@ impl Programs for Installed {
         &self,
         backend: Backend,
         home: &Path,
-        _email: &str,
+        email: &str,
         device_auth: bool,
     ) -> Result<(), Failure> {
         match backend {
@@ -139,7 +176,15 @@ impl Programs for Installed {
                 }
                 codex(&self.codex_home(home), &args)
             }
-            Backend::Claude => Err(no_claude_yet()),
+            Backend::Claude => {
+                // The browser opens on claude.ai's sign-in for this email;
+                // a Console (API key) sign-in is not what the route takes.
+                let mut args = vec!["auth".to_string(), "login".into(), "--claudeai".into()];
+                if !email.is_empty() {
+                    args.extend(["--email".into(), email.to_string()]);
+                }
+                claude(&self.claude_home(home), &args)
+            }
         }
     }
 
@@ -154,18 +199,17 @@ impl Programs for Installed {
                 }
                 Ok(())
             }
-            Backend::Claude => Err(no_claude_yet()),
+            Backend::Claude => claude(
+                &self.claude_home(home),
+                &["auth".to_string(), "logout".into()],
+            ),
         }
     }
 
     fn whoami(&self, backend: Backend, home: &Path) -> Result<Option<Whoami>, String> {
         match backend {
             Backend::Chatgpt => {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| e.to_string())?;
-                let signed = runtime.block_on(viy_codex::signed_in(&self.codex_home(home)))?;
+                let signed = runtime()?.block_on(viy_codex::signed_in(&self.codex_home(home)))?;
                 Ok(signed.map(|s| Whoami {
                     email: s.email,
                     plan: s.plan,
@@ -173,7 +217,23 @@ impl Programs for Installed {
                     renew: false,
                 }))
             }
-            Backend::Claude => Err(no_claude_yet().message().unwrap_or_default().into()),
+            Backend::Claude => {
+                let run = self.claude_run()?;
+                let signed =
+                    runtime()?.block_on(viy_claude::signed_in(&self.claude_home(home), &run))?;
+                Ok(signed.map(|s| {
+                    let (ends, renew) = s
+                        .ends_at()
+                        .map(|t| claude_ends(t, chrono::Utc::now()))
+                        .unzip();
+                    Whoami {
+                        email: s.email,
+                        plan: s.plan,
+                        ends,
+                        renew: renew.unwrap_or(false),
+                    }
+                }))
+            }
         }
     }
 }
@@ -185,6 +245,24 @@ pub(crate) fn codex(home: &viy_codex::Home, args: &[String]) -> Result<(), Failu
     let status = home.cli(args).status().map_err(|e| {
         Failure::from(format!(
             "could not start {} ({e}); install Codex or set CODEX_BIN",
+            home.bin.display()
+        ))
+    })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Failure::silent(status.code().unwrap_or(1)))
+    }
+}
+
+/// Runs `claude <args>` in `home` at the terminal; Claude Code says how it
+/// went.
+pub(crate) fn claude(home: &viy_claude::Home, args: &[String]) -> Result<(), Failure> {
+    home.prepare()
+        .map_err(|e| Failure::from(format!("{}: {e}", home.dir.display())))?;
+    let status = home.cli(args).status().map_err(|e| {
+        Failure::from(format!(
+            "could not start {} ({e}); install Claude Code or set CLAUDE_BIN",
             home.bin.display()
         ))
     })?;

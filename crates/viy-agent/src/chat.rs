@@ -131,6 +131,9 @@ pub struct Places {
     /// Where the model's own git repositories live, encrypted, and are
     /// mounted ([`viy_tools::sandboxgit`]).
     pub sandbox_git: viy_tools::sandboxgit::Places,
+    /// Where the Claude route runs Claude Code (kb d206); `None`: its own
+    /// folder in the user's runtime folder ([`viy_claude::Run::for_user`]).
+    pub claude_run: Option<PathBuf>,
 }
 
 /// One conversation with the model.
@@ -143,17 +146,18 @@ pub struct Chat {
     endpoint: Endpoint,
     settings: Settings,
     touch: Touch,
-    /// The pod's address, model and effort while the turns go to ChatGPT
-    /// ([`route`], kb d204).
+    /// The pod's address, model and effort while the turns go to a
+    /// subscription ([`route`], kb d204, d206).
     pod_side: Option<route::PodSide>,
-    /// The ChatGPT client of the account last used, by its name.
-    subscription: Option<(String, Arc<viy_codex::Subscription>)>,
+    /// The client of the account last used, by its name.
+    subscription: Option<(String, route::Sub)>,
     /// The subscription account the turns go to while `pod_side` is set.
     account: Option<viy_config::accounts::Account>,
     /// What a resumed chat's route could not follow, said once.
     route_note: Option<String>,
-    /// Whether the turns go to ChatGPT, for [`ChatTurns`] between turns.
-    on_chatgpt_flag: Arc<AtomicBool>,
+    /// Whether the turns go to a subscription, for [`ChatTurns`] between
+    /// turns.
+    on_subscription_flag: Arc<AtomicBool>,
     messages: Vec<Value>,
     /// The user's own system prompt (`/system`).
     system: Option<String>,
@@ -417,7 +421,7 @@ impl Chat {
             subscription: None,
             account: None,
             route_note: None,
-            on_chatgpt_flag: Arc::default(),
+            on_subscription_flag: Arc::default(),
             messages: Vec::new(),
             system: None,
             search_on: cfg.get("SEARCH_ENABLED") == Some("1"),
@@ -801,7 +805,7 @@ impl Chat {
         *lock(&self.session) = None;
         if let Some(mut log) = fresh {
             // A new chat goes where this one went (kb d204).
-            if self.on_chatgpt() {
+            if self.on_subscription() {
                 let _ = log.set_route(self.route());
             }
             self.install(log);
@@ -1261,7 +1265,7 @@ impl Chat {
     /// its context length again before the turn (kb d041).
     pub fn connect(&mut self, ctx: &TurnContext, ready: crate::server::Ready) {
         // The pod is asked again before the first turn back on it.
-        if self.on_chatgpt() {
+        if self.on_subscription() {
             return;
         }
         if self.endpoint.base != ready.base || self.settings.model != ready.model {
@@ -1552,7 +1556,7 @@ impl Chat {
             );
         }
         // rp chat checks at its start that the pod can take tool calls.
-        if self.tools_on && !self.probed && !self.on_chatgpt() {
+        if self.tools_on && !self.probed && !self.on_subscription() {
             self.probed = true;
             if let (Some(false), note) = self.tools_supported().await {
                 notice(
@@ -2336,9 +2340,9 @@ fn notice(ctx: &TurnContext, level: NoticeLevel, code: &str, message: impl Into<
 /// (Ctrl-C), after closing the interrupted turn into the history.
 pub struct ChatTurns {
     slot: Arc<Mutex<Option<Chat>>>,
-    /// The chat's turns go to ChatGPT: the pod is neither asked nor leased
-    /// (kb d204).
-    on_chatgpt: Arc<AtomicBool>,
+    /// The chat's turns go to a subscription: the pod is neither asked nor
+    /// leased (kb d204).
+    on_subscription: Arc<AtomicBool>,
     /// The chat is being closed: what a cancelled turn says it was.
     closing: Arc<AtomicBool>,
     /// Where turns go and who runs the pod commands; without one, the
@@ -2352,7 +2356,7 @@ impl ChatTurns {
     pub fn new(chat: Chat) -> Self {
         Self {
             tracer: chat.tracer.clone(),
-            on_chatgpt: Arc::clone(&chat.on_chatgpt_flag),
+            on_subscription: Arc::clone(&chat.on_subscription_flag),
             slot: Arc::new(Mutex::new(Some(chat))),
             closing: Arc::default(),
             server: None,
@@ -2445,7 +2449,7 @@ impl Turns for ChatTurns {
     }
 
     fn turn_lease(&self) -> Result<Option<std::fs::File>, String> {
-        if self.on_chatgpt.load(Ordering::SeqCst) {
+        if self.on_subscription.load(Ordering::SeqCst) {
             return Ok(None);
         }
         self.server
@@ -2458,7 +2462,7 @@ impl Turns for ChatTurns {
             let Some(server) = self.server.clone() else {
                 return Ok(());
             };
-            if self.on_chatgpt.load(Ordering::SeqCst) {
+            if self.on_subscription.load(Ordering::SeqCst) {
                 return Ok(());
             }
             let ready = server.ready().await?;
@@ -2499,7 +2503,7 @@ impl Turns for ChatTurns {
             // `/tools on` asks the model whether it takes tool calls: ask
             // the server a turn would go to now, as `admit` connects a turn.
             if name == "tools"
-                && !self.on_chatgpt.load(Ordering::SeqCst)
+                && !self.on_subscription.load(Ordering::SeqCst)
                 && args
                     .split_whitespace()
                     .next()

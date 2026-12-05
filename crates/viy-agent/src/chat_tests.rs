@@ -52,6 +52,7 @@ fn nowhere() -> Places {
             None,
             std::path::Path::new("/nonexistent/viy-state"),
         ),
+        claude_run: Some(std::path::PathBuf::from("/nonexistent/claude-run")),
     }
 }
 

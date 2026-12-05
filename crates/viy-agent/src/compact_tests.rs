@@ -57,6 +57,7 @@ fn chat_in(dir: &Path, over: &Value) -> Chat {
             None,
             &nowhere.join("state"),
         ),
+        claude_run: Some(nowhere.join("claude-run")),
     };
     let endpoint = Endpoint {
         base: "http://127.0.0.1:9".into(),

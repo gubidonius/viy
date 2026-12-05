@@ -318,3 +318,122 @@ fn chatgpt_signs_in_with_codex_in_the_profiles_home() {
     let failed = installed.logout(Backend::Chatgpt, &home).unwrap_err();
     assert_eq!((failed.code, failed.message()), (3, None));
 }
+
+/// The real Claude sign-in is `claude auth login` with CLAUDE_CONFIG_DIR
+/// at the profile's home; who it is comes from `claude auth status`, run
+/// as the route runs Claude Code.
+#[test]
+fn claude_signs_in_with_claude_code_in_the_profiles_home() {
+    let scratch = ScratchDir::new("profile-claude").unwrap();
+    let bin = scratch.path().join("fake-claude");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\necho \"$CLAUDE_CONFIG_DIR $*\" >> \"$CLAUDE_CONFIG_DIR/../called\"\n\
+         if [ \"$1 $2\" = 'auth status' ]; then\n\
+           [ \"$HOME\" = \"$CLAUDE_CONFIG_DIR\" ] || exit 9\n\
+           if [ -e \"$CLAUDE_CONFIG_DIR/signed\" ]; then\n\
+             echo '{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"email\": \"me@c.com\", \
+               \"subscriptionType\": \"max\", \"loginExpiresAt\": \"2099-01-04T00:00:00.000Z\"}'\n\
+           else echo '{\"loggedIn\": false}'; fi\n\
+           exit 0\n\
+         fi\n\
+         [ \"$2\" = login ] && touch \"$CLAUDE_CONFIG_DIR/signed\"\n\
+         [ \"$2\" = logout ] && rm -f \"$CLAUDE_CONFIG_DIR/signed\"\n\
+         exit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut cfg = Config::defaults();
+    cfg.set("CLAUDE_BIN", &bin.display().to_string());
+    let installed = Installed {
+        claude_run: Some(scratch.path().join("run")),
+        ..Installed::new(&cfg)
+    };
+    let home = scratch.path().join("accounts").join("claude");
+    make_home(&home).unwrap();
+    assert_eq!(installed.whoami(Backend::Claude, &home), Ok(None));
+    installed
+        .login(Backend::Claude, &home, "me@c.com", false)
+        .unwrap();
+    assert_eq!(
+        installed.whoami(Backend::Claude, &home),
+        Ok(Some(Whoami {
+            email: Some("me@c.com".into()),
+            plan: Some("max".into()),
+            ends: Some("ends between 2099-01-01 and 2099-01-04".into()),
+            renew: false,
+        }))
+    );
+    installed.logout(Backend::Claude, &home).unwrap();
+    let h = home.display();
+    assert_eq!(
+        std::fs::read_to_string(scratch.path().join("accounts").join("called")).unwrap(),
+        format!(
+            "{h} auth status --json\n{h} auth login --claudeai --email me@c.com\n\
+             {h} auth status --json\n{h} auth logout\n"
+        )
+    );
+    // The run folder the route uses, and the user's alone.
+    let run = scratch.path().join("run");
+    let mode = std::fs::metadata(&run).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+/// Claude Code says when a sign-in ends, at the latest, and that it may
+/// end three days before; within ten days, `add` and `login` renew it.
+#[test]
+fn a_claude_sign_in_ends_between_two_days() {
+    let at = |s: &str| {
+        chrono::DateTime::parse_from_rfc3339(s)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    let now = at("2026-12-05T12:00:00Z");
+    assert_eq!(
+        claude_ends(at("2027-01-04T00:00:00Z"), now),
+        ("ends between 2027-01-01 and 2027-01-04".into(), false)
+    );
+    assert_eq!(
+        claude_ends(at("2026-12-14T00:00:00Z"), now),
+        ("ends between 2026-12-11 and 2026-12-14".into(), true)
+    );
+    assert_eq!(
+        claude_ends(at("2026-12-01T00:00:00Z"), now),
+        (
+            "may have ended between 2026-08-15 and 2026-12-01".into(),
+            true
+        )
+    );
+}
+
+#[test]
+fn add_claude_names_its_profiles_claude_claude2() {
+    let scratch = ScratchDir::new("profile-add-claude").unwrap();
+    let state = scratch.path();
+    let fake = Fake::default();
+    *fake.next.lock().unwrap() = Some(Some(Whoami {
+        ends: Some("ends between 2027-01-01 and 2027-01-04".into()),
+        ..as_email("me@c.com", "max")
+    }));
+    let said = act(add("claude", "me@c.com"), state, &fake).unwrap();
+    assert_eq!(
+        said,
+        "claude: signed in as me@c.com, ends between 2027-01-01 and 2027-01-04: \
+         /backend claude in a chat sends its turns there\n"
+    );
+    act(add("claude", "two@c.com"), state, &fake).unwrap();
+    assert_eq!(
+        fake.calls(),
+        [
+            "login claude claude me@c.com",
+            "login claude claude2 two@c.com"
+        ]
+    );
+    let said = act(None, state, &fake).unwrap();
+    assert_eq!(
+        said,
+        "* claude   Claude  max   signed in as me@c.com, ends between 2027-01-01 and 2027-01-04\n\
+         \x20 claude2  Claude  plus  signed in as two@c.com\n\
+         (* what /backend chatgpt or /backend claude takes)\n"
+    );
+}
