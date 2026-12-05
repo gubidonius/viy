@@ -1,0 +1,29 @@
+[package]
+name = "viy-claude"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "viy's Claude route: the chat on a Claude subscription through Claude Code run headless"
+license-file.workspace = true
+repository.workspace = true
+
+[lib]
+name = "viy_claude"
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+rand = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+viy-http = { workspace = true }
+viy-reply = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+viy-testkit = { workspace = true }

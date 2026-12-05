@@ -169,6 +169,10 @@ pub enum Command {
     /// Internal: developer tools, such as `viy dev drive`.
     #[command(hide = true)]
     Dev(DevArgs),
+    /// Internal: the MCP relay Claude Code starts on the Claude route
+    /// (kb d206): its stdio joined to the chat's socket.
+    #[command(hide = true)]
+    Relay { socket: std::path::PathBuf },
 }
 
 impl Command {
@@ -206,6 +210,7 @@ impl Command {
             Self::Completion { .. } => "completion",
             Self::CaptureBoot { .. } => "capture-boot",
             Self::Dev(_) => "dev",
+            Self::Relay { .. } => "relay",
         }
     }
 }

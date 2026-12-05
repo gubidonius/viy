@@ -152,6 +152,17 @@ fn dispatch(
         viy_config::config::load(paths, &project).map_err(|e| e.to_string())
     };
     match command {
+        Command::Relay { socket } => tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .and_then(|rt| {
+                rt.block_on(viy_claude::relay::relay(
+                    socket,
+                    tokio::io::stdin(),
+                    tokio::io::stdout(),
+                ))
+            })
+            .map_err(|e| Failure::from(format!("{}: {e}", socket.display()))),
         Command::Completion { shell } => clap_complete::env::Shells::builtins()
             .completer(shell)
             .ok_or("unsupported completion shell")?

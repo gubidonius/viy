@@ -29,13 +29,16 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
-use viy_http::Body;
 use viy_http::BoxFuture;
 use viy_http::HttpClient;
 use viy_http::HttpError;
 use viy_http::Method;
 use viy_http::Request;
 use viy_http::Response;
+use viy_reply::Call;
+use viy_reply::Failure;
+use viy_reply::Out;
+use viy_reply::json_response;
 
 use crate::catalog;
 use crate::catalog::Catalog;
@@ -55,10 +58,6 @@ const QUIET: Duration = Duration::from_millis(300);
 /// Threads kept for later requests; the least recently used goes first.
 const MAX_THREADS: usize = 6;
 
-/// A reply that sends nothing this long gets an SSE comment, so the
-/// chat's read timeout measures silence of the app-server, not thinking.
-const KEEPALIVE: Duration = Duration::from_secs(30);
-
 /// The catalog is fetched again when older than this.
 const CATALOG_AGE: Duration = Duration::from_secs(24 * 3600);
 
@@ -76,35 +75,9 @@ const ALLOWED_ITEMS: &[&str] = &[
     "contextCompaction",
 ];
 
-/// Why a request got no reply: an HTTP status and what to show, or, with
-/// status 0, no connection at all.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Failure {
-    pub status: u16,
-    pub message: String,
-}
-
-impl Failure {
-    fn new(status: u16, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            message: message.into(),
-        }
-    }
-
-    fn not_signed_in() -> Self {
-        Self::new(401, NOT_SIGNED_IN)
-    }
-
-    fn response(self) -> Result<Response, HttpError> {
-        if self.status == 0 {
-            return Err(HttpError::Connect(self.message));
-        }
-        Ok(Response::new(
-            self.status,
-            Fixed(Some(self.message.into_bytes())),
-        ))
-    }
+/// What a home that is not signed in fails with.
+fn not_signed_in() -> Failure {
+    Failure::new(401, NOT_SIGNED_IN)
 }
 
 impl From<RpcError> for Failure {
@@ -270,38 +243,9 @@ impl Inner {
             Err(f) => return f.response(),
         };
         let stream = parsed.stream;
-        let (tx, mut rx) = mpsc::channel(256);
+        let (tx, rx) = mpsc::channel(256);
         tokio::spawn(Arc::clone(&self).drive(live, parsed, tx));
-        if stream {
-            return match rx.recv().await {
-                None => Failure::new(502, "the reply ended before it began").response(),
-                Some(Out::Fail(f)) => f.response(),
-                Some(first) => Ok(Response::new(
-                    200,
-                    Sse {
-                        first: Some(first),
-                        rx,
-                        calls: 0,
-                        done: false,
-                    },
-                )
-                .with_headers([("content-type", "text/event-stream")])),
-            };
-        }
-        let mut reply = Whole::default();
-        while let Some(out) = rx.recv().await {
-            match out {
-                Out::Alive => {}
-                Out::Text(t) => reply.text.push_str(&t),
-                Out::Reasoning(t) => reply.reasoning.push_str(&t),
-                Out::Call(call) => reply.calls.push(call),
-                Out::Done { finish, usage } => {
-                    return json_response(&reply.body(finish, usage));
-                }
-                Out::Fail(f) => return f.response(),
-            }
-        }
-        Failure::new(502, "the reply ended before it was complete").response()
+        viy_reply::respond(rx, stream, "the Codex app-server stopped mid-reply").await
     }
 
     /// Puts the request on a thread and sets it going.
@@ -546,30 +490,11 @@ impl Live {
     /// tools, its history and then something new; for a thread waiting on
     /// tool calls, exactly their results.
     fn takes(&self, parsed: &Parsed) -> bool {
-        let held = self.marks.len();
-        if self.key != parsed.key
-            || parsed.entries.len() <= held
-            || self.marks.iter().zip(parsed.marks()).any(|(a, b)| a != b)
-        {
-            return false;
-        }
-        let rest = &parsed.entries[held..];
-        if self.waiting.is_empty() {
-            return self.turn.is_none();
-        }
-        let answered: HashSet<&str> = rest
-            .iter()
-            .filter_map(|e| match &e.mark {
-                Mark::Tool(id, _) => Some(id.as_str()),
-                _ => None,
-            })
-            .collect();
-        rest.len() == self.waiting.len()
-            && answered.len() == rest.len()
-            && self
-                .waiting
-                .iter()
-                .all(|(_, c)| answered.contains(c.as_str()))
+        let marks: Vec<Mark> = parsed.marks().cloned().collect();
+        let waiting: Vec<String> = self.waiting.iter().map(|(_, c)| c.clone()).collect();
+        self.key == parsed.key
+            && viy_reply::continues(&self.marks, &marks, &waiting)
+            && (!waiting.is_empty() || self.turn.is_none())
     }
 }
 
@@ -610,28 +535,6 @@ enum Step {
     Finished(Option<Value>),
     /// The request fails; `true`: the turn is still running and is stopped.
     Fail(Failure, bool),
-}
-
-/// The reply as it is read.
-#[derive(Debug, Clone, PartialEq)]
-enum Out {
-    /// The model has begun.
-    Alive,
-    Text(String),
-    Reasoning(String),
-    Call(Call),
-    Done {
-        finish: &'static str,
-        usage: Option<Value>,
-    },
-    Fail(Failure),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Call {
-    id: String,
-    name: String,
-    arguments: String,
 }
 
 /// One round's state.
@@ -839,7 +742,7 @@ fn failure_of(error: &Value) -> Failure {
 async fn handshake(rpc: &Rpc) -> Result<(), Failure> {
     match account(rpc).await? {
         Some(_) => Ok(()),
-        None => Err(Failure::not_signed_in()),
+        None => Err(not_signed_in()),
     }
 }
 
@@ -982,138 +885,6 @@ fn models_list(catalog: &Catalog) -> Value {
         })
         .collect();
     json!({"object": "list", "data": data})
-}
-
-fn json_response(body: &Value) -> Result<Response, HttpError> {
-    Ok(
-        Response::new(200, Fixed(Some(body.to_string().into_bytes())))
-            .with_headers([("content-type", "application/json")]),
-    )
-}
-
-/// A body in one piece.
-struct Fixed(Option<Vec<u8>>);
-
-impl Body for Fixed {
-    fn chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, HttpError>> {
-        let chunk = self.0.take();
-        Box::pin(async move { Ok(chunk) })
-    }
-}
-
-/// A streamed reply as Chat Completions SSE.
-struct Sse {
-    first: Option<Out>,
-    rx: mpsc::Receiver<Out>,
-    calls: usize,
-    done: bool,
-}
-
-fn data(chunk: &Value) -> Vec<u8> {
-    format!("data: {chunk}\n\n").into_bytes()
-}
-
-impl Body for Sse {
-    fn chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, HttpError>> {
-        Box::pin(async move {
-            loop {
-                if self.done {
-                    return Ok(None);
-                }
-                let out = match self.first.take() {
-                    Some(out) => out,
-                    None => match tokio::time::timeout(KEEPALIVE, self.rx.recv()).await {
-                        Err(_) => return Ok(Some(b": keepalive\n\n".to_vec())),
-                        Ok(Some(out)) => out,
-                        Ok(None) => {
-                            self.done = true;
-                            return Err(HttpError::Network(
-                                "the Codex app-server stopped mid-reply".into(),
-                            ));
-                        }
-                    },
-                };
-                match out {
-                    Out::Alive => {}
-                    Out::Text(t) => {
-                        return Ok(Some(data(&convert::delta_chunk(json!({"content": t})))));
-                    }
-                    Out::Reasoning(t) => {
-                        return Ok(Some(data(&convert::delta_chunk(
-                            json!({"reasoning_content": t}),
-                        ))));
-                    }
-                    Out::Call(call) => {
-                        let index = self.calls;
-                        self.calls += 1;
-                        return Ok(Some(data(&convert::delta_chunk(json!({
-                            "tool_calls": [{
-                                "index": index,
-                                "id": call.id,
-                                "type": "function",
-                                "function": {"name": call.name, "arguments": call.arguments},
-                            }],
-                        })))));
-                    }
-                    Out::Done { finish, usage } => {
-                        self.done = true;
-                        let mut bytes = data(&convert::finish_chunk(finish));
-                        if let Some(usage) = usage {
-                            bytes.extend(data(&json!({
-                                "object": "chat.completion.chunk",
-                                "choices": [],
-                                "usage": usage,
-                            })));
-                        }
-                        bytes.extend(b"data: [DONE]\n\n");
-                        return Ok(Some(bytes));
-                    }
-                    Out::Fail(f) => {
-                        self.done = true;
-                        return Err(HttpError::Network(f.message));
-                    }
-                }
-            }
-        })
-    }
-}
-
-/// A reply read whole, for a request that is not streamed.
-#[derive(Default)]
-struct Whole {
-    text: String,
-    reasoning: String,
-    calls: Vec<Call>,
-}
-
-impl Whole {
-    fn body(&self, finish: &str, usage: Option<Value>) -> Value {
-        let mut message = json!({"role": "assistant", "content": self.text});
-        if !self.reasoning.is_empty() {
-            message["reasoning_content"] = json!(self.reasoning);
-        }
-        if !self.calls.is_empty() {
-            message["tool_calls"] = self
-                .calls
-                .iter()
-                .map(|c| {
-                    json!({
-                        "id": c.id,
-                        "type": "function",
-                        "function": {"name": c.name, "arguments": c.arguments},
-                    })
-                })
-                .collect();
-        }
-        let mut body = json!({
-            "object": "chat.completion",
-            "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-        });
-        if let Some(usage) = usage {
-            body["usage"] = usage;
-        }
-        body
-    }
 }
 
 #[cfg(test)]

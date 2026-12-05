@@ -1,0 +1,25 @@
+[package]
+name = "viy-reply"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "viy's subscription routes: the chat's Chat Completions requests answered in-process"
+license-file.workspace = true
+repository.workspace = true
+
+[lib]
+name = "viy_reply"
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+viy-http = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }

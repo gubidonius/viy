@@ -392,6 +392,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // The chat's ChatGPT route (`/backend chatgpt`, kb d204): the Codex
     // binary whose app-server carries it.
     ("CODEX_BIN", "codex"),
+    // The chat's Claude route (`/backend claude`, kb d206): the Claude Code
+    // binary it runs headless.
+    ("CLAUDE_BIN", "claude"),
     // The toolbox (rpctl/toolbox.py, docs/toolbox-plan.md): command-line
     // tools kept between chats, indexed in the system prompt (frozen per
     // chat, so the prefix cache holds) and on run_shell's PATH.

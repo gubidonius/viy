@@ -2894,6 +2894,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "viy-agent",
+ "viy-claude",
  "viy-codex",
  "viy-config",
  "viy-exec",
@@ -2937,6 +2938,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "viy-claude"
+version = "0.3.0"
+dependencies = [
+ "chrono",
+ "pretty_assertions",
+ "rand 0.9.5",
+ "serde_json",
+ "tokio",
+ "viy-http",
+ "viy-reply",
+ "viy-testkit",
+]
+
+[[package]]
 name = "viy-codex"
 version = "0.3.0"
 dependencies = [
@@ -2945,6 +2960,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "viy-http",
+ "viy-reply",
 ]
 
 [[package]]
@@ -3049,6 +3065,16 @@ version = "0.3.0"
 dependencies = [
  "pretty_assertions",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "viy-reply"
+version = "0.3.0"
+dependencies = [
+ "pretty_assertions",
+ "serde_json",
+ "tokio",
+ "viy-http",
 ]
 
 [[package]]

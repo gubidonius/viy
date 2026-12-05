@@ -204,6 +204,9 @@ impl Config {
         // The program the ChatGPT route runs with the user's sign-in (kb
         // d204).
         restore(self, "CODEX_BIN");
+        // The program the Claude route runs with the user's sign-in (kb
+        // d206).
+        restore(self, "CLAUDE_BIN");
         Ok(())
     }
 }

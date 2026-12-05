@@ -265,6 +265,7 @@ fn namespace(cli: &Cli) -> Value {
         }
         // viy's own; rp has nothing to compare it with.
         Command::CaptureBoot { boot_id, pod_id } => json!({"boot_id": boot_id, "pod_id": pod_id}),
+        Command::Relay { socket } => json!({"socket": socket}),
         Command::Dev(_)
         | Command::Provider { .. }
         | Command::Completion { .. }

@@ -13,17 +13,8 @@ use std::hash::Hasher as _;
 
 use serde_json::Value;
 use serde_json::json;
-
-/// What a thread holds of one message, to tell whether a request's history
-/// continues it. An assistant message is known by its tool calls' ids, not
-/// its text: the thread holds the reply as the model gave it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark {
-    User(u64),
-    Assistant(Vec<String>),
-    Tool(String, u64),
-    Developer(u64),
-}
+pub use viy_reply::Mark;
+use viy_reply::text_of;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -120,9 +111,10 @@ pub fn parse(body: &Value) -> Result<Parsed, String> {
 
 fn entry(m: &Value) -> Result<Entry, String> {
     let content = &m["content"];
+    let mark = Mark::of(m)?;
     match m["role"].as_str().unwrap_or_default() {
         "user" => Ok(Entry {
-            mark: Mark::User(hash(content)),
+            mark,
             items: vec![json!({
                 "type": "message",
                 "role": "user",
@@ -141,19 +133,16 @@ fn entry(m: &Value) -> Result<Entry, String> {
                     "content": [{"type": "output_text", "text": text}],
                 }));
             }
-            let mut ids = Vec::new();
             for call in m["tool_calls"].as_array().into_iter().flatten() {
-                let id = call["id"].as_str().unwrap_or_default().to_string();
                 items.push(json!({
                     "type": "function_call",
-                    "call_id": id,
+                    "call_id": call["id"].as_str().unwrap_or_default(),
                     "name": call["function"]["name"],
                     "arguments": call["function"]["arguments"].as_str().unwrap_or("{}"),
                 }));
-                ids.push(id);
             }
             Ok(Entry {
-                mark: Mark::Assistant(ids),
+                mark,
                 items,
                 input: None,
                 output: None,
@@ -166,7 +155,7 @@ fn entry(m: &Value) -> Result<Entry, String> {
                 _ => json!(text_of(content)),
             };
             Ok(Entry {
-                mark: Mark::Tool(id.clone(), hash(content)),
+                mark,
                 items: vec![json!({
                     "type": "function_call_output",
                     "call_id": id,
@@ -180,7 +169,7 @@ fn entry(m: &Value) -> Result<Entry, String> {
             })
         }
         "system" | "developer" => Ok(Entry {
-            mark: Mark::Developer(hash(content)),
+            mark,
             items: vec![json!({
                 "type": "message",
                 "role": "developer",
@@ -190,19 +179,6 @@ fn entry(m: &Value) -> Result<Entry, String> {
             output: None,
         }),
         other => Err(format!("a message with role {other:?} cannot be sent")),
-    }
-}
-
-/// The content's text: a string, or its text parts joined.
-pub fn text_of(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| p["text"].as_str())
-            .collect::<Vec<_>>()
-            .join(""),
-        _ => String::new(),
     }
 }
 
@@ -259,54 +235,6 @@ fn tool_answer(content: &Value) -> Vec<Value> {
             .collect(),
         other => vec![json!({"type": "inputText", "text": text_of(other)})],
     }
-}
-
-/// A message's content, known without the one-request notice the chat
-/// appends to the last message (`[viy: ...]` after a blank line,
-/// `payload::with_notice`): the next request carries the same message
-/// without it, and the thread holds it as it was sent.
-fn hash(content: &Value) -> u64 {
-    let mut h = std::hash::DefaultHasher::new();
-    match content {
-        Value::String(s) => without_notice(s).hash(&mut h),
-        Value::Array(parts) => {
-            let n = parts.len();
-            for (i, p) in parts.iter().enumerate() {
-                // The notice is a text part of its own at the end.
-                if i + 1 == n
-                    && p["type"] == "text"
-                    && p["text"]
-                        .as_str()
-                        .is_some_and(|t| without_notice(t).is_empty())
-                {
-                    continue;
-                }
-                p.to_string().hash(&mut h);
-            }
-        }
-        other => other.to_string().hash(&mut h),
-    }
-    h.finish()
-}
-
-fn without_notice(text: &str) -> &str {
-    match text.rfind("\n\n[viy: ") {
-        Some(at) if text.ends_with(']') => &text[..at],
-        _ => text,
-    }
-}
-
-/// One Chat Completions stream chunk carrying `delta`.
-pub fn delta_chunk(delta: Value) -> Value {
-    json!({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta}]})
-}
-
-/// The chunk that ends a reply.
-pub fn finish_chunk(reason: &str) -> Value {
-    json!({
-        "object": "chat.completion.chunk",
-        "choices": [{"index": 0, "delta": {}, "finish_reason": reason}],
-    })
 }
 
 /// Codex's `TokenUsageBreakdown` as Chat Completions usage.
