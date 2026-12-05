@@ -57,8 +57,9 @@ const HELP: &str = "  /help              show this
   /effort [xhigh|medium|low]  how hard the model thinks (default medium); on
                      a subscription the model's own levels, no argument
                      picks one
-  /backend [pod|<profile>]  send the turns to the pod, or to a subscription
-                     profile (viy profile adds one) by its name, its email,
+  /backend [pod|chatgpt|claude [email]]  send the turns to the pod, or to
+                     a subscription profile (viy profile adds one): a
+                     backend and its email, an email only one backend has,
                      or chatgpt or claude for that one's default; the same
                      tools and safeguards. No argument picks one. The chat
                      keeps it

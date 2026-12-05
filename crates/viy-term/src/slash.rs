@@ -130,7 +130,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("stats", "", "last response timing", &[]),
     cmd(
         "backend",
-        "[pod|profile]",
+        "[pod|chatgpt|claude [email]]",
         "send the turns to the pod or a subscription profile",
         &["pod", "chatgpt", "claude"],
     ),
@@ -234,12 +234,20 @@ pub struct Completion {
     pub runs: bool,
 }
 
+/// Values of a command's argument that only the running chat knows, by
+/// the command's name: `/backend`'s profiles, `claude me@x.com` (kb d207).
+pub type Values = dyn Fn(&str) -> Vec<String> + Send + Sync;
+
 /// What the popup offers for the input `text`, with the cursor at its end:
 /// the commands whose name starts with what follows `/`, or, after a
 /// command and a space, its values that start with what follows. Nothing
-/// once a name or value is typed out in full, on a second word, or on a
-/// second line.
+/// once a name or value is typed out in full, or on a second line.
 pub fn completions(text: &str) -> Vec<Completion> {
+    completions_with(text, None)
+}
+
+/// [`completions`], with the values `more` knows beside the fixed ones.
+pub fn completions_with(text: &str, more: Option<&Values>) -> Vec<Completion> {
     let Some(rest) = text.strip_prefix('/') else {
         return Vec::new();
     };
@@ -265,23 +273,25 @@ pub fn completions(text: &str) -> Vec<Completion> {
                 runs: c.args.is_empty() || c.args.starts_with('['),
             })
             .collect(),
-        Some((name, typed)) if !typed.contains(' ') => {
+        Some((name, typed)) => {
             let Some(command) = COMMANDS.iter().find(|c| c.name == name) else {
                 return Vec::new();
             };
+            let more = more.map(|more| more(name)).unwrap_or_default();
             command
                 .values
                 .iter()
-                .filter(|v| v.starts_with(typed) && **v != typed)
+                .map(|v| (*v).to_string())
+                .chain(more)
+                .filter(|v| v.starts_with(typed) && v != typed)
                 .map(|v| Completion {
                     text: format!("/{name} {v}"),
-                    label: (*v).to_string(),
+                    label: v,
                     about: command.about,
                     runs: true,
                 })
                 .collect()
         }
-        Some(_) => Vec::new(),
     }
 }
 

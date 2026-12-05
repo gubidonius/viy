@@ -1,15 +1,19 @@
-//! `viy profile` (kb d205): the subscription accounts `/backend` picks.
-//! Each has a home of its own; signing in and out is the backend's own
-//! program's (`codex login`, `claude auth login`), run in that home at the
-//! terminal, and who is signed in is what that program reports. viy never
-//! reads the sign-in itself.
+//! `viy profile` (kb d205, d207): the subscription accounts `/backend`
+//! picks, each known by its backend and email (`claude me@x.com`) and
+//! nothing else. Each has a home of its own; signing in and out is the
+//! backend's own program's (`codex login`, `claude auth login`), run in
+//! that home at the terminal, and who is signed in is what that program
+//! reports. viy never reads the sign-in itself.
 
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use clap::Args;
 use clap::Subcommand;
+use clap_complete::engine::ArgValueCandidates;
+use clap_complete::engine::CompletionCandidate;
 use viy_config::Config;
 use viy_config::Paths;
 use viy_config::accounts::Account;
@@ -17,6 +21,7 @@ use viy_config::accounts::Accounts;
 use viy_config::accounts::Backend;
 
 use crate::Failure;
+use crate::private_browser::PrivateBrowser;
 
 /// `viy profile`.
 #[derive(Debug, Args)]
@@ -25,18 +30,17 @@ pub struct ProfileArgs {
     pub action: Option<ProfileAction>,
 }
 
+/// The backends a profile can be on.
+const BACKENDS: [&str; 2] = ["chatgpt", "claude"];
+
 #[derive(Debug, Subcommand)]
 pub enum ProfileAction {
     /// Sign in to an account and add it (again: sign in again if it has to).
     Add {
-        #[arg(value_parser = ["chatgpt", "claude"])]
+        #[arg(value_parser = BACKENDS)]
         backend: String,
+        #[arg(add = ArgValueCandidates::new(email_candidates))]
         email: String,
-        #[arg(
-            long,
-            help = "the profile's name (default: the backend's, then 2, 3...)"
-        )]
-        name: Option<String>,
         #[arg(
             long,
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
@@ -45,8 +49,10 @@ pub enum ProfileAction {
     },
     /// Sign in to a profile again.
     Login {
-        #[arg(value_name = "NAME_OR_EMAIL")]
-        who: String,
+        #[arg(value_parser = BACKENDS)]
+        backend: String,
+        #[arg(add = ArgValueCandidates::new(email_candidates))]
+        email: String,
         #[arg(
             long,
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
@@ -55,16 +61,40 @@ pub enum ProfileAction {
     },
     /// Sign out of a profile and delete it.
     Remove {
-        #[arg(value_name = "NAME_OR_EMAIL")]
-        who: String,
+        #[arg(value_parser = BACKENDS)]
+        backend: String,
+        #[arg(add = ArgValueCandidates::new(email_candidates))]
+        email: String,
     },
-    /// Rename a profile.
-    Rename { old: String, new: String },
     /// Make a profile the one its backend's name stands for in /backend.
     Default {
-        #[arg(value_name = "NAME_OR_EMAIL")]
-        who: String,
+        #[arg(value_parser = BACKENDS)]
+        backend: String,
+        #[arg(add = ArgValueCandidates::new(email_candidates))]
+        email: String,
     },
+}
+
+/// The profiles' emails, for the shell's completion, each with the
+/// backends it is on.
+fn email_candidates() -> Vec<CompletionCandidate> {
+    let Some(accounts) = Paths::from_env()
+        .ok()
+        .and_then(|paths| Accounts::load(&paths.state_dir()).ok())
+    else {
+        return Vec::new();
+    };
+    let mut emails: Vec<(String, Vec<&str>)> = Vec::new();
+    for a in accounts.all() {
+        match emails.iter_mut().find(|(e, _)| *e == a.email) {
+            Some((_, on)) => on.push(a.backend.name()),
+            None => emails.push((a.email.clone(), vec![a.backend.name()])),
+        }
+    }
+    emails
+        .into_iter()
+        .map(|(email, on)| CompletionCandidate::new(email).help(Some(on.join(", ").into())))
+        .collect()
 }
 
 /// Who a home is signed in as, as its program reports it.
@@ -78,6 +108,23 @@ pub(crate) struct Whoami {
     pub renew: bool,
 }
 
+/// `/backend`'s profiles for the chat's slash popup (kb d207): `claude
+/// me@x.com`. The popup asks only while a `/backend` argument is typed,
+/// so the list is read each time (a file's mtime can miss a second write
+/// in the same clock tick).
+pub(crate) fn backend_values(
+    state_dir: PathBuf,
+) -> impl Fn(&str) -> Vec<String> + Send + Sync + 'static {
+    move |command| {
+        if command != "backend" {
+            return Vec::new();
+        }
+        Accounts::load(&state_dir)
+            .map(|a| a.all().iter().map(Account::id).collect())
+            .unwrap_or_default()
+    }
+}
+
 /// The backends' own programs (a test's fake in tests).
 pub(crate) trait Programs {
     /// The backend's sign-in, in `home`, at the terminal.
@@ -89,6 +136,8 @@ pub(crate) trait Programs {
         device_auth: bool,
     ) -> Result<(), Failure>;
     fn logout(&self, backend: Backend, home: &Path) -> Result<(), Failure>;
+    /// What to know before the sign-in opens the browser.
+    fn sign_in_note(&self, backend: Backend, email: &str) -> Option<String>;
     /// Who `home` is signed in as; `None` when it is not.
     fn whoami(&self, backend: Backend, home: &Path) -> Result<Option<Whoami>, String>;
 }
@@ -100,6 +149,8 @@ pub(crate) struct Installed {
     /// Where `claude auth status` runs, as the route runs Claude Code;
     /// `None`: the route's own folder.
     claude_run: Option<PathBuf>,
+    /// The default browser's private window, once looked up (kb d207).
+    private: OnceLock<Option<PrivateBrowser>>,
 }
 
 impl Installed {
@@ -116,7 +167,14 @@ impl Installed {
             codex: bin("CODEX_BIN", "codex"),
             claude: bin("CLAUDE_BIN", "claude"),
             claude_run: None,
+            private: OnceLock::new(),
         }
+    }
+
+    fn private(&self) -> Option<&PrivateBrowser> {
+        self.private
+            .get_or_init(PrivateBrowser::default_browser)
+            .as_ref()
     }
 
     fn codex_home(&self, home: &Path) -> viy_codex::Home {
@@ -183,7 +241,23 @@ impl Programs for Installed {
                 if !email.is_empty() {
                     args.extend(["--email".into(), email.to_string()]);
                 }
-                claude(&self.claude_home(home), &args)
+                // claude.ai signs in as the browser's own account without
+                // asking: Claude Code opens it with $BROWSER, here a private
+                // window, where the user chooses (kb d207, f220).
+                let home = self.claude_home(home);
+                let opener = match self.private() {
+                    Some(browser) => Some(
+                        browser
+                            .opener(&home.dir)
+                            .map_err(|e| Failure::from(format!("{}: {e}", home.dir.display())))?,
+                    ),
+                    None => None,
+                };
+                let done = claude_with(&home, &args, opener.as_deref());
+                if let Some(opener) = opener {
+                    let _ = std::fs::remove_file(opener);
+                }
+                done
             }
         }
     }
@@ -204,6 +278,25 @@ impl Programs for Installed {
                 &["auth".to_string(), "logout".into()],
             ),
         }
+    }
+
+    fn sign_in_note(&self, backend: Backend, email: &str) -> Option<String> {
+        if backend != Backend::Claude {
+            return None;
+        }
+        Some(match self.private() {
+            Some(browser) => format!(
+                "claude.ai opens in a private {} window, so the account the browser is \
+                 signed in to is not taken: sign in there as {email}. (A private window \
+                 left open shares its sign-in: close those first.)",
+                browser.name
+            ),
+            None => format!(
+                "A browser already signed in to claude.ai signs in as that account without \
+                 asking: to sign in as {email}, close the tab that opens and open the link \
+                 Claude Code prints in a private window."
+            ),
+        })
     }
 
     fn whoami(&self, backend: Backend, home: &Path) -> Result<Option<Whoami>, String> {
@@ -258,9 +351,22 @@ pub(crate) fn codex(home: &viy_codex::Home, args: &[String]) -> Result<(), Failu
 /// Runs `claude <args>` in `home` at the terminal; Claude Code says how it
 /// went.
 pub(crate) fn claude(home: &viy_claude::Home, args: &[String]) -> Result<(), Failure> {
+    claude_with(home, args, None)
+}
+
+/// [`claude`], opening pages with `browser` when given.
+fn claude_with(
+    home: &viy_claude::Home,
+    args: &[String],
+    browser: Option<&Path>,
+) -> Result<(), Failure> {
     home.prepare()
         .map_err(|e| Failure::from(format!("{}: {e}", home.dir.display())))?;
-    let status = home.cli(args).status().map_err(|e| {
+    let mut cmd = home.cli(args);
+    if let Some(browser) = browser {
+        cmd.env("BROWSER", browser);
+    }
+    let status = cmd.status().map_err(|e| {
         Failure::from(format!(
             "could not start {} ({e}); install Claude Code or set CLAUDE_BIN",
             home.bin.display()
@@ -295,42 +401,39 @@ pub(crate) fn run(
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
     let mut accounts = load(state_dir)?;
+    let backend = |name: &str| Backend::parse(name).ok_or("backend: chatgpt or claude");
     match &args.action {
         None => list(&mut accounts, programs, out),
         Some(ProfileAction::Add {
-            backend,
+            backend: b,
             email,
-            name,
+            device_auth,
+        }) => add(
+            &mut accounts,
+            programs,
+            backend(b)?,
+            email,
+            *device_auth,
+            out,
+        ),
+        Some(ProfileAction::Login {
+            backend: b,
+            email,
             device_auth,
         }) => {
-            let backend = Backend::parse(backend).ok_or("backend: chatgpt or claude")?;
-            add(
-                &mut accounts,
-                programs,
-                backend,
-                email,
-                name.as_deref(),
-                *device_auth,
-                out,
-            )
+            let account = accounts.find(backend(b)?, email)?.clone();
+            sign_in(&mut accounts, programs, &account, *device_auth, out)
         }
-        Some(ProfileAction::Login { who, device_auth }) => {
-            let name = accounts.find(who)?.name.clone();
-            sign_in(&mut accounts, programs, &name, *device_auth, out)
+        Some(ProfileAction::Remove { backend: b, email }) => {
+            let account = accounts.find(backend(b)?, email)?.clone();
+            remove(&mut accounts, programs, &account, out)
         }
-        Some(ProfileAction::Remove { who }) => remove(&mut accounts, programs, who, out),
-        Some(ProfileAction::Rename { old, new }) => {
-            let old = accounts.find(old)?.name.clone();
-            accounts.rename(&old, new)?;
+        Some(ProfileAction::Default { backend: b, email }) => {
+            let b = backend(b)?;
+            accounts.set_default(b, email)?;
             save(&accounts)?;
-            say!(out, "{old} is {new} now");
-            Ok(())
-        }
-        Some(ProfileAction::Default { who }) => {
-            let name = accounts.find(who)?.name.clone();
-            let backend = accounts.set_default(&name)?;
-            save(&accounts)?;
-            say!(out, "/backend {} takes {name} now", backend.name());
+            let email = accounts.find(b, email)?.email.clone();
+            say!(out, "/backend {} takes {email} now", b.name());
             Ok(())
         }
     }
@@ -344,28 +447,34 @@ fn save(accounts: &Accounts) -> Result<(), Failure> {
     accounts.save().map_err(|e| Failure::from(e.to_string()))
 }
 
-/// What a sign-in says: `signed in as me@x.com (plus)`, and when it ends.
-fn state(who: &Result<Option<Whoami>, String>) -> String {
+/// What `account`'s sign-in says: `signed in`, and when it ends.
+fn state(account: &Account, who: &Result<Option<Whoami>, String>) -> String {
     match who {
         Ok(Some(w)) => {
-            let mut said = "signed in".to_string();
-            if let Some(email) = &w.email {
-                said.push_str(&format!(" as {email}"));
+            if let Some(other) = &w.email
+                && !other.eq_ignore_ascii_case(&account.email)
+            {
+                return format!(
+                    "signed in as {other}, not as this profile (viy profile login {} signs \
+                     in again)",
+                    account.id()
+                );
             }
+            let mut said = "signed in".to_string();
             if let Some(ends) = &w.ends {
                 said.push_str(&format!(", {ends}"));
             }
             if w.renew {
-                said.push_str(" (viy profile login renews it)");
+                said.push_str(&format!(" (viy profile login {} renews it)", account.id()));
             }
             said
         }
-        Ok(None) => "signed out (viy profile login signs in)".into(),
+        Ok(None) => format!("signed out (viy profile login {} signs in)", account.id()),
         Err(why) => format!("unknown: {why}"),
     }
 }
 
-/// `viy profile`: every account, who it is signed in as, the defaults.
+/// `viy profile`: every account, its plan, its sign-in, the defaults.
 fn list(
     accounts: &mut Accounts,
     programs: &dyn Programs,
@@ -382,37 +491,36 @@ fn list(
     let mut states = Vec::new();
     let mut learned = false;
     for a in &all {
-        let who = programs.whoami(a.backend, &accounts.home(&a.name));
+        let who = programs.whoami(a.backend, &accounts.home(a));
         if let Ok(Some(w)) = &who
-            && let Some(email) = &w.email
-            && (a.email != *email || a.plan != w.plan)
+            && w.email
+                .as_deref()
+                .is_none_or(|e| e.eq_ignore_ascii_case(&a.email))
+            && a.plan != w.plan
         {
-            accounts.update(&a.name, email, w.plan.clone());
+            accounts.update(a.backend, &a.email, w.plan.clone());
             learned = true;
         }
-        states.push(state(&who));
+        states.push(state(a, &who));
     }
     if learned {
         save(accounts)?;
     }
-    let width = all.iter().map(|a| a.name.len()).max().unwrap_or(0);
-    let plans = accounts
+    let width = all.iter().map(|a| a.email.len()).max().unwrap_or(0);
+    let plan_width = accounts
         .all()
         .iter()
-        .map(|a| a.plan.as_deref().unwrap_or(""));
-    let plan_width = plans.map(str::len).max().unwrap_or(0);
+        .map(|a| a.plan.as_deref().unwrap_or("").len())
+        .max()
+        .unwrap_or(0);
     for (a, state) in accounts.all().iter().zip(states) {
-        let mark = if accounts.is_default(&a.name) {
-            "*"
-        } else {
-            " "
-        };
-        let mut kind = format!("{:<7}", a.backend.title());
+        let mark = if accounts.is_default(a) { "*" } else { " " };
+        let mut row = format!("{mark} {:<7}  {:<width$}", a.backend.name(), a.email);
         if plan_width > 0 {
             let plan = a.plan.as_deref().unwrap_or("");
-            kind = format!("{kind} {plan:<plan_width$}");
+            row.push_str(&format!("  {plan:<plan_width$}"));
         }
-        say!(out, "{mark} {:<width$}  {kind}  {state}", a.name);
+        say!(out, "{row}  {state}");
     }
     say!(out, "(* what /backend chatgpt or /backend claude takes)");
     Ok(())
@@ -423,56 +531,52 @@ fn add(
     programs: &dyn Programs,
     backend: Backend,
     email: &str,
-    name: Option<&str>,
     device_auth: bool,
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
-    let email = email.trim();
-    if !email.contains('@') {
-        return Err(format!("{email}: an email, the account's").into());
-    }
-    let known = accounts
-        .all()
-        .iter()
-        .find(|a| a.backend == backend && a.email.eq_ignore_ascii_case(email))
-        .map(|a| a.name.clone());
-    if let Some(name) = known {
-        let who = programs.whoami(backend, &accounts.home(&name));
+    if let Some(known) = accounts.get(backend, email).cloned() {
+        let who = programs.whoami(backend, &accounts.home(&known));
         if let Ok(Some(w)) = &who
             && !w.renew
+            && w.email
+                .as_deref()
+                .is_none_or(|e| e.eq_ignore_ascii_case(&known.email))
         {
-            say!(out, "{name} is {}", state(&who));
+            say!(out, "{} is {}", known.id(), state(&known, &who));
             return Ok(());
         }
-        return sign_in(accounts, programs, &name, device_auth, out);
+        return sign_in(accounts, programs, &known, device_auth, out);
     }
-    let name = name.map_or_else(|| accounts.next_name(backend), str::to_string);
     accounts.insert(Account {
-        name: name.clone(),
         backend,
         email: email.to_string(),
         plan: None,
     })?;
-    let home = accounts.home(&name);
+    let account = accounts
+        .get(backend, email)
+        .cloned()
+        .ok_or("no such profile")?;
+    let home = accounts.home(&account);
     let undo = |accounts: &mut Accounts| {
-        accounts.remove(&name);
+        accounts.remove(backend, &account.email);
         let _ = std::fs::remove_dir_all(&home);
     };
-    if let Some(tip) = browser_tip(backend) {
-        say!(out, "{tip}");
+    if let Some(note) = programs.sign_in_note(backend, &account.email) {
+        say!(out, "{note}");
     }
     if let Err(f) =
-        make_home(&home).and_then(|()| programs.login(backend, &home, email, device_auth))
+        make_home(&home).and_then(|()| programs.login(backend, &home, &account.email, device_auth))
     {
         undo(accounts);
         return Err(f);
     }
-    match check(accounts, programs, &name, email) {
+    match check(accounts, programs, &account) {
         Ok(said) => {
             save(accounts)?;
             say!(
                 out,
-                "{said}: /backend {name} in a chat sends its turns there"
+                "{said}: /backend {} in a chat sends its turns there",
+                account.id()
             );
             Ok(())
         }
@@ -484,22 +588,21 @@ fn add(
     }
 }
 
-/// Signs `name` in again and checks it is still the same account.
+/// Signs `account` in again and checks it is still the same account.
 fn sign_in(
     accounts: &mut Accounts,
     programs: &dyn Programs,
-    name: &str,
+    account: &Account,
     device_auth: bool,
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
-    let account = accounts.get(name).cloned().ok_or("no such profile")?;
-    let home = accounts.home(name);
+    let home = accounts.home(account);
     make_home(&home)?;
-    if let Some(tip) = browser_tip(account.backend) {
-        say!(out, "{tip}");
+    if let Some(note) = programs.sign_in_note(account.backend, &account.email) {
+        say!(out, "{note}");
     }
     programs.login(account.backend, &home, &account.email, device_auth)?;
-    match check(accounts, programs, name, &account.email) {
+    match check(accounts, programs, account) {
         Ok(said) => {
             save(accounts)?;
             say!(out, "{said}");
@@ -512,31 +615,14 @@ fn sign_in(
     }
 }
 
-/// What to know before the backend's sign-in opens the browser: claude.ai
-/// signs in as the account the browser is signed in to, without asking,
-/// and `claude auth login --email` only fills in its login page. The link
-/// Claude Code prints returns to it on `localhost`, from any window.
-fn browser_tip(backend: Backend) -> Option<&'static str> {
-    (backend == Backend::Claude).then_some(
-        "A browser already signed in to claude.ai signs in as that account without asking: \
-         to choose another, close the tab that opens and open the link Claude Code prints \
-         in a private window.",
-    )
-}
-
-/// After a sign-in: who the home is signed in as must be `email` (any,
-/// when `email` is empty). Notes the email and plan the account reported.
+/// After a sign-in: the home must be signed in as `account`'s email.
+/// Notes the plan the account reported.
 fn check(
     accounts: &mut Accounts,
     programs: &dyn Programs,
-    name: &str,
-    email: &str,
+    account: &Account,
 ) -> Result<String, Failure> {
-    let backend = accounts
-        .get(name)
-        .map(|a| a.backend)
-        .ok_or("no such profile")?;
-    let who = programs.whoami(backend, &accounts.home(name));
+    let who = programs.whoami(account.backend, &accounts.home(account));
     let w = match &who {
         Ok(Some(w)) => w.clone(),
         Ok(None) => return Err("the sign-in did not finish: nothing was added".into()),
@@ -544,48 +630,41 @@ fn check(
         // given.
         Err(_) => Whoami::default(),
     };
-    let reported = w.email.clone().unwrap_or_else(|| email.to_string());
-    if !email.is_empty() && !reported.eq_ignore_ascii_case(email) {
-        let mut said = format!(
-            "you signed in as {reported}, not {email}: signed out again \
-             (viy profile add {} {reported} adds that account)",
-            backend.name()
-        );
-        if backend == Backend::Claude {
-            said.push_str(&format!(
-                ". To sign in as {email}, open the link Claude Code prints in a private \
-                 browser window"
-            ));
-        }
-        return Err(said.into());
+    if let Some(other) = &w.email
+        && !other.eq_ignore_ascii_case(&account.email)
+    {
+        return Err(format!(
+            "you signed in as {other}, not {}: signed out again (viy profile add {} \
+             {other} adds that account)",
+            account.email,
+            account.backend.name()
+        )
+        .into());
     }
-    accounts.update(name, &reported, w.plan.clone());
+    accounts.update(account.backend, &account.email, w.plan.clone());
     Ok(format!(
-        "{name}: {}",
-        state(&Ok(Some(Whoami {
-            email: Some(reported),
-            ..w
-        })))
+        "{}: {}",
+        account.id(),
+        state(account, &Ok(Some(w)))
     ))
 }
 
 fn remove(
     accounts: &mut Accounts,
     programs: &dyn Programs,
-    who: &str,
+    account: &Account,
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
-    let account = accounts.find(who)?.clone();
-    let home = accounts.home(&account.name);
+    let home = accounts.home(account);
     if home.exists() {
         // Signed out where the program can; the home goes either way.
         let _ = programs.logout(account.backend, &home);
         std::fs::remove_dir_all(&home)
             .map_err(|e| Failure::from(format!("{}: {e}", home.display())))?;
     }
-    accounts.remove(&account.name);
+    accounts.remove(account.backend, &account.email);
     save(accounts)?;
-    say!(out, "{} is signed out and gone", account.label());
+    say!(out, "{} is signed out and gone", account.id());
     Ok(())
 }
 
@@ -598,8 +677,8 @@ fn make_home(home: &Path) -> Result<(), Failure> {
         .map_err(|e| Failure::from(format!("{}: {e}", home.display())))
 }
 
-/// `viy login` (kb d204, d205): signs the default ChatGPT profile in, or
-/// adds one when there is none; with `status`, says who it is.
+/// `viy login` (kb d204, d205): signs the default ChatGPT profile in
+/// again; with `status`, says whether it is.
 pub(crate) fn login_default(
     state_dir: &Path,
     programs: &dyn Programs,
@@ -608,45 +687,25 @@ pub(crate) fn login_default(
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
     let mut accounts = load(state_dir)?;
-    let default = accounts
-        .default_for(Backend::Chatgpt)
-        .map(|a| a.name.clone());
+    let Some(account) = accounts.default_for(Backend::Chatgpt).cloned() else {
+        say!(
+            out,
+            "no ChatGPT profile: viy profile add chatgpt <email> signs one in"
+        );
+        return Err(Failure::silent(1));
+    };
     if status {
-        return match default {
-            Some(name) => {
-                let who = programs.whoami(Backend::Chatgpt, &accounts.home(&name));
-                say!(out, "{name}: {}", state(&who));
-                match who {
-                    Ok(Some(_)) => Ok(()),
-                    _ => Err(Failure::silent(1)),
-                }
-            }
-            None => {
-                say!(
-                    out,
-                    "no ChatGPT profile: viy profile add chatgpt <email> signs one in"
-                );
-                Err(Failure::silent(1))
-            }
+        let who = programs.whoami(Backend::Chatgpt, &accounts.home(&account));
+        say!(out, "{}: {}", account.id(), state(&account, &who));
+        return match who {
+            Ok(Some(_)) => Ok(()),
+            _ => Err(Failure::silent(1)),
         };
     }
-    let name = match default {
-        Some(name) => name,
-        None => {
-            let name = accounts.next_name(Backend::Chatgpt);
-            accounts.insert(Account {
-                name: name.clone(),
-                backend: Backend::Chatgpt,
-                email: String::new(),
-                plan: None,
-            })?;
-            name
-        }
-    };
-    sign_in(&mut accounts, programs, &name, device_auth, out)?;
+    sign_in(&mut accounts, programs, &account, device_auth, out)?;
     say!(
         out,
-        "/backend {name} in a chat sends its turns to ChatGPT (viy logout signs out)"
+        "/backend chatgpt in a chat sends its turns to ChatGPT (viy logout signs out)"
     );
     Ok(())
 }
@@ -658,12 +717,16 @@ pub(crate) fn logout_default(
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
     let accounts = load(state_dir)?;
-    let name = accounts
+    let account = accounts
         .default_for(Backend::Chatgpt)
-        .map(|a| a.name.clone())
+        .cloned()
         .ok_or("no ChatGPT profile to sign out of")?;
-    programs.logout(Backend::Chatgpt, &accounts.home(&name))?;
-    say!(out, "{name} is signed out (viy login signs in again)");
+    programs.logout(Backend::Chatgpt, &accounts.home(&account))?;
+    say!(
+        out,
+        "{} is signed out (viy login signs in again)",
+        account.id()
+    );
     Ok(())
 }
 

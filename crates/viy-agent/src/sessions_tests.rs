@@ -232,7 +232,7 @@ fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
     let s = store();
     let route = |effort: &str| Route {
         backend: "chatgpt".into(),
-        profile: Some("chatgpt2".into()),
+        profile: Some("work@y.com".into()),
         model: Some("gpt-sol".into()),
         effort: Some(effort.into()),
     };
@@ -247,7 +247,7 @@ fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
     log.set_route(route("xhigh")).unwrap();
     assert_eq!(
         Value::Object(read_events(log.path()).unwrap()[4].clone()),
-        json!({"t": "route", "backend": "chatgpt", "profile": "chatgpt2", "model": "gpt-sol",
+        json!({"t": "route", "backend": "chatgpt", "profile": "work@y.com", "model": "gpt-sol",
                "effort": "xhigh", "ts": 1761868800.25})
     );
     assert_eq!(replay(log.path()).unwrap().route, Some(route("xhigh")));

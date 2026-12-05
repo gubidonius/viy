@@ -112,7 +112,7 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// The subscription of the profile `name`, signed in to in `home`
+    /// The subscription of the profile `name` (`claude me@x.com`), signed in to in `home`
     /// (kb d205), run in `run`, its tools reached through `relay`.
     pub fn new(home: Home, run: Run, relay: Relay, name: &str) -> Self {
         Self::with_launch(

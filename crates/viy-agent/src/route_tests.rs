@@ -42,9 +42,8 @@ fn catalog() -> Value {
     ]})
 }
 
-fn account(name: &str, email: &str) -> Account {
+fn account(email: &str) -> Account {
     Account {
-        name: name.into(),
         backend: Backend::Chatgpt,
         email: email.into(),
         plan: Some("plus".into()),
@@ -52,21 +51,20 @@ fn account(name: &str, email: &str) -> Account {
 }
 
 /// Adds a ChatGPT profile whose home holds `catalog`.
-fn add_profile(state: &std::path::Path, name: &str, email: &str, catalog: &Value) {
+fn add_profile(state: &std::path::Path, email: &str, catalog: &Value) {
     let mut accounts = Accounts::load(state).unwrap();
-    accounts.insert(account(name, email)).unwrap();
+    accounts.insert(account(email)).unwrap();
     accounts.save().unwrap();
-    let home = accounts.home(name);
+    let home = accounts.home(&account(email));
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("catalog.json"), catalog.to_string()).unwrap();
 }
 
 /// Adds a Claude profile.
-fn add_claude(state: &std::path::Path, name: &str, email: &str) {
+fn add_claude(state: &std::path::Path, email: &str) {
     let mut accounts = Accounts::load(state).unwrap();
     accounts
         .insert(Account {
-            name: name.into(),
             backend: Backend::Claude,
             email: email.into(),
             plan: Some("max".into()),
@@ -75,7 +73,7 @@ fn add_claude(state: &std::path::Path, name: &str, email: &str) {
     accounts.save().unwrap();
 }
 
-/// A chat with one ChatGPT profile, `chatgpt`, whose Codex home holds a
+/// A chat with one ChatGPT profile, me@x.com, whose Codex home holds a
 /// fresh catalog, and whose CODEX_BIN and CLAUDE_BIN are not there.
 fn rig() -> (Direct, ScratchDir) {
     let state = ScratchDir::new("route").unwrap();
@@ -88,14 +86,14 @@ fn rig() -> (Direct, ScratchDir) {
     );
     d.chat.places.state_dir = state.path().to_path_buf();
     d.chat.places.claude_run = Some(state.path().join("claude-run"));
-    add_profile(state.path(), "chatgpt", "me@x.com", &catalog());
+    add_profile(state.path(), "me@x.com", &catalog());
     (d, state)
 }
 
-fn claude(profile: &str, model: &str, effort: &str) -> Route {
+fn claude(email: &str, model: &str, effort: &str) -> Route {
     Route {
         backend: "claude".into(),
-        profile: Some(profile.into()),
+        profile: Some(email.into()),
         model: Some(model.into()),
         effort: Some(effort.into()),
     }
@@ -161,7 +159,7 @@ fn replayed(d: &Direct, store: &Sessions) -> crate::sessions::State {
 fn chatgpt(model: &str, effort: &str) -> Route {
     Route {
         backend: "chatgpt".into(),
-        profile: Some("chatgpt".into()),
+        profile: Some("me@x.com".into()),
         model: Some(model.into()),
         effort: Some(effort.into()),
     }
@@ -174,16 +172,14 @@ async fn backend_chatgpt_sends_the_turns_to_chatgpt_not_the_pod() {
     let seen = events(&mut d);
     assert_eq!(
         said(&seen),
-        [
-            "backend chatgpt: Sol (gpt-sol), effort medium, ChatGPT as me@x.com \
-          (/model, /effort; /backend pod goes back)"
-        ]
+        ["backend chatgpt me@x.com: Sol (gpt-sol), effort medium \
+          (/model, /effort; /backend pod goes back)"]
     );
     assert_eq!(
         efforts(&seen),
         [EffortChangedEvent {
             effort: "medium".into(),
-            model: Some("chatgpt gpt-sol".into()),
+            model: Some("me@x.com gpt-sol".into()),
         }]
     );
     assert!(d.chat.on_subscription());
@@ -223,14 +219,14 @@ async fn backend_pod_goes_back_to_the_pod() {
 }
 
 #[tokio::test]
-async fn backend_without_a_name_is_a_pick() {
+async fn backend_without_a_profile_is_a_pick() {
     let (mut d, _state) = rig();
     let (options, seen) = answering(&mut d, "/backend", Answer::Pick(1)).await;
     assert_eq!(options.len(), 2);
     assert!(options[0].starts_with("pod      m:"), "{options:?}");
-    assert_eq!(options[1], "chatgpt  ChatGPT, me@x.com (plus)");
+    assert_eq!(options[1], "chatgpt  me@x.com (plus)");
     assert!(d.chat.on_subscription());
-    assert!(said(&seen)[0].starts_with("backend chatgpt: Sol"));
+    assert!(said(&seen)[0].starts_with("backend chatgpt me@x.com: Sol"));
     // Cancelled: nothing changes.
     answering(&mut d, "/backend", Answer::No).await;
     assert!(d.chat.on_subscription());
@@ -305,7 +301,7 @@ async fn the_log_keeps_the_route_for_resume_and_new() {
         efforts(&events(&mut d)),
         [EffortChangedEvent {
             effort: "high".into(),
-            model: Some("chatgpt gpt-sol".into()),
+            model: Some("me@x.com gpt-sol".into()),
         }]
     );
 }
@@ -314,7 +310,7 @@ async fn the_log_keeps_the_route_for_resume_and_new() {
 fn a_chat_that_never_chose_is_on_the_pod() {
     let (mut d, _state) = rig();
     d.chat
-        .use_account(&account("chatgpt", "me@x.com"), "gpt-sol", "high", None)
+        .use_account(&account("me@x.com"), "gpt-sol", "high", None)
         .unwrap();
     d.chat.follow_route(None);
     assert!(!d.chat.on_subscription());
@@ -329,42 +325,51 @@ fn a_chat_that_never_chose_is_on_the_pod() {
         effort: None,
     }));
     assert!(!d.chat.on_subscription());
-    // A route from before profiles goes to ChatGPT's default profile.
-    d.chat.follow_route(Some(&Route {
-        profile: None,
-        ..chatgpt("gpt-sol", "high")
-    }));
-    assert_eq!(d.chat.route(), chatgpt("gpt-sol", "high"));
+    // A route from before profiles goes to ChatGPT's default profile, and
+    // so does one from before profiles were their emails (kb d207).
+    for old in [None, Some("chatgpt".to_string())] {
+        d.chat.follow_route(None);
+        d.chat.follow_route(Some(&Route {
+            profile: old,
+            ..chatgpt("gpt-sol", "high")
+        }));
+        assert_eq!(d.chat.route(), chatgpt("gpt-sol", "high"));
+    }
 }
 
-/// Two ChatGPT accounts: `/backend <name>` and `/backend <email>` switch
-/// between them, each with its own Codex home and catalog.
+/// Two ChatGPT accounts: `/backend <email>` and `/backend chatgpt
+/// <email>` switch between them, each with its own Codex home and catalog.
 #[tokio::test]
 async fn backend_switches_between_profiles() {
     let (mut d, state) = rig();
     let mut other = catalog();
     other["models"][1]["slug"] = json!("gpt-work");
-    add_profile(state.path(), "work", "work@y.com", &other);
-    d.chat.command(&d.ctx, "/backend work@y.com").await;
+    add_profile(state.path(), "work@y.com", &other);
+    d.chat.command(&d.ctx, "/backend Work@y.com").await;
     let seen = events(&mut d);
     assert_eq!(
         said(&seen),
-        [
-            "backend work: Sol (gpt-work), effort medium, ChatGPT as work@y.com \
-          (/model, /effort; /backend pod goes back)"
-        ]
+        ["backend chatgpt work@y.com: Sol (gpt-work), effort medium \
+          (/model, /effort; /backend pod goes back)"]
     );
-    assert_eq!(efforts(&seen)[0].model.as_deref(), Some("work gpt-work"));
-    assert_eq!(d.chat.route().profile.as_deref(), Some("work"));
-    let (options, _) = answering(&mut d, "/backend", Answer::Pick(1)).await;
+    assert_eq!(
+        efforts(&seen)[0].model.as_deref(),
+        Some("work@y.com gpt-work")
+    );
+    assert_eq!(d.chat.route().profile.as_deref(), Some("work@y.com"));
+    d.chat.command(&d.ctx, "/backend chatgpt me@x.com").await;
+    assert_eq!(d.chat.route(), chatgpt("gpt-sol", "medium"));
+    let (options, _) = answering(&mut d, "/backend", Answer::Pick(2)).await;
     assert_eq!(
         options,
         [
             "pod      m: the tools and the pod commands",
-            "chatgpt  ChatGPT, me@x.com (plus)",
-            "work     ChatGPT, work@y.com (plus)",
+            "chatgpt  me@x.com (plus)",
+            "chatgpt  work@y.com (plus)",
         ]
     );
+    assert_eq!(d.chat.route().profile.as_deref(), Some("work@y.com"));
+    answering(&mut d, "/backend", Answer::Pick(1)).await;
     assert_eq!(d.chat.route(), chatgpt("gpt-sol", "medium"));
     d.chat.command(&d.ctx, "/backend nobody").await;
     assert_eq!(
@@ -384,7 +389,7 @@ async fn a_chat_whose_profile_is_gone_opens_on_the_pod() {
     let first = d.chat.session_id().unwrap();
     d.chat.command(&d.ctx, "/new").await;
     let mut accounts = Accounts::load(state.path()).unwrap();
-    accounts.remove("chatgpt");
+    accounts.remove(Backend::Chatgpt, "me@x.com");
     accounts.save().unwrap();
     events(&mut d);
     assert!(d.chat.attach_session(&d.ctx, &first).await);
@@ -392,7 +397,7 @@ async fn a_chat_whose_profile_is_gone_opens_on_the_pod() {
     assert_eq!(
         said(&events(&mut d)),
         [
-            "this chat went to chatgpt, which is not a profile now: it is on the pod \
+            "this chat went to chatgpt me@x.com, which is not a profile now: it is on the pod \
           (/backend picks another)"
         ]
     );
@@ -406,7 +411,7 @@ async fn a_chat_whose_profile_is_gone_opens_on_the_pod() {
 async fn backend_without_profiles_says_how_to_add_one() {
     let (mut d, state) = rig();
     let mut accounts = Accounts::load(state.path()).unwrap();
-    accounts.remove("chatgpt");
+    accounts.remove(Backend::Chatgpt, "me@x.com");
     accounts.save().unwrap();
     d.chat.command(&d.ctx, "/backend").await;
     assert_eq!(
@@ -464,21 +469,21 @@ async fn a_chat_on_subscription_neither_asks_nor_leases_the_pod() {
     assert!(turns.turn_lease().is_err());
 }
 
-/// Two Claude profiles beside the ChatGPT one: `/backend claude2` sends
-/// the turns to Claude Code in that profile's home, with Claude Code's
-/// models and efforts, and the footer names the profile.
+/// Two Claude profiles beside the ChatGPT one: `/backend claude
+/// two@c.com` sends the turns to Claude Code in that profile's home, with
+/// Claude Code's models and efforts, and the footer names the profile.
 #[tokio::test]
 async fn backend_claude_sends_the_turns_to_claude_code() {
     let (mut d, state) = rig();
-    add_claude(state.path(), "claude", "me@c.com");
-    add_claude(state.path(), "claude2", "two@c.com");
+    add_claude(state.path(), "me@c.com");
+    add_claude(state.path(), "two@c.com");
     d.chat.settings.reasoning_effort = "xhigh".into();
-    d.chat.command(&d.ctx, "/backend claude2").await;
+    d.chat.command(&d.ctx, "/backend claude two@c.com").await;
     let seen = events(&mut d);
     assert_eq!(
         said(&seen),
         [
-            "backend claude2: Claude Opus (opus), effort xhigh, Claude as two@c.com \
+            "backend claude two@c.com: Claude Opus (opus), effort xhigh \
           (/model, /effort; /backend pod goes back)"
         ]
     );
@@ -486,11 +491,11 @@ async fn backend_claude_sends_the_turns_to_claude_code() {
         efforts(&seen),
         [EffortChangedEvent {
             effort: "xhigh".into(),
-            model: Some("claude2 opus".into()),
+            model: Some("two@c.com opus".into()),
         }]
     );
     assert_eq!(d.chat.max_model_len(), viy_claude::WINDOW);
-    assert_eq!(d.chat.route(), claude("claude2", "opus", "xhigh"));
+    assert_eq!(d.chat.route(), claude("two@c.com", "opus", "xhigh"));
     d.send("hi").await;
     let shown = said(&events(&mut d));
     assert!(
@@ -504,7 +509,7 @@ async fn backend_claude_sends_the_turns_to_claude_code() {
     // The profile's home, and the run folder, the user's alone.
     use std::os::unix::fs::PermissionsExt as _;
     for dir in [
-        Accounts::home_in(state.path(), "claude2"),
+        state.path().join("accounts/claude/two@c.com"),
         state.path().join("claude-run"),
     ] {
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
@@ -512,13 +517,13 @@ async fn backend_claude_sends_the_turns_to_claude_code() {
     }
     // `/backend claude` is the default Claude profile.
     d.chat.command(&d.ctx, "/backend claude").await;
-    assert_eq!(d.chat.route(), claude("claude", "opus", "xhigh"));
+    assert_eq!(d.chat.route(), claude("me@c.com", "opus", "xhigh"));
 }
 
 #[tokio::test]
 async fn model_on_claude_takes_its_aliases_and_full_ids() {
     let (mut d, state) = rig();
-    add_claude(state.path(), "claude", "me@c.com");
+    add_claude(state.path(), "me@c.com");
     d.chat.command(&d.ctx, "/backend claude").await;
     events(&mut d);
     let (options, _) = answering(&mut d, "/model", Answer::Pick(1)).await;
@@ -539,7 +544,7 @@ async fn model_on_claude_takes_its_aliases_and_full_ids() {
     );
     assert_eq!(
         d.chat.route(),
-        claude("claude", "claude-opus-5-5", "medium")
+        claude("me@c.com", "claude-opus-5-5", "medium")
     );
     d.chat.command(&d.ctx, "/model gpt-sol").await;
     assert_eq!(
@@ -558,6 +563,6 @@ async fn model_on_claude_takes_its_aliases_and_full_ids() {
     d.chat.follow_route(None);
     assert!(!d.chat.on_subscription());
     d.chat
-        .follow_route(Some(&claude("claude", "claude-opus-5-5", "max")));
-    assert_eq!(d.chat.route(), claude("claude", "claude-opus-5-5", "max"));
+        .follow_route(Some(&claude("me@c.com", "claude-opus-5-5", "max")));
+    assert_eq!(d.chat.route(), claude("me@c.com", "claude-opus-5-5", "max"));
 }

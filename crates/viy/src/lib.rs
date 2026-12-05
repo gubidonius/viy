@@ -18,6 +18,7 @@ pub mod migrate;
 pub mod model;
 pub mod pod_server;
 pub mod pods;
+mod private_browser;
 pub mod profile;
 pub mod sessions_cli;
 pub mod shutdown;

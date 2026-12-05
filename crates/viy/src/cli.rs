@@ -143,13 +143,13 @@ pub enum Command {
     #[command(about = "manage the weights network volume")]
     Volume(VolumeArgs),
     #[command(
-        about = "sign in to ChatGPT for /backend chatgpt (Codex's sign-in, in the default ChatGPT profile's home)"
+        about = "sign the default ChatGPT profile in again (viy profile add chatgpt <email> adds one)"
     )]
     Login(LoginArgs),
     #[command(about = "sign out of ChatGPT (/backend chatgpt)")]
     Logout,
     #[command(
-        about = "the subscription accounts /backend picks: list, add <backend> <email>, login, remove, rename, default"
+        about = "the subscription accounts /backend picks, each a backend and an email: list, add|login|remove|default <backend> <email>"
     )]
     Profile(ProfileArgs),
     /// Show or switch the machine-wide GPU rental provider.

@@ -356,6 +356,15 @@ impl App {
         self.notify = Some(Box::new(sink));
     }
 
+    /// Where the slash popup finds the values only the chat knows, by
+    /// command name (`/backend`'s profiles).
+    pub fn completion_values(
+        &mut self,
+        values: impl Fn(&str) -> Vec<String> + Send + Sync + 'static,
+    ) {
+        self.composer.values(std::sync::Arc::new(values));
+    }
+
     /// Sends `notification` to the sink, if the chat set one.
     fn popup(&mut self, notification: Notification) {
         let Some(notify) = &self.notify else {

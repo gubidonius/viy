@@ -106,7 +106,7 @@ impl Chat {
         match self.account() {
             Some(account) => Route {
                 backend: account.backend.name().into(),
-                profile: Some(account.name.clone()),
+                profile: Some(account.email.clone()),
                 model: Some(self.settings.model.clone()),
                 effort: Some(self.settings.reasoning_effort.clone()),
             },
@@ -136,19 +136,17 @@ impl Chat {
     /// The account's client, made at first use; it stays while the chat
     /// lives or until it changes account.
     fn subscription(&mut self, account: &Account) -> Result<Sub, String> {
-        if let Some((name, sub)) = &self.subscription
-            && *name == account.name
+        let id = account.id();
+        if let Some((now, sub)) = &self.subscription
+            && *now == id
         {
             return Ok(sub.clone());
         }
-        let dir = Accounts::home_in(&self.places.state_dir, &account.name);
+        let dir = Accounts::home_in(&self.places.state_dir, account);
         let sub = match account.backend {
             Backend::Chatgpt => {
                 let home = viy_codex::Home::new(dir, self.program("CODEX_BIN", "codex"));
-                Sub::Chatgpt(Arc::new(viy_codex::Subscription::for_account(
-                    home,
-                    &account.name,
-                )))
+                Sub::Chatgpt(Arc::new(viy_codex::Subscription::for_account(home, &id)))
             }
             Backend::Claude => {
                 let home = viy_claude::Home::new(dir, self.program("CLAUDE_BIN", "claude"));
@@ -162,14 +160,11 @@ impl Chat {
                     args: vec!["relay".into()],
                 };
                 Sub::Claude(Arc::new(viy_claude::Subscription::new(
-                    home,
-                    run,
-                    relay,
-                    &account.name,
+                    home, run, relay, &id,
                 )))
             }
         };
-        self.subscription = Some((account.name.clone(), sub.clone()));
+        self.subscription = Some((id, sub.clone()));
         Ok(sub)
     }
 
@@ -248,8 +243,10 @@ impl Chat {
         self.server_changed();
     }
 
-    /// Goes where a resumed chat's log says its turns went. A profile that
-    /// is gone leaves the chat on the pod, with a note to say so.
+    /// Goes where a resumed chat's log says its turns went: its profile's
+    /// email, or the backend's default for a log from before profiles were
+    /// their emails (kb d207). A profile that is gone leaves the chat on
+    /// the pod, with a note to say so.
     pub(crate) fn follow_route(&mut self, route: Option<&Route>) {
         self.route_note = None;
         let Some(Route {
@@ -264,19 +261,20 @@ impl Chat {
         let Some(wanted) = Backend::parse(backend) else {
             return self.use_pod();
         };
-        let found = self.accounts().ok().and_then(|accounts| {
-            match profile {
-                Some(name) => accounts.get(name).cloned(),
-                None => accounts.default_for(wanted).cloned(),
-            }
-            .filter(|a| a.backend == wanted)
+        let email = profile.as_deref().filter(|p| p.contains('@'));
+        let found = self.accounts().ok().and_then(|accounts| match email {
+            Some(email) => accounts.get(wanted, email).cloned(),
+            None => accounts.default_for(wanted).cloned(),
         });
         let Some(account) = found else {
             self.use_pod();
+            let was = email.map_or_else(
+                || wanted.title().to_string(),
+                |email| format!("{} {email}", wanted.name()),
+            );
             self.route_note = Some(format!(
-                "this chat went to {}, which is not a profile now: it is on the pod \
-                 (/backend picks another)",
-                profile.as_deref().unwrap_or(wanted.title())
+                "this chat went to {was}, which is not a profile now: it is on the pod \
+                 (/backend picks another)"
             ));
             return;
         };
@@ -288,7 +286,7 @@ impl Chat {
             self.route_note = Some(format!(
                 "this chat went to {}, which cannot be reached ({why}): it is on the pod \
                  (/backend picks another)",
-                account.name
+                account.id()
             ));
         }
     }
@@ -321,11 +319,11 @@ impl Chat {
             effort: self.settings.reasoning_effort.clone(),
             model: self
                 .account()
-                .map(|a| format!("{} {}", a.name, self.settings.model)),
+                .map(|a| format!("{} {}", a.email, self.settings.model)),
         }));
     }
 
-    /// `/backend [pod|<profile>|<email>|<backend>]`; without one, a pick.
+    /// `/backend [pod|<backend> [<email>]|<email>]`; without one, a pick.
     pub(crate) async fn backend_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "backend", text);
         let accounts = match self.accounts() {
@@ -346,10 +344,9 @@ impl Chat {
                 .pod_side
                 .as_ref()
                 .map_or(self.settings.model.as_str(), |p| p.model.as_str());
-            let width = accounts
-                .all()
+            let width = Backend::ALL
                 .iter()
-                .map(|a| a.name.len())
+                .map(|b| b.name().len())
                 .max()
                 .unwrap_or(0)
                 .max(POD.len());
@@ -357,10 +354,7 @@ impl Chat {
                 "{POD:<width$}  {pod_model}: the tools and the pod commands"
             )];
             for a in accounts.all() {
-                let mut line = format!("{:<width$}  {}", a.name, a.backend.title());
-                if !a.email.is_empty() {
-                    line.push_str(&format!(", {}", a.email));
-                }
+                let mut line = format!("{:<width$}  {}", a.backend.name(), a.email);
                 if let Some(plan) = &a.plan {
                     line.push_str(&format!(" ({plan})"));
                 }
@@ -368,7 +362,12 @@ impl Chat {
             }
             let now = self
                 .account()
-                .and_then(|now| accounts.all().iter().position(|a| a.name == now.name))
+                .and_then(|now| {
+                    accounts
+                        .all()
+                        .iter()
+                        .position(|a| a.is(now.backend, &now.email))
+                })
                 .map_or(0, |n| n + 1);
             let now = u32::try_from(now).unwrap_or(0);
             match ctx
@@ -405,7 +404,9 @@ impl Chat {
         let Some(catalog) = self.models(ctx, &account).await else {
             return;
         };
-        let same = self.account().is_some_and(|a| a.name == account.name);
+        let same = self
+            .account()
+            .is_some_and(|a| a.is(account.backend, &account.email));
         let current = same.then(|| catalog.get(&self.settings.model)).flatten();
         let Some(model) = current.or_else(|| catalog.default_model().cloned()) else {
             return notice(
@@ -424,14 +425,11 @@ impl Chat {
         self.refresh_gauge_limits(ctx);
         self.save_route(ctx);
         self.announce_effort(ctx);
-        let whose = if account.email.is_empty() {
-            format!("{} subscription", account.backend.title())
-        } else {
-            format!("{} as {}", account.backend.title(), account.email)
-        };
         say(format!(
-            "backend {}: {} ({}), effort {effort}, {whose} (/model, /effort; /backend pod goes back)",
-            account.name, model.name, model.slug
+            "backend {}: {} ({}), effort {effort} (/model, /effort; /backend pod goes back)",
+            account.id(),
+            model.name,
+            model.slug
         ));
     }
 

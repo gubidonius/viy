@@ -40,8 +40,9 @@ use viy_protocol::ImageInput;
 
 use crate::history::History;
 pub use crate::history::Shell;
+use crate::slash;
 use crate::slash::Completion;
-use crate::slash::completions;
+use crate::slash::completions_with;
 use crate::textarea::TextArea;
 
 /// Codex's `PASTE_BURST_CHAR_INTERVAL` (Linux and macOS).
@@ -129,6 +130,18 @@ pub struct Composer {
     shell_typed: Option<Instant>,
     /// The images of the text's elements, by element id (kb d191).
     attachments: Vec<(u64, ImageInput)>,
+    /// The commands' values only the chat knows (`/backend`'s profiles).
+    values: Option<Values>,
+}
+
+/// [`slash::Values`], shared.
+#[derive(Clone)]
+struct Values(std::sync::Arc<slash::Values>);
+
+impl std::fmt::Debug for Values {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Values")
+    }
 }
 
 /// The placeholder of the `n`th image, from 1 (Codex's
@@ -345,7 +358,12 @@ impl Composer {
         {
             return Vec::new();
         }
-        completions(self.area.text())
+        completions_with(self.area.text(), self.values.as_ref().map(|v| &*v.0))
+    }
+
+    /// Where the popup finds the values only the chat knows.
+    pub fn values(&mut self, values: std::sync::Arc<slash::Values>) {
+        self.values = Some(Values(values));
     }
 
     /// The popup's choice.

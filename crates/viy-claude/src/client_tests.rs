@@ -321,7 +321,7 @@ fn rig(fake: Fake) -> Rig {
             program: "/nonexistent/relay".into(),
             args: vec!["relay".into()],
         },
-        "viy profile login claude2".into(),
+        "viy profile login claude me@x.com".into(),
     );
     Rig {
         fake,
@@ -585,7 +585,7 @@ async fn it_fails_closed() {
         post(&r.sub, &body(json!([{"role": "user", "content": "hi"}]))).await,
         (
             401,
-            "Not signed in to Claude. Sign in with: viy profile login claude2".into()
+            "Not signed in to Claude. Sign in with: viy profile login claude me@x.com".into()
         )
     );
     assert_eq!(r.fake.starts(), 0);

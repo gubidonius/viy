@@ -59,3 +59,44 @@ fn shell_completes_commands_options_and_live_profiles() {
     assert_eq!(run(&["provider", "show"], false), run(&["provider"], false));
     assert!(run(&["provider", "show", "nebius"], false).contains("nebius · no cached machine"));
 }
+
+/// `viy profile` completes its actions, the backends and the profiles'
+/// emails (kb d207): a profile is its backend and email, nothing else.
+#[test]
+fn shell_completes_profile_backends_and_emails() {
+    let home = ScratchDir::new("completion-profiles").unwrap();
+    let state = home.path().join("state/viy");
+    fs::create_dir_all(&state).unwrap();
+    let run = |words: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_viy"))
+            .env("XDG_CONFIG_HOME", home.path())
+            .env("XDG_STATE_HOME", home.path().join("state"))
+            .env("VIY_SHELL_COMPLETE", "bash")
+            .env("_CLAP_COMPLETE_INDEX", words.len().to_string())
+            .current_dir(home.path())
+            .args(["--", "viy"])
+            .args(words)
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        String::from_utf8(result.stdout).unwrap().trim().to_string()
+    };
+    assert!(!run(&["profile", "login", "claude", ""]).contains('@'));
+    fs::write(
+        state.join("accounts.json"),
+        r#"{"accounts": [{"backend": "claude", "email": "me@c.com"},
+            {"backend": "chatgpt", "email": "me@c.com"},
+            {"backend": "chatgpt", "email": "work@y.com"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(run(&["profile", "re"]), "remove");
+    assert_eq!(run(&["profile", "login", "cl"]), "claude");
+    assert_eq!(run(&["profile", "default", "c"]), "chatgpt\nclaude");
+    assert_eq!(run(&["profile", "login", "claude", "w"]), "work@y.com");
+    for action in ["add", "login", "remove", "default"] {
+        // The options follow, as for any empty word.
+        let said = run(&["profile", action, "chatgpt", ""]);
+        let values: Vec<&str> = said.lines().filter(|l| !l.starts_with('-')).collect();
+        assert_eq!(values, ["me@c.com", "work@y.com"], "{action}");
+    }
+}

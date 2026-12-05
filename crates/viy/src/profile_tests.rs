@@ -40,6 +40,18 @@ fn leaf(home: &Path) -> String {
     home.file_name().unwrap().to_string_lossy().into_owned()
 }
 
+/// Where the profile `backend` `email` lives in `state`.
+fn home(state: &Path, backend: Backend, email: &str) -> PathBuf {
+    Accounts::home_in(
+        state,
+        &Account {
+            backend,
+            email: email.into(),
+            plan: None,
+        },
+    )
+}
+
 impl Programs for Fake {
     fn login(
         &self,
@@ -49,10 +61,10 @@ impl Programs for Fake {
         device_auth: bool,
     ) -> Result<(), Failure> {
         assert!(home.is_dir(), "the home exists before the sign-in");
+        assert_eq!(leaf(home), email, "the home is named for the email");
         self.calls.lock().unwrap().push(format!(
-            "login {} {} {email}{}",
+            "login {} {email}{}",
             backend.name(),
-            leaf(home),
             if device_auth { " --device-auth" } else { "" }
         ));
         let who = self
@@ -82,6 +94,10 @@ impl Programs for Fake {
         Ok(())
     }
 
+    fn sign_in_note(&self, backend: Backend, email: &str) -> Option<String> {
+        (backend == Backend::Claude).then(|| format!("note: sign in as {email}"))
+    }
+
     fn whoami(&self, _: Backend, home: &Path) -> Result<Option<Whoami>, String> {
         Ok(self.who.lock().unwrap().get(home).cloned())
     }
@@ -97,7 +113,6 @@ fn add(backend: &str, email: &str) -> Option<ProfileAction> {
     Some(ProfileAction::Add {
         backend: backend.into(),
         email: email.into(),
-        name: None,
         device_auth: false,
     })
 }
@@ -107,42 +122,46 @@ fn add_signs_in_once_and_again_only_when_needed() {
     let scratch = ScratchDir::new("profile-add").unwrap();
     let state = scratch.path();
     let fake = Fake::default();
-    let said = act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
+    let said = act(add("chatgpt", "Me@x.com"), state, &fake).unwrap();
     assert_eq!(
         said,
-        "chatgpt: signed in as me@x.com: /backend chatgpt in a chat sends its turns there\n"
+        "chatgpt me@x.com: signed in: /backend chatgpt me@x.com in a chat sends its turns there\n"
     );
-    assert_eq!(fake.calls(), ["login chatgpt chatgpt me@x.com"]);
+    assert_eq!(fake.calls(), ["login chatgpt me@x.com"]);
     let accounts = load(state).unwrap();
     assert_eq!(
         accounts.all(),
         &[Account {
-            name: "chatgpt".into(),
             backend: Backend::Chatgpt,
             email: "me@x.com".into(),
             plan: Some("plus".into()),
         }][..]
     );
-    let home = accounts.home("chatgpt");
-    let mode = std::fs::metadata(&home).unwrap().permissions().mode();
+    let me = home(state, Backend::Chatgpt, "me@x.com");
+    assert_eq!(me, state.join("accounts/chatgpt/me@x.com"));
+    let mode = std::fs::metadata(&me).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     // Signed in: nothing to do.
     let said = act(add("chatgpt", "ME@x.com"), state, &fake).unwrap();
-    assert_eq!(said, "chatgpt is signed in as me@x.com\n");
+    assert_eq!(said, "chatgpt me@x.com is signed in\n");
     assert!(fake.calls().is_empty());
     // Ending soon: signed in again, in the same home.
     fake.set(
-        home,
+        me.clone(),
         Whoami {
             renew: true,
             ..as_email("me@x.com", "plus")
         },
     );
     act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
-    assert_eq!(fake.calls(), ["login chatgpt chatgpt me@x.com"]);
-    // A second account gets the next name.
+    assert_eq!(fake.calls(), ["login chatgpt me@x.com"]);
+    // Signed in as someone else since: signed in again too.
+    fake.set(me, as_email("other@z.com", "plus"));
+    act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
+    assert_eq!(fake.calls(), ["login chatgpt me@x.com"]);
+    // A second account has a home of its own.
     act(add("chatgpt", "work@y.com"), state, &fake).unwrap();
-    assert_eq!(fake.calls(), ["login chatgpt chatgpt2 work@y.com"]);
+    assert_eq!(fake.calls(), ["login chatgpt work@y.com"]);
 }
 
 #[test]
@@ -161,11 +180,10 @@ fn a_sign_in_as_someone_else_is_undone() {
     );
     assert_eq!(
         fake.calls(),
-        ["login chatgpt chatgpt me@x.com", "logout chatgpt chatgpt"]
+        ["login chatgpt me@x.com", "logout chatgpt me@x.com"]
     );
-    let accounts = load(state).unwrap();
-    assert!(accounts.all().is_empty());
-    assert!(!accounts.home("chatgpt").exists());
+    assert!(load(state).unwrap().all().is_empty());
+    assert!(!home(state, Backend::Chatgpt, "me@x.com").exists());
     // A sign-in left unfinished adds nothing either.
     *fake.next.lock().unwrap() = Some(None);
     let failed = act(add("chatgpt", "me@x.com"), state, &fake).unwrap_err();
@@ -174,17 +192,23 @@ fn a_sign_in_as_someone_else_is_undone() {
         Some("the sign-in did not finish: nothing was added")
     );
     assert!(load(state).unwrap().all().is_empty());
-    assert!(
-        act(add("chatgpt", "not-an-email"), state, &fake)
-            .unwrap_err()
-            .message()
-            .unwrap()
-            .contains("an email")
-    );
+    fake.calls();
+    // Only an email names a profile.
+    for bad in ["not-an-email", "../x@y", "me@x/y"] {
+        assert!(
+            act(add("chatgpt", bad), state, &fake)
+                .unwrap_err()
+                .message()
+                .unwrap()
+                .contains("an email"),
+            "{bad}"
+        );
+    }
+    assert!(fake.calls().is_empty());
 }
 
 #[test]
-fn list_remove_rename_and_default() {
+fn list_remove_login_and_default() {
     let scratch = ScratchDir::new("profile-list").unwrap();
     let state = scratch.path();
     let fake = Fake::default();
@@ -201,78 +225,104 @@ fn list_remove_rename_and_default() {
     fake.who
         .lock()
         .unwrap()
-        .remove(&load(state).unwrap().home("chatgpt2"));
+        .remove(&home(state, Backend::Chatgpt, "work@y.com"));
     fake.set(
-        load(state).unwrap().home("chatgpt"),
+        home(state, Backend::Chatgpt, "me@x.com"),
         as_email("me@x.com", "pro"),
     );
     assert_eq!(
         act(None, state, &fake).unwrap(),
-        "* chatgpt   ChatGPT pro   signed in as me@x.com\n\
-         \x20 chatgpt2  ChatGPT plus  signed out (viy profile login signs in)\n\
+        "* chatgpt  me@x.com    pro   signed in\n\
+         \x20 chatgpt  work@y.com  plus  signed out (viy profile login chatgpt work@y.com signs in)\n\
          (* what /backend chatgpt or /backend claude takes)\n"
     );
-    let default = |who: &str| Some(ProfileAction::Default { who: who.into() });
+    let default = |backend: &str, email: &str| {
+        Some(ProfileAction::Default {
+            backend: backend.into(),
+            email: email.into(),
+        })
+    };
     assert_eq!(
-        act(default("work@y.com"), state, &fake).unwrap(),
-        "/backend chatgpt takes chatgpt2 now\n"
+        act(default("chatgpt", "WORK@y.com"), state, &fake).unwrap(),
+        "/backend chatgpt takes work@y.com now\n"
     );
-    assert!(load(state).unwrap().is_default("chatgpt2"));
-    let rename = Some(ProfileAction::Rename {
-        old: "chatgpt2".into(),
-        new: "work".into(),
-    });
-    assert_eq!(act(rename, state, &fake).unwrap(), "chatgpt2 is work now\n");
-    assert!(load(state).unwrap().is_default("work"));
-    let remove = Some(ProfileAction::Remove { who: "work".into() });
-    assert_eq!(
-        act(remove, state, &fake).unwrap(),
-        "work (work@y.com, plus) is signed out and gone\n"
-    );
-    assert_eq!(fake.calls(), ["logout chatgpt work"]);
     let accounts = load(state).unwrap();
-    assert!(!accounts.home("work").exists());
-    assert_eq!(accounts.all().len(), 1);
+    assert!(accounts.is_default(accounts.get(Backend::Chatgpt, "work@y.com").unwrap()));
+    assert_eq!(
+        act(default("claude", "work@y.com"), state, &fake)
+            .unwrap_err()
+            .message(),
+        Some("no profile claude work@y.com (viy profile lists them)")
+    );
+    let remove = |email: &str| {
+        Some(ProfileAction::Remove {
+            backend: "chatgpt".into(),
+            email: email.into(),
+        })
+    };
+    assert_eq!(
+        act(remove("work@y.com"), state, &fake).unwrap(),
+        "chatgpt work@y.com is signed out and gone\n"
+    );
+    assert_eq!(fake.calls(), ["logout chatgpt work@y.com"]);
+    assert!(!home(state, Backend::Chatgpt, "work@y.com").exists());
+    assert_eq!(load(state).unwrap().all().len(), 1);
+    assert!(act(remove("work@y.com"), state, &fake).is_err());
     let login = Some(ProfileAction::Login {
-        who: "me@x.com".into(),
+        backend: "chatgpt".into(),
+        email: "me@x.com".into(),
         device_auth: true,
     });
     act(login, state, &fake).unwrap();
+    assert_eq!(fake.calls(), ["login chatgpt me@x.com --device-auth"]);
+    // A home signed in as another account since says so.
+    fake.set(
+        home(state, Backend::Chatgpt, "me@x.com"),
+        as_email("other@z.com", "plus"),
+    );
     assert_eq!(
-        fake.calls(),
-        ["login chatgpt chatgpt me@x.com --device-auth"]
+        act(None, state, &fake).unwrap(),
+        "* chatgpt  me@x.com  plus  signed in as other@z.com, not as this profile \
+         (viy profile login chatgpt me@x.com signs in again)\n\
+         (* what /backend chatgpt or /backend claude takes)\n"
     );
 }
 
-/// `viy login` with no profile adds the first ChatGPT one, as whoever
-/// signs in; `viy logout` signs it out and keeps it.
+/// `viy login` signs the default ChatGPT profile in again; `viy logout`
+/// signs it out and keeps it. Without one, `viy profile add` is the way.
 #[test]
 fn login_and_logout_act_on_the_default_chatgpt_profile() {
     let scratch = ScratchDir::new("profile-login").unwrap();
     let state = scratch.path();
     let fake = Fake::default();
-    *fake.next.lock().unwrap() = Some(Some(as_email("me@x.com", "pro")));
     let mut out = Vec::new();
+    let failed = login_default(state, &fake, false, false, &mut out).unwrap_err();
+    assert_eq!(failed.code, 1);
+    assert_eq!(
+        String::from_utf8(std::mem::take(&mut out)).unwrap(),
+        "no ChatGPT profile: viy profile add chatgpt <email> signs one in\n"
+    );
+    act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
+    fake.calls();
     login_default(state, &fake, false, false, &mut out).unwrap();
     assert_eq!(
         String::from_utf8(std::mem::take(&mut out)).unwrap(),
-        "chatgpt: signed in as me@x.com\n\
+        "chatgpt me@x.com: signed in\n\
          /backend chatgpt in a chat sends its turns to ChatGPT (viy logout signs out)\n"
     );
-    assert_eq!(load(state).unwrap().all()[0].email, "me@x.com");
     login_default(state, &fake, false, true, &mut out).unwrap();
     logout_default(state, &fake, &mut out).unwrap();
     let failed = login_default(state, &fake, false, true, &mut out).unwrap_err();
     assert_eq!(failed.code, 1);
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "chatgpt: signed in as me@x.com\n\
-         chatgpt is signed out (viy login signs in again)\n\
-         chatgpt: signed out (viy profile login signs in)\n"
+        "chatgpt me@x.com: signed in\n\
+         chatgpt me@x.com is signed out (viy login signs in again)\n\
+         chatgpt me@x.com: signed out (viy profile login chatgpt me@x.com signs in)\n"
     );
     assert_eq!(
         fake.calls(),
-        ["login chatgpt chatgpt ", "logout chatgpt chatgpt"]
+        ["login chatgpt me@x.com", "logout chatgpt me@x.com"]
     );
     assert_eq!(load(state).unwrap().all().len(), 1);
 }
@@ -337,7 +387,8 @@ fn claude_signs_in_with_claude_code_in_the_profiles_home() {
            else echo '{\"loggedIn\": false}'; fi\n\
            exit 0\n\
          fi\n\
-         [ \"$2\" = login ] && touch \"$CLAUDE_CONFIG_DIR/signed\"\n\
+         [ \"$2\" = login ] && cat \"$BROWSER\" >> \"$CLAUDE_CONFIG_DIR/../browser\" && \
+           touch \"$CLAUDE_CONFIG_DIR/signed\"\n\
          [ \"$2\" = logout ] && rm -f \"$CLAUDE_CONFIG_DIR/signed\"\n\
          exit 0\n",
     )
@@ -345,8 +396,13 @@ fn claude_signs_in_with_claude_code_in_the_profiles_home() {
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut cfg = Config::defaults();
     cfg.set("CLAUDE_BIN", &bin.display().to_string());
+    let browser = PrivateBrowser::from_entry(
+        "[Desktop Entry]\nName=Fox\n[Desktop Action new-private-window]\n\
+         Exec=/opt/fox --private-window %u\n",
+    );
     let installed = Installed {
         claude_run: Some(scratch.path().join("run")),
+        private: OnceLock::from(browser),
         ..Installed::new(&cfg)
     };
     let home = scratch.path().join("accounts").join("claude");
@@ -364,6 +420,13 @@ fn claude_signs_in_with_claude_code_in_the_profiles_home() {
             renew: false,
         }))
     );
+    // Claude Code opened claude.ai with a private window's opener, gone
+    // after.
+    assert_eq!(
+        std::fs::read_to_string(scratch.path().join("accounts").join("browser")).unwrap(),
+        "#!/bin/sh\nexec '/opt/fox' '--private-window' \"$@\"\n"
+    );
+    assert!(!home.join("open-private").exists());
     installed.logout(Backend::Claude, &home).unwrap();
     let h = home.display();
     assert_eq!(
@@ -406,8 +469,44 @@ fn a_claude_sign_in_ends_between_two_days() {
     );
 }
 
+/// Before a Claude sign-in: where the browser opens, and as whom to
+/// sign in.
 #[test]
-fn add_claude_names_its_profiles_claude_claude2() {
+fn the_claude_sign_in_says_where_to_choose_the_account() {
+    let cfg = Config::defaults();
+    let installed = |browser| Installed {
+        private: OnceLock::from(browser),
+        ..Installed::new(&cfg)
+    };
+    let fox = PrivateBrowser::from_entry(
+        "[Desktop Entry]\nName=Fox\n[Desktop Action new-private-window]\nExec=fox -p %u\n",
+    );
+    assert_eq!(
+        installed(fox).sign_in_note(Backend::Claude, "me@c.com"),
+        Some(
+            "claude.ai opens in a private Fox window, so the account the browser is signed \
+             in to is not taken: sign in there as me@c.com. (A private window left open \
+             shares its sign-in: close those first.)"
+                .into()
+        )
+    );
+    assert_eq!(
+        installed(None).sign_in_note(Backend::Claude, "me@c.com"),
+        Some(
+            "A browser already signed in to claude.ai signs in as that account without \
+             asking: to sign in as me@c.com, close the tab that opens and open the link \
+             Claude Code prints in a private window."
+                .into()
+        )
+    );
+    assert_eq!(
+        installed(None).sign_in_note(Backend::Chatgpt, "me@x.com"),
+        None
+    );
+}
+
+#[test]
+fn add_claude_says_how_to_choose_and_undoes_another_account() {
     let scratch = ScratchDir::new("profile-add-claude").unwrap();
     let state = scratch.path();
     let fake = Fake::default();
@@ -418,38 +517,49 @@ fn add_claude_names_its_profiles_claude_claude2() {
     let said = act(add("claude", "me@c.com"), state, &fake).unwrap();
     assert_eq!(
         said,
-        format!(
-            "{}\nclaude: signed in as me@c.com, ends between 2027-01-01 and 2027-01-04: \
-             /backend claude in a chat sends its turns there\n",
-            browser_tip(Backend::Claude).unwrap()
-        )
+        "note: sign in as me@c.com\n\
+         claude me@c.com: signed in, ends between 2027-01-01 and 2027-01-04: \
+         /backend claude me@c.com in a chat sends its turns there\n"
     );
-    // The browser signed in as the other account: undone, and how to
-    // choose.
+    // The browser signed in as the other account: undone.
     *fake.next.lock().unwrap() = Some(Some(as_email("me@c.com", "max")));
     let failed = act(add("claude", "other@c.com"), state, &fake).unwrap_err();
     assert_eq!(
         failed.message().unwrap(),
         "you signed in as me@c.com, not other@c.com: signed out again (viy profile add \
-         claude me@c.com adds that account). To sign in as other@c.com, open the link \
-         Claude Code prints in a private browser window"
+         claude me@c.com adds that account)"
     );
     assert_eq!(
         fake.calls(),
         [
-            "login claude claude me@c.com",
-            "login claude claude2 other@c.com",
-            "logout claude claude2"
+            "login claude me@c.com",
+            "login claude other@c.com",
+            "logout claude other@c.com"
         ]
     );
-    assert!(!load(state).unwrap().home("claude2").exists());
+    assert!(!home(state, Backend::Claude, "other@c.com").exists());
     act(add("claude", "two@c.com"), state, &fake).unwrap();
-    assert_eq!(fake.calls(), ["login claude claude2 two@c.com"]);
+    assert_eq!(fake.calls(), ["login claude two@c.com"]);
     let said = act(None, state, &fake).unwrap();
     assert_eq!(
         said,
-        "* claude   Claude  max   signed in as me@c.com, ends between 2027-01-01 and 2027-01-04\n\
-         \x20 claude2  Claude  plus  signed in as two@c.com\n\
+        "* claude   me@c.com   max   signed in, ends between 2027-01-01 and 2027-01-04\n\
+         \x20 claude   two@c.com  plus  signed in\n\
          (* what /backend chatgpt or /backend claude takes)\n"
     );
+}
+
+/// The chat's `/backend` popup lists the profiles, and sees one added.
+#[test]
+fn backend_values_follow_the_profiles() {
+    let scratch = ScratchDir::new("profile-values").unwrap();
+    let state = scratch.path();
+    let values = backend_values(state.to_path_buf());
+    assert!(values("backend").is_empty());
+    let fake = Fake::default();
+    act(add("claude", "me@c.com"), state, &fake).unwrap();
+    assert_eq!(values("backend"), ["claude me@c.com"]);
+    act(add("chatgpt", "work@y.com"), state, &fake).unwrap();
+    assert_eq!(values("backend"), ["claude me@c.com", "chatgpt work@y.com"]);
+    assert!(values("model").is_empty());
 }

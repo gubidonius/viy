@@ -333,7 +333,15 @@ fn chat_ui(
             let history = project
                 .saved_history()
                 .map_or_else(History::default, History::load);
-            tui_chat(engine, history, tab, chat_header(&cfg), false).await?;
+            tui_chat(
+                engine,
+                history,
+                tab,
+                chat_header(&cfg),
+                false,
+                paths.state_dir(),
+            )
+            .await?;
         }
         Ok::<_, Failure>(turns.with_chat(|c| c.session_id()).flatten())
     })?;
@@ -396,6 +404,7 @@ pub(crate) async fn tui_chat(
     tab: bool,
     header: Option<Header>,
     desktop: bool,
+    state_dir: std::path::PathBuf,
 ) -> Result<(), Failure> {
     let terminal = |e| Failure::from(format!("the terminal: {e}"));
     let mut tui = Tui::init().map_err(terminal)?;
@@ -423,6 +432,7 @@ pub(crate) async fn tui_chat(
         }
     });
     let mut app = App::new(ops, history);
+    app.completion_values(crate::profile::backend_values(state_dir));
     // The popups need a desktop; the bell with "Action required" does not
     // (kb d199).
     app.notifications(move |notification| {

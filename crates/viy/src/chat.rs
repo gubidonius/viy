@@ -147,6 +147,7 @@ pub fn cmd_chat(
                 dev::tab_title(&cfg),
                 dev::chat_header(&cfg),
                 terminal.desktop,
+                paths.state_dir(),
             )
             .await?;
         }
