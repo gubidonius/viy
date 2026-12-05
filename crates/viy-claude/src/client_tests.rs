@@ -725,6 +725,27 @@ async fn the_catalog_is_claude_codes_aliases_and_its_full_ids() {
     );
     assert_eq!(c.find("Claude Haiku").unwrap().slug, "haiku");
     assert_eq!(c.get("gpt-5"), None);
+    // Claude Code's windows (kb f221): 1M for the aliases' models, 200K
+    // for the older ones a full id can name.
+    let window = |id: &str| c.get(id).unwrap().context_window;
+    assert_eq!(WINDOW, 1_000_000);
+    for id in [
+        "opus",
+        "fable",
+        "claude-opus-4-7",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+    ] {
+        assert_eq!(window(id), Some(WINDOW), "{id}");
+    }
+    for id in [
+        "claude-opus-4-6",
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5-20251001",
+        "claude-3-7-sonnet",
+    ] {
+        assert_eq!(window(id), Some(200_000), "{id}");
+    }
     // Nothing else reaches Claude Code's --model.
     let r = rig(Fake::new(vec![]));
     let mut asked = body(json!([{"role": "user", "content": "hi"}]));

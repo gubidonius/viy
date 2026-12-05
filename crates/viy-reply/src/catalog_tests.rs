@@ -19,6 +19,7 @@ fn a_catalog_finds_its_models_by_id_or_name() {
     let c = Catalog {
         models: vec![model("hidden", false), model("a", true), model("b", true)],
         ids_with_prefix: None,
+        id_windows: Vec::new(),
     };
     assert_eq!(c.default_model().unwrap().slug, "a");
     assert_eq!(c.listed().count(), 2);
@@ -35,6 +36,7 @@ fn ids_the_backend_takes_as_they_are_are_the_first_models_but_for_the_id() {
     let c = Catalog {
         models: vec![model("opus", true), model("haiku", true)],
         ids_with_prefix: Some("claude-".into()),
+        id_windows: Vec::new(),
     };
     let full = c.find("claude-opus-5-5").unwrap();
     assert_eq!(
@@ -57,4 +59,26 @@ fn ids_the_backend_takes_as_they_are_are_the_first_models_but_for_the_id() {
     ] {
         assert_eq!(c.get(not), None, "{not}");
     }
+}
+
+/// An id the backend takes as it is holds the window its prefix gives,
+/// else the first model's.
+#[test]
+fn an_id_taken_as_it_is_holds_its_prefixs_window() {
+    let mut opus = model("opus", true);
+    opus.context_window = Some(1_000_000);
+    let c = Catalog {
+        models: vec![opus],
+        ids_with_prefix: Some("claude-".into()),
+        id_windows: vec![
+            ("claude-opus-4-7".into(), 1_000_000),
+            ("claude-opus-4".into(), 200_000),
+        ],
+    };
+    let window = |id: &str| c.get(id).unwrap().context_window;
+    assert_eq!(window("claude-opus-4-6"), Some(200_000));
+    assert_eq!(window("claude-opus-4-20250514"), Some(200_000));
+    assert_eq!(window("claude-opus-4-7"), Some(1_000_000));
+    assert_eq!(window("claude-opus-5-5"), Some(1_000_000));
+    assert_eq!(c.get("opus").unwrap().context_window, Some(1_000_000));
 }

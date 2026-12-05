@@ -34,6 +34,10 @@ pub struct Catalog {
     /// by their prefix (Claude Code's full ids, `claude-opus-5-5`). Such a
     /// model is the first one's but for its id.
     pub ids_with_prefix: Option<String>,
+    /// The windows of such ids that hold another context than the first
+    /// model, by id prefix; the first prefix the id starts with gives it
+    /// (`claude-opus-4` holds 200K where `opus` holds 1M).
+    pub id_windows: Vec<(String, u64)>,
 }
 
 impl Catalog {
@@ -51,11 +55,17 @@ impl Catalog {
             return None;
         }
         let first = self.models.first()?;
+        let window = self
+            .id_windows
+            .iter()
+            .find(|(start, _)| slug.starts_with(start.as_str()))
+            .map(|(_, window)| *window);
         Some(Model {
             slug: slug.to_string(),
             name: slug.to_string(),
             description: String::new(),
             listed: false,
+            context_window: window.or(first.context_window),
             ..first.clone()
         })
     }

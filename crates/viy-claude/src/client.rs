@@ -64,10 +64,25 @@ use crate::process::Proc;
 /// Each is a Claude Code of a few hundred MB.
 const MAX_PROCESSES: usize = 3;
 
-/// The context window the chat is told of: Claude's 200k tokens less what
-/// Claude Code adds (its system lines, the environment message, the tool
-/// list).
-pub const WINDOW: u64 = 190_000;
+/// The context window the chat is told of: the window Claude Code 2.1.337
+/// gives the models its aliases pick on a subscription (Opus 5.5, Sonnet
+/// 5.5, Haiku 5.5, Fable 5.2), 1M tokens each (kb f221). What Claude Code
+/// adds (its system lines, the environment message) is in the prompt
+/// tokens each reply reports, so nothing is kept back for it.
+pub const WINDOW: u64 = 1_000_000;
+
+/// The full ids whose models hold less, by id prefix, the first that
+/// matches: Claude Code 2.1.337's catalog gives Opus 4.6 and older,
+/// Sonnet 4.6 and older, Haiku 4.5 and the Claude 3 models 200K without
+/// their `[1m]` form, which `--model` is not given (kb f221).
+const OLDER_WINDOWS: &[(&str, u64)] = &[
+    ("claude-opus-4-7", WINDOW),
+    ("claude-opus-4-8", WINDOW),
+    ("claude-opus-4", 200_000),
+    ("claude-sonnet-4", 200_000),
+    ("claude-haiku-4", 200_000),
+    ("claude-3", 200_000),
+];
 
 /// The models `/v1/models` lists and the pickers offer: Claude Code's
 /// aliases, which it maps to the newest model of each family, the first
@@ -835,6 +850,10 @@ pub fn catalog() -> Catalog {
     Catalog {
         models,
         ids_with_prefix: Some("claude-".into()),
+        id_windows: OLDER_WINDOWS
+            .iter()
+            .map(|(start, window)| ((*start).to_string(), *window))
+            .collect(),
     }
 }
 

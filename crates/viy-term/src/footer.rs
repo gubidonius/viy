@@ -13,7 +13,7 @@
 //! provider, its tunnel and "no pod" belong to the pod route:
 //!
 //! ```text
-//! Claude opus │ me@x.com │ effort high │ ctx 6% 12K/190K │ pod A100 1.79$/h, idle 40m
+//! Claude opus │ me@x.com │ effort high │ ctx 1% 12K/1M │ pod A100 1.79$/h, idle 40m
 //! ```
 //!
 //! The values come from the engine's events ([`Status::event`]); the

@@ -54,6 +54,7 @@ pub fn parse(list: &Value) -> Option<Catalog> {
     Some(Catalog {
         models: rows.into_iter().map(|(_, m)| m).collect(),
         ids_with_prefix: None,
+        id_windows: Vec::new(),
     })
 }
 
