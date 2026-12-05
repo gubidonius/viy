@@ -41,6 +41,7 @@ fn full(now: Instant) -> Status {
         }),
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
+            model: None,
         }),
         EventMsg::TokenCount(TokenCountEvent {
             estimated: false,
@@ -64,6 +65,30 @@ fn the_layout_of_ui_plan_3() {
         "⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok"
     );
     assert_eq!(colour(&line, "auto"), Some(Color::Yellow));
+}
+
+/// kb d204: a chat on ChatGPT names it before the effort; back on the pod
+/// it does not.
+#[test]
+fn the_chatgpt_route_is_named() {
+    let now = Instant::now();
+    let mut s = full(now);
+    let effort = |model: Option<&str>| {
+        EventMsg::EffortChanged(EffortChangedEvent {
+            effort: "xhigh".into(),
+            model: model.map(Into::into),
+        })
+    };
+    s.event(&effort(Some("ChatGPT gpt-sol")), now);
+    let line = s.line(Counts::default(), 120, now);
+    assert!(
+        text(&line).starts_with("⏵⏵ auto │ ChatGPT gpt-sol │ effort xhigh │ ctx"),
+        "{}",
+        text(&line)
+    );
+    assert_eq!(colour(&line, "ChatGPT"), Some(Color::Cyan));
+    s.event(&effort(None), now);
+    assert!(!text(&s.line(Counts::default(), 120, now)).contains("ChatGPT"));
 }
 
 /// kb d200: yolo, which answers every question, shows red; normal shows

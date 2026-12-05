@@ -141,6 +141,12 @@ pub enum Command {
     },
     #[command(about = "manage the weights network volume")]
     Volume(VolumeArgs),
+    #[command(
+        about = "sign in to ChatGPT for /backend chatgpt (Codex's sign-in, kept in viy's own Codex home)"
+    )]
+    Login(LoginArgs),
+    #[command(about = "sign out of ChatGPT (/backend chatgpt)")]
+    Logout,
     /// Show or switch the machine-wide GPU rental provider.
     Provider {
         #[command(subcommand)]
@@ -188,6 +194,8 @@ impl Command {
             Self::Model(_) => "model",
             Self::Backup { .. } => "backup",
             Self::Volume(_) => "volume",
+            Self::Login(_) => "login",
+            Self::Logout => "logout",
             Self::Provider { .. } => "provider",
             Self::Completion { .. } => "completion",
             Self::CaptureBoot { .. } => "capture-boot",
@@ -452,6 +460,22 @@ pub struct ForkArgs {
     pub pick: Pick,
     #[arg(long, help = "override the endpoint base URL")]
     pub url: Option<String>,
+}
+
+/// `viy login` (kb d204).
+#[derive(Debug, Args)]
+pub struct LoginArgs {
+    #[arg(
+        long,
+        help = "sign in with a code shown here, in a browser anywhere (no browser on this machine)"
+    )]
+    pub device_auth: bool,
+    #[arg(
+        long,
+        help = "say whether you are signed in",
+        conflicts_with = "device_auth"
+    )]
+    pub status: bool,
 }
 
 #[derive(Debug, Args)]

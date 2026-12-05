@@ -18,7 +18,6 @@ use viy_tools::mounts::Mount;
 use serde_json::Value;
 use serde_json::json;
 use viy_protocol::Answer;
-use viy_protocol::EffortChangedEvent;
 use viy_protocol::EventMsg;
 use viy_protocol::HistoryItem;
 use viy_protocol::HistoryRewrittenEvent;
@@ -55,7 +54,12 @@ const HELP: &str = "  /help              show this
   /chats [query]     list / search saved chats  (--all: every project)
   /resume [query]    switch to a saved chat
   /temp <float>      sampling temperature (default 1.0)
-  /effort [xhigh|medium|low]  how hard the model thinks (default medium)
+  /effort [xhigh|medium|low]  how hard the model thinks (default medium); on
+                     ChatGPT the model's own levels, no argument picks one
+  /backend [pod|chatgpt]  send the turns to the pod, or to ChatGPT on your
+                     subscription (viy login signs in); the same tools and
+                     safeguards. No argument picks one. The chat keeps it
+  /model [name]      ChatGPT's model; no argument picks one
   /maxtok <int>      max tokens per reply, reasoning trace included
   /think on|off      stream the reasoning trace, or hide it behind a spinner
   /md on|off         render Markdown in replies (tables, headings, math), or
@@ -536,21 +540,9 @@ impl Chat {
                 }
                 Err(_) => warn("maxtok", "usage: /maxtok 4096".into()),
             },
-            "effort" => {
-                if matches!(arg, "xhigh" | "medium" | "low") {
-                    self.settings.reasoning_effort = arg.to_string();
-                    ctx.emit(EventMsg::EffortChanged(EffortChangedEvent {
-                        effort: arg.to_string(),
-                    }));
-                } else if !arg.is_empty() {
-                    warn("effort", "usage: /effort xhigh|medium|low".into());
-                    return;
-                }
-                info(
-                    "effort",
-                    format!("reasoning effort = {}", self.settings.reasoning_effort),
-                );
-            }
+            "effort" => self.effort_command(ctx, arg).await,
+            "backend" => self.backend_command(ctx, arg).await,
+            "model" => self.model_command(ctx, arg).await,
             "tools" => self.tools_command(ctx, arg).await,
             "mode" => {
                 if arg.is_empty() {

@@ -266,7 +266,11 @@ fn the_slash_popup_completes_with_tab_and_closes_with_esc() {
     let labels: Vec<String> = t.composer.popup().into_iter().map(|c| c.label).collect();
     assert_eq!(
         labels,
-        ["/mode [normal|auto|yolo]", "/mount [<drive|path> [rw]]"]
+        [
+            "/mode [normal|auto|yolo]",
+            "/mount [<drive|path> [rw]]",
+            "/model [name]"
+        ]
     );
     t.key(KeyCode::Tab);
     assert_eq!(t.composer.text(), "/mode ");

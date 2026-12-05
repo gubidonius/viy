@@ -13,6 +13,7 @@ pub mod exec_json;
 pub mod finish;
 pub mod hardening;
 pub mod init;
+pub mod login;
 pub mod migrate;
 pub mod model;
 pub mod pod_server;
@@ -254,6 +255,14 @@ fn dispatch(
                 writeln!(out, "{}", line.text).map_err(|e| Failure::from(e.to_string()))?;
             }
             Ok(())
+        }
+        Command::Login(args) => {
+            let paths = paths()?;
+            login::cmd_login(args, &paths, &config(&paths)?, out)
+        }
+        Command::Logout => {
+            let paths = paths()?;
+            login::cmd_logout(&paths, &config(&paths)?, out)
         }
         Command::Trace(args) => {
             let lines =

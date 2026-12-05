@@ -164,7 +164,7 @@ impl Config {
     /// Overlays one project file, then undoes what it loosened. A project
     /// folder can come from anywhere (a cloned repo, or files the model
     /// wrote), so it must not answer the approver's questions, widen the
-    /// network or change how ask_claude runs.
+    /// network, or change how ask_claude or the ChatGPT route runs.
     fn apply_project(&mut self, path: &Path) -> io::Result<()> {
         let before = self.clone();
         self.apply(path, &[])?;
@@ -201,6 +201,9 @@ impl Config {
             restore(self, "SANDBOX_NET");
         }
         restore(self, "SANDBOX_NET_ALLOW");
+        // The program the ChatGPT route runs with the user's sign-in (kb
+        // d204).
+        restore(self, "CODEX_BIN");
         Ok(())
     }
 }

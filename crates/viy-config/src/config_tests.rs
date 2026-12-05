@@ -134,6 +134,7 @@ fn the_layers_merge_as_rpctl_merges_them() {
                     "GPU_PREFERRED",
                     "BACKUP_VOLUME_TYPE",
                     "PRIMARY_IDLE_DAYS",
+                    "CODEX_BIN",
                 ]
                 .contains(&k.as_str())
                     && !ENGINE_KEYS.contains(&k.as_str())
@@ -147,11 +148,12 @@ fn the_layers_merge_as_rpctl_merges_them() {
 /// CHAT_AUTOSAVE: viy always saves chats, as Codex (kb d083); and viy's own
 /// CHAT_HEADER, the chat's header art, and CLIENT_TAG (kb d137),
 /// GPU_PREFERRED (kb d138), BACKUP_VOLUME_TYPE (kb d139), PRIMARY_IDLE_DAYS
-/// (kb d178), TOOLS_FILE_READ_MAX_CHARS and the serving engine's ENGINE_KEYS (kb d162).
+/// (kb d178), TOOLS_FILE_READ_MAX_CHARS, CODEX_BIN (kb d204) and the
+/// serving engine's ENGINE_KEYS (kb d162).
 #[test]
 fn defaults_are_rpctls_keys_but_chat_autosave() {
-    assert_eq!(DEFAULTS.len(), 117 + ENGINE_KEYS.len());
-    assert_eq!(Config::defaults().iter().count(), 117 + ENGINE_KEYS.len());
+    assert_eq!(DEFAULTS.len(), 118 + ENGINE_KEYS.len());
+    assert_eq!(Config::defaults().iter().count(), 118 + ENGINE_KEYS.len());
     assert_eq!(Config::defaults().get("BACKUP_IDLE_DAYS"), Some("7"));
     assert_eq!(Config::defaults().get("PRIMARY_IDLE_DAYS"), Some(""));
     assert_eq!(Config::defaults().get("ENGINE"), Some("vllm"));
@@ -285,6 +287,17 @@ fn project_config_cannot_widen_the_network() {
     tree.write("config/viy/config", "SANDBOX_NET=host\n");
     tree.write("project/.viy/config", "SANDBOX_NET=proxy\n");
     assert_eq!(tree.load().get("SANDBOX_NET"), Some("proxy")); // tighter is fine
+}
+
+#[test]
+fn project_config_cannot_choose_the_codex_binary() {
+    // kb d204: the ChatGPT route runs it with the user's sign-in.
+    let tree = Tree::new();
+    tree.write("config/viy/config", "CODEX_BIN=/opt/codex\n");
+    tree.write("project/.viy/config", "CODEX_BIN=./evil\n");
+    assert_eq!(tree.load().get("CODEX_BIN"), Some("/opt/codex"));
+    tree.write("config/viy/config", "");
+    assert_eq!(tree.load().get("CODEX_BIN"), Some("codex"));
 }
 
 #[test]

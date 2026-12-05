@@ -227,6 +227,55 @@ fn fork_copies_history_into_a_new_session() {
 }
 
 #[test]
+fn the_route_is_written_with_the_first_lines_and_kept_by_forks_and_copies() {
+    // kb d204.
+    let s = store();
+    let route = |effort: &str| Route {
+        backend: "chatgpt".into(),
+        model: Some("gpt-sol".into()),
+        effort: Some(effort.into()),
+    };
+    let mut log = s.new_log();
+    log.set_route(route("high")).unwrap();
+    assert_eq!(s.files(), Vec::<PathBuf>::new());
+    let msgs = [user("a")];
+    log.sync(None, &msgs, false).unwrap();
+    assert_eq!(kinds(log.path()), ["meta", "route", "msg", "title"]);
+    log.set_route(route("xhigh")).unwrap();
+    // The same again writes nothing.
+    log.set_route(route("xhigh")).unwrap();
+    assert_eq!(
+        Value::Object(read_events(log.path()).unwrap()[4].clone()),
+        json!({"t": "route", "backend": "chatgpt", "model": "gpt-sol", "effort": "xhigh",
+               "ts": 1761868800.25})
+    );
+    assert_eq!(replay(log.path()).unwrap().route, Some(route("xhigh")));
+    let mut twin = log.fork(None, &msgs, None).unwrap();
+    twin.close("exit").unwrap();
+    assert_eq!(replay(twin.path()).unwrap().route, Some(route("xhigh")));
+    let (mut copy, st) = s.sessions.copy(log.id(), None, false).unwrap();
+    copy.close("exit").unwrap();
+    assert_eq!(st.route, Some(route("xhigh")));
+    assert_eq!(replay(copy.path()).unwrap().route, Some(route("xhigh")));
+    log.set_route(Route {
+        backend: "pod".into(),
+        model: None,
+        effort: None,
+    })
+    .unwrap();
+    log.close("exit").unwrap();
+    assert_eq!(
+        replay(log.path()).unwrap().route.map(|r| r.backend),
+        Some("pod".into())
+    );
+    // A chat that never chose has none.
+    let mut plain = s.new_log();
+    plain.sync(None, &msgs, false).unwrap();
+    plain.close("exit").unwrap();
+    assert_eq!(replay(plain.path()).unwrap().route, None);
+}
+
+#[test]
 fn a_copy_of_a_held_chat_keeps_its_project_and_model() {
     let s = store();
     let mut log = s.sessions.create(Some(&s.project()), Some("m"));

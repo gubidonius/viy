@@ -51,7 +51,6 @@ use viy_protocol::BackgroundEvent;
 use viy_protocol::BackgroundState;
 use viy_protocol::BackgroundTask;
 use viy_protocol::Choices;
-use viy_protocol::EffortChangedEvent;
 use viy_protocol::EventMsg;
 use viy_protocol::NoticeEvent;
 use viy_protocol::NoticeLevel;
@@ -144,6 +143,13 @@ pub struct Chat {
     endpoint: Endpoint,
     settings: Settings,
     touch: Touch,
+    /// The pod's address, model and effort while the turns go to ChatGPT
+    /// ([`route`], kb d204).
+    pod_side: Option<route::PodSide>,
+    /// The ChatGPT route's client, once used.
+    subscription: Option<Arc<viy_codex::Subscription>>,
+    /// Whether the turns go to ChatGPT, for [`ChatTurns`] between turns.
+    on_chatgpt_flag: Arc<AtomicBool>,
     messages: Vec<Value>,
     /// The user's own system prompt (`/system`).
     system: Option<String>,
@@ -403,6 +409,9 @@ impl Chat {
             settings: Settings::from_config(cfg, model, endpoint.is_vllm)?,
             endpoint,
             touch,
+            pod_side: None,
+            subscription: None,
+            on_chatgpt_flag: Arc::default(),
             messages: Vec::new(),
             system: None,
             search_on: cfg.get("SEARCH_ENABLED") == Some("1"),
@@ -583,9 +592,7 @@ impl Chat {
     /// What the footer shows from the start (Codex's `SessionConfigured`):
     /// the reasoning effort, the context gauge, the chat's name.
     pub fn opened(&mut self, ctx: &TurnContext) {
-        ctx.emit(EventMsg::EffortChanged(EffortChangedEvent {
-            effort: self.settings.reasoning_effort.clone(),
-        }));
+        self.announce_effort(ctx);
         self.refresh_history_gauge(ctx);
         self.announce_label(ctx, None);
         // A CHAT_MODE that names no mode starts normal (kb d200): say so,
@@ -785,7 +792,11 @@ impl Chat {
             _ => None,
         };
         *lock(&self.session) = None;
-        if let Some(log) = fresh {
+        if let Some(mut log) = fresh {
+            // A new chat goes where this one went (kb d204).
+            if self.on_chatgpt() {
+                let _ = log.set_route(self.route());
+            }
             self.install(log);
         }
         self.announce_label(ctx, None);
@@ -836,6 +847,8 @@ impl Chat {
         };
         self.end_session(ctx, "switch").await;
         self.continue_in(log, st);
+        self.refresh_gauge_limits(ctx);
+        self.announce_effort(ctx);
         self.announce_label(ctx, None);
         true
     }
@@ -850,6 +863,7 @@ impl Chat {
     /// Takes `st`'s history without its log: `viy exec --ephemeral` on a
     /// saved chat reads it and keeps nothing.
     pub fn load_history(&mut self, st: sessions::State) {
+        self.follow_route(st.route.as_ref());
         self.system = st.system;
         self.messages = st.messages;
         self.earlier = st.earlier;
@@ -1238,6 +1252,10 @@ impl Chat {
     /// Sends the next turn to `ready`: a new address or model is asked for
     /// its context length again before the turn (kb d041).
     pub fn connect(&mut self, ctx: &TurnContext, ready: crate::server::Ready) {
+        // The pod is asked again before the first turn back on it.
+        if self.on_chatgpt() {
+            return;
+        }
         if self.endpoint.base != ready.base || self.settings.model != ready.model {
             self.endpoint.base = ready.base;
             self.settings.model = ready.model;
@@ -1526,7 +1544,7 @@ impl Chat {
             );
         }
         // rp chat checks at its start that the pod can take tool calls.
-        if self.tools_on && !self.probed {
+        if self.tools_on && !self.probed && !self.on_chatgpt() {
             self.probed = true;
             if let (Some(false), note) = self.tools_supported().await {
                 notice(
@@ -2310,6 +2328,9 @@ fn notice(ctx: &TurnContext, level: NoticeLevel, code: &str, message: impl Into<
 /// (Ctrl-C), after closing the interrupted turn into the history.
 pub struct ChatTurns {
     slot: Arc<Mutex<Option<Chat>>>,
+    /// The chat's turns go to ChatGPT: the pod is neither asked nor leased
+    /// (kb d204).
+    on_chatgpt: Arc<AtomicBool>,
     /// The chat is being closed: what a cancelled turn says it was.
     closing: Arc<AtomicBool>,
     /// Where turns go and who runs the pod commands; without one, the
@@ -2323,6 +2344,7 @@ impl ChatTurns {
     pub fn new(chat: Chat) -> Self {
         Self {
             tracer: chat.tracer.clone(),
+            on_chatgpt: Arc::clone(&chat.on_chatgpt_flag),
             slot: Arc::new(Mutex::new(Some(chat))),
             closing: Arc::default(),
             server: None,
@@ -2415,6 +2437,9 @@ impl Turns for ChatTurns {
     }
 
     fn turn_lease(&self) -> Result<Option<std::fs::File>, String> {
+        if self.on_chatgpt.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
         self.server
             .as_ref()
             .map_or(Ok(None), |server| server.turn_lease())
@@ -2425,6 +2450,9 @@ impl Turns for ChatTurns {
             let Some(server) = self.server.clone() else {
                 return Ok(());
             };
+            if self.on_chatgpt.load(Ordering::SeqCst) {
+                return Ok(());
+            }
             let ready = server.ready().await?;
             self.with_chat(|chat| chat.connect(&ctx, ready));
             Ok(())
@@ -2463,6 +2491,7 @@ impl Turns for ChatTurns {
             // `/tools on` asks the model whether it takes tool calls: ask
             // the server a turn would go to now, as `admit` connects a turn.
             if name == "tools"
+                && !self.on_chatgpt.load(Ordering::SeqCst)
                 && args
                     .split_whitespace()
                     .next()
@@ -2539,6 +2568,8 @@ mod commands;
 pub mod compact;
 #[path = "consult.rs"]
 pub mod consult;
+#[path = "route.rs"]
+pub mod route;
 #[path = "tools.rs"]
 mod tools;
 #[path = "user_shell.rs"]

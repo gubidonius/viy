@@ -50,6 +50,9 @@ pub struct Settings {
     pub top_p: f64,
     pub top_k: i64,
     pub reasoning_effort: String,
+    /// Whether the server reads `reasoning_effort` at the top of the body,
+    /// as OpenAI's API names it: the ChatGPT route (kb d204).
+    pub effort_field: bool,
     pub max_tokens: i64,
     /// The images a request carries at most (`MAX_IMAGES_PER_PROMPT`, kb
     /// d191), on every engine.
@@ -78,6 +81,7 @@ impl Settings {
             top_p: number(cfg, "TOP_P", "0.95")?,
             top_k: number(cfg, "TOP_K", "20")?,
             reasoning_effort: cfg.get("REASONING_EFFORT").unwrap_or("medium").to_string(),
+            effort_field: false,
             max_tokens: number(cfg, "MAX_TOKENS", "4096")?,
             max_images: number(cfg, "MAX_IMAGES_PER_PROMPT", "4")?,
         })
@@ -110,6 +114,13 @@ impl Settings {
                 json!({"enable_thinking": false, "preserve_thinking": false})
             };
         }
+        if self.effort_field {
+            body["reasoning_effort"] = json!(if think {
+                self.reasoning_effort.as_str()
+            } else {
+                LEAST_EFFORT
+            });
+        }
         if !specs.is_empty() && tools != Tools::Omit {
             body["tools"] = Value::Array(specs.to_vec());
             body["tool_choice"] = json!(if tools == Tools::None { "none" } else { "auto" });
@@ -136,9 +147,17 @@ impl Settings {
             // Qwen3's template thinks by default; 20 tokens of <think> is no title.
             body["chat_template_kwargs"] = json!({"enable_thinking": false});
         }
+        if self.effort_field {
+            body["reasoning_effort"] = json!(LEAST_EFFORT);
+        }
         body
     }
 }
+
+/// The effort of a request that should not think much (a title, a reply
+/// without the trace) where the effort is a field; a model without it
+/// thinks at its default.
+const LEAST_EFFORT: &str = "low";
 
 /// The first `n` characters of `text`.
 fn chars(text: &str, n: usize) -> String {

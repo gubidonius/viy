@@ -2,6 +2,7 @@
 members = [
     "crates/viy",
     "crates/viy-agent",
+    "crates/viy-codex",
     "crates/viy-config",
     "crates/viy-engine",
     "crates/viy-exec",
@@ -31,6 +32,7 @@ repository = "https://github.com/gubidonius/viy"
 [workspace.dependencies]
 # Internal
 viy-agent = { path = "crates/viy-agent", version = "0.3.0" }
+viy-codex = { path = "crates/viy-codex", version = "0.3.0" }
 viy-config = { path = "crates/viy-config", version = "0.3.0" }
 viy-engine = { path = "crates/viy-engine", version = "0.3.0" }
 viy-exec = { path = "crates/viy-exec", version = "0.3.0" }

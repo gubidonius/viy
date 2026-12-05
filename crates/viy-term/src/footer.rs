@@ -46,6 +46,8 @@ pub struct Status {
     /// The mode's name and label ([`viy_protocol::ModeChangedEvent`]).
     pub mode: Option<(String, String)>,
     pub effort: Option<String>,
+    /// Where the turns go when it is not the pod (kb d204).
+    pub route: Option<String>,
     pub context: Option<TokenCountEvent>,
     /// The last pod status and when it came.
     pub pod: Option<(PodStatusEvent, Instant)>,
@@ -77,7 +79,10 @@ impl Status {
     pub fn event(&mut self, msg: &EventMsg, now: Instant) -> bool {
         match msg {
             EventMsg::ModeChanged(e) => self.mode = Some((e.mode.clone(), e.label.clone())),
-            EventMsg::EffortChanged(e) => self.effort = Some(e.effort.clone()),
+            EventMsg::EffortChanged(e) => {
+                self.effort = Some(e.effort.clone());
+                self.route.clone_from(&e.model);
+            }
             EventMsg::TokenCount(e) => self.context = Some(e.clone()),
             EventMsg::PodStatus(e) => self.pod = Some((e.clone(), now)),
             EventMsg::TitleChanged(e) => {
@@ -174,6 +179,9 @@ impl Status {
                 Style::new().yellow()
             };
             items.push(Item::new(8, label.clone(), style));
+        }
+        if let Some(route) = &self.route {
+            items.push(Item::new(4, route.clone(), Style::new().cyan()));
         }
         if let Some(effort) = &self.effort {
             items.push(Item::new(2, format!("effort {effort}"), dim()));

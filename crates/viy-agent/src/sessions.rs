@@ -9,6 +9,8 @@
 //!   system   {text}                                   system prompt changed
 //!   title    {text, auto, by?}                        auto title or /rename; last wins
 //!                                                     (by: "model" for a generated one)
+//!   route    {backend, model?, effort?}               where the turns go (viy's own,
+//!                                                     kb d204); last wins
 //!   end      {reason}                                 clean exit (informational)
 //! ```
 //!
@@ -219,6 +221,8 @@ pub fn compacted_away(old: &[Value], new: &[Value]) -> Vec<Value> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
     pub id: String,
+    /// Where the chat's turns went last (`/backend`), if it ever chose.
+    pub route: Option<Route>,
     /// The `meta` event, whole.
     pub meta: Map<String, Value>,
     pub system: Option<String>,
@@ -231,6 +235,31 @@ pub struct State {
     pub title_by_model: bool,
     /// The last event's time.
     pub updated: Option<f64>,
+}
+
+/// Where a chat's turns go (kb d204): `pod`, or `chatgpt` with the model
+/// and effort picked for it. Kept in the chat's log, so a resumed or forked
+/// chat goes on where it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Route {
+    pub backend: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl Route {
+    pub fn event(&self) -> Value {
+        let mut ev = json!({"t": "route", "backend": self.backend});
+        if let Some(model) = &self.model {
+            ev["model"] = json!(model);
+        }
+        if let Some(effort) = &self.effort {
+            ev["effort"] = json!(effort);
+        }
+        ev
+    }
 }
 
 impl State {
@@ -246,6 +275,7 @@ impl State {
 pub fn replay(path: &Path) -> io::Result<State> {
     let mut st = State {
         id: stem(path),
+        route: None,
         meta: Map::new(),
         system: None,
         messages: Vec::new(),
@@ -273,6 +303,7 @@ pub fn replay(path: &Path) -> io::Result<State> {
                 st.messages = new;
             }
             Some("system") => st.system = ev.get("text").and_then(Value::as_str).map(Into::into),
+            Some("route") => st.route = serde_json::from_value(Value::Object(ev.clone())).ok(),
             Some("title") => {
                 if let Some(text) = ev
                     .get("text")
@@ -866,6 +897,9 @@ pub struct SessionLog {
     title_by_model: bool,
     /// A one-shot chat (`viy exec`).
     exec: bool,
+    /// Where the turns go, written with the log's first lines when the
+    /// log does not exist yet.
+    route: Option<Route>,
     redact: Option<Redactor>,
     created: Option<f64>,
     clock: Arc<dyn TimeProvider>,
@@ -895,6 +929,7 @@ impl SessionLog {
             title_auto: true,
             title_by_model: false,
             exec: false,
+            route: None,
             redact: None,
             created: None,
             clock: Arc::clone(&store.clock),
@@ -916,6 +951,7 @@ impl SessionLog {
         log.title_auto = st.title_auto;
         log.title_by_model = st.title_by_model;
         log.exec = st.meta.get("exec").is_some_and(truthy);
+        log.route = st.route.clone();
         log
     }
 
@@ -990,6 +1026,7 @@ impl SessionLog {
         twin.title_by_model = twin.title.is_some();
         twin.redact = self.redact.clone();
         twin.exec = self.exec;
+        twin.route = self.route.clone();
         twin.sync(system, messages, true)?;
         if self.files_dir().is_dir() {
             // The copied history names the same writes, so /rewind still
@@ -1081,7 +1118,25 @@ impl SessionLog {
         if self.exec {
             ev["exec"] = json!(true);
         }
-        self.append(ev)
+        self.append(ev)?;
+        match &self.route {
+            Some(route) => self.append(route.event()),
+            None => Ok(()),
+        }
+    }
+
+    /// Records where the turns go from now on; written at once when the
+    /// log exists, else with its first lines.
+    pub fn set_route(&mut self, route: Route) -> io::Result<()> {
+        if self.route.as_ref() == Some(&route) {
+            return Ok(());
+        }
+        let ev = route.event();
+        self.route = Some(route);
+        if self.exists() {
+            self.append(ev)?;
+        }
+        Ok(())
     }
 
     /// Brings the log in line with the live history: appends new messages

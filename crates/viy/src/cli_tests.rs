@@ -131,19 +131,20 @@ fn subcommands_and_flags_are_rps() {
         .collect();
     // rp's, the saved chats' commands as Codex's (kb d083): `chats` is
     // resume, fork, archive, unarchive and delete, `ask` is exec; and
-    // viy's own after cutover: `skills` (kb d183).
+    // viy's own after cutover: `skills` (kb d183), `login` and `logout`
+    // (kb d204).
     let rp_names: Vec<&str> = subcommands
         .iter()
         .flat_map(|s| match s["name"].as_str().unwrap() {
             "chats" => vec!["resume", "fork", "archive", "unarchive", "delete"],
             "ask" => vec!["exec"],
-            "volume" => vec!["volume", "provider", "completion"],
+            "volume" => vec!["volume", "login", "logout", "provider", "completion"],
             "toolbox" => vec!["toolbox", "skills"],
             other => vec![other],
         })
         .collect();
     assert_eq!(names, rp_names);
-    assert_eq!(names.len(), 26);
+    assert_eq!(names.len(), 28);
     for rp in subcommands {
         let name = rp["name"].as_str().unwrap();
         let Some(sub) = cmd.find_subcommand(name) else {
@@ -257,7 +258,11 @@ fn namespace(cli: &Cli) -> Value {
         }
         // viy's own; rp has nothing to compare it with.
         Command::CaptureBoot { boot_id, pod_id } => json!({"boot_id": boot_id, "pod_id": pod_id}),
-        Command::Dev(_) | Command::Provider { .. } | Command::Completion { .. } => json!({}),
+        Command::Dev(_)
+        | Command::Provider { .. }
+        | Command::Completion { .. }
+        | Command::Login(_)
+        | Command::Logout => json!({}),
     };
     ns["cmd"] = json!(cli.command.name());
     ns

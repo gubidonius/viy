@@ -1553,7 +1553,8 @@ impl Chat {
                 ));
                 // No server to ask yet (a chat opened without a pod, kb
                 // d041): the first turn asks, as when /tools on never ran.
-                if self.endpoint.base.is_empty() {
+                // ChatGPT takes them (kb d204); the pod is asked once back.
+                if self.endpoint.base.is_empty() || self.on_chatgpt() {
                     return;
                 }
                 self.probed = true;

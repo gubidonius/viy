@@ -389,6 +389,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("CONSULT_KEEP_DAYS", "7"),
     ("CONSULT_ROOT", ""), // empty: viy's own folder under /tmp (consult::default_root)
     ("CONSULT_CLAUDE_BIN", "claude"),
+    // The chat's ChatGPT route (`/backend chatgpt`, kb d204): the Codex
+    // binary whose app-server carries it.
+    ("CODEX_BIN", "codex"),
     // The toolbox (rpctl/toolbox.py, docs/toolbox-plan.md): command-line
     // tools kept between chats, indexed in the system prompt (frozen per
     // chat, so the prefix cache holds) and on run_shell's PATH.

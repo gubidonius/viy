@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 
 use pretty_assertions::assert_eq;
 use viy_http::ReqwestHttp;
+use viy_protocol::EffortChangedEvent;
 use viy_protocol::Event;
 use viy_protocol::Op;
 use viy_testkit::mock_llm::MockLlm;
@@ -1161,7 +1162,8 @@ async fn the_chat_says_its_effort_context_and_name() {
     assert_eq!(
         opening[0],
         EventMsg::EffortChanged(EffortChangedEvent {
-            effort: "low".into()
+            effort: "low".into(),
+            model: None,
         })
     );
     let (window, prompt_budget) = rig
@@ -3001,6 +3003,7 @@ fn a_resumed_compacted_chat_keeps_its_taint() {
     let (mut d, _s) = shell_chat(json!([]), &[]);
     let st = |earlier: Vec<Value>| sessions::State {
         id: "s1".into(),
+        route: None,
         meta: serde_json::Map::new(),
         system: None,
         messages: vec![

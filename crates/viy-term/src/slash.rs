@@ -3,8 +3,9 @@
 //! above the input as Codex's `bottom_pane/command_popup.rs` does.
 //!
 //! The commands and their values are rp chat's `HELP` (rpctl b6de7f1
-//! chat.py 534-595), aliases left out, then viy's pod commands (kb d041,
-//! d068) in their subcommands' words. Running them is the engine's.
+//! chat.py 534-595), aliases left out, with `/backend` and `/model` (kb
+//! d204), then viy's pod commands (kb d041, d068) in their subcommands'
+//! words. Running them is the engine's.
 
 /// A slash command as `/help` lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +128,13 @@ pub const COMMANDS: &[Command] = &[
         &["init", "import", "reset"],
     ),
     cmd("stats", "", "last response timing", &[]),
+    cmd(
+        "backend",
+        "[pod|chatgpt]",
+        "send the turns to the pod or to ChatGPT",
+        &["pod", "chatgpt"],
+    ),
+    cmd("model", "[name]", "pick ChatGPT's model", &[]),
     cmd(
         "provider",
         "[show|list|nebius|runpod|use|stock]",

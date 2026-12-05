@@ -29,6 +29,7 @@ fn statuses() -> Vec<EventMsg> {
         }),
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
+            model: None,
         }),
         EventMsg::TokenCount(TokenCountEvent {
             estimated: false,
@@ -439,6 +440,7 @@ fn a_tall_draft_leaves_the_footer_on_screen() {
     let mut f = fixture(60, 10);
     f.app.event(EventMsg::EffortChanged(EffortChangedEvent {
         effort: "medium".into(),
+        model: None,
     }));
     let draft: Vec<String> = (1..=100).map(|n| format!("line {n}")).collect();
     f.app.composer.set_text(&draft.join("\n"));

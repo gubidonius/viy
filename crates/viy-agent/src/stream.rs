@@ -33,7 +33,8 @@ pub struct Endpoint {
     /// Without a trailing `/`.
     pub base: String,
     pub key: String,
-    /// The backend's name: `runpod`, `openai` or `local`.
+    /// The backend's name: `runpod`, `openai` or `local`, or `chatgpt`
+    /// for the ChatGPT route (kb d204).
     pub backend: String,
     pub is_vllm: bool,
     pub http: Arc<dyn HttpClient>,
@@ -327,11 +328,13 @@ pub(crate) async fn stream_with_context(
                      --status",
                 );
             }
-            sink.notice(
-                NoticeLevel::Info,
-                "server_hint",
-                "Is the server up? viy status",
-            );
+            if endpoint.backend != "chatgpt" {
+                sink.notice(
+                    NoticeLevel::Info,
+                    "server_hint",
+                    "Is the server up? viy status",
+                );
+            }
             return None;
         }
     };
@@ -345,7 +348,10 @@ pub(crate) async fn stream_with_context(
             "http_error",
             format!("HTTP {status}: {shown}"),
         );
-        let hint = if status == 401 && endpoint.backend == "openai" {
+        let hint = if endpoint.backend == "chatgpt" {
+            // The route's own words say what to do.
+            None
+        } else if status == 401 && endpoint.backend == "openai" {
             Some("The endpoint rejected ENDPOINT_API_KEY.")
         } else if status == 401 {
             Some(
@@ -374,10 +380,16 @@ pub(crate) async fn stream_with_context(
             Err(error) => {
                 // The pod or the tunnel went away mid-reply: the chat goes
                 // on, and what streamed so far stays in `answer`.
+                // The ChatGPT route says why (a usage limit, Codex gone).
+                let why = if endpoint.backend == "chatgpt" {
+                    format!("{}: {}", class_name(&error), detail(&error))
+                } else {
+                    class_name(&error).to_string()
+                };
                 sink.notice(
                     NoticeLevel::Error,
                     "connection_lost",
-                    format!("connection lost mid-reply: {}", class_name(&error)),
+                    format!("connection lost mid-reply: {why}"),
                 );
                 if endpoint.is_loopback() {
                     sink.notice(

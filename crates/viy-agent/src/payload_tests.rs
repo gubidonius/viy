@@ -41,6 +41,30 @@ fn vllm_payload_carries_sampling_and_effort() {
 }
 
 #[test]
+fn the_chatgpt_route_gets_the_effort_as_a_field() {
+    // kb d204: OpenAI's name for it; a title or a reply without the trace
+    // thinks little.
+    let mut s = settings(&[("REASONING_EFFORT", "xhigh")]);
+    s.is_vllm = false;
+    s.effort_field = true;
+    let body = s.payload(&[], &[], Tools::Auto, true);
+    assert_eq!(body["reasoning_effort"], "xhigh");
+    assert!(body.get("chat_template_kwargs").is_none());
+    assert_eq!(
+        s.payload(&[], &[], Tools::Auto, false)["reasoning_effort"],
+        "low"
+    );
+    let title = s.title_body(&json!({"role": "user", "content": "q"}), "a");
+    assert_eq!(title["reasoning_effort"], "low");
+    assert!(
+        settings(&[])
+            .payload(&[], &[], Tools::Auto, true)
+            .get("reasoning_effort")
+            .is_none()
+    );
+}
+
+#[test]
 fn hosted_api_gets_no_vllm_fields() {
     let body = settings(&[("BACKEND", "openai")]).payload(&[], &[], Tools::Auto, true);
     assert!(body.get("top_k").is_none());
