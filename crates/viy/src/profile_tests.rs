@@ -196,14 +196,19 @@ fn list_remove_rename_and_default() {
     act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
     act(add("chatgpt", "work@y.com"), state, &fake).unwrap();
     fake.calls();
-    // The second is signed out by hand.
+    // The second is signed out by hand; the first moved to another plan,
+    // shown the first time it is seen.
     fake.who
         .lock()
         .unwrap()
         .remove(&load(state).unwrap().home("chatgpt2"));
+    fake.set(
+        load(state).unwrap().home("chatgpt"),
+        as_email("me@x.com", "pro"),
+    );
     assert_eq!(
         act(None, state, &fake).unwrap(),
-        "* chatgpt   ChatGPT plus  signed in as me@x.com\n\
+        "* chatgpt   ChatGPT pro   signed in as me@x.com\n\
          \x20 chatgpt2  ChatGPT plus  signed out (viy profile login signs in)\n\
          (* what /backend chatgpt or /backend claude takes)\n"
     );

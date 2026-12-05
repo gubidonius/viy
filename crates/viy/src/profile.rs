@@ -301,7 +301,7 @@ fn list(
         return Ok(());
     }
     let all: Vec<Account> = accounts.all().to_vec();
-    let width = all.iter().map(|a| a.name.len()).max().unwrap_or(0);
+    let mut states = Vec::new();
     let mut learned = false;
     for a in &all {
         let who = programs.whoami(a.backend, &accounts.home(&a.name));
@@ -312,26 +312,29 @@ fn list(
             accounts.update(&a.name, email, w.plan.clone());
             learned = true;
         }
+        states.push(state(&who));
+    }
+    if learned {
+        save(accounts)?;
+    }
+    let width = all.iter().map(|a| a.name.len()).max().unwrap_or(0);
+    let plans = accounts
+        .all()
+        .iter()
+        .map(|a| a.plan.as_deref().unwrap_or(""));
+    let plan_width = plans.map(str::len).max().unwrap_or(0);
+    for (a, state) in accounts.all().iter().zip(states) {
         let mark = if accounts.is_default(&a.name) {
             "*"
         } else {
             " "
         };
-        let plan = a
-            .plan
-            .as_deref()
-            .map(|p| format!(" {p}"))
-            .unwrap_or_default();
-        say!(
-            out,
-            "{mark} {:<width$}  {:<7}{plan}  {}",
-            a.name,
-            a.backend.title(),
-            state(&who)
-        );
-    }
-    if learned {
-        save(accounts)?;
+        let mut kind = format!("{:<7}", a.backend.title());
+        if plan_width > 0 {
+            let plan = a.plan.as_deref().unwrap_or("");
+            kind = format!("{kind} {plan:<plan_width$}");
+        }
+        say!(out, "{mark} {:<width$}  {kind}  {state}", a.name);
     }
     say!(out, "(* what /backend chatgpt or /backend claude takes)");
     Ok(())
