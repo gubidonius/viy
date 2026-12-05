@@ -239,6 +239,31 @@ fn hostile_strings_through_every_widget_leave_the_terminal_alone() {
     }
 }
 
+/// A message pinned over the answer below it (kb d203) is drawn through
+/// the sanitizer as the message's own row is.
+#[test]
+fn a_pinned_hostile_message_leaves_the_terminal_alone() {
+    let answer = (1..=40)
+        .map(|i| format!("para {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    for text in CORPUS {
+        let mut f = fixture(WIDTH, HEIGHT);
+        f.app.event(started(text));
+        f.app.event(delta(&answer));
+        f.app.event(complete());
+        let rows = f.screen();
+        let what = format!("pinned {text:?}");
+        assert_untouched(&f, &what);
+        if crate::pinned::shows(text) {
+            assert!(rows[0].starts_with("you › "), "{what}\n{}", rows.join("\n"));
+        }
+        if text.contains('\x1b') {
+            assert!(rows[0].contains('␛'), "{what}: no ␛\n{}", rows.join("\n"));
+        }
+    }
+}
+
 /// The whole corpus in one answer, as one stream: an escape cut between
 /// two pieces stays visible.
 #[test]

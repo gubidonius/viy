@@ -33,7 +33,7 @@ use crate::wrap::wrap_spans;
 /// tail showed them while it ran.
 pub const TOOL_TAIL: usize = 3;
 /// The gutter of your messages.
-const YOU: &str = "you › ";
+pub(crate) const YOU: &str = "you › ";
 /// The label of a reasoning trace drawn whole.
 const THINKING: &str = "[thinking] ";
 
@@ -47,6 +47,13 @@ pub struct Gutter {
 /// One entry of the transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
+    /// A message you sent, behind `you › `; `chosen` draws it reversed,
+    /// for `/rewind`'s pick (kb d045). A kind of its own, so the
+    /// transcript can pin it (kb d203).
+    User {
+        text: String,
+        chosen: bool,
+    },
     /// Lines word-wrapped behind an optional gutter.
     Lines {
         lines: Vec<Line<'static>>,
@@ -107,32 +114,17 @@ impl Cell {
 
     /// A message you sent, behind `you › `.
     pub fn user(text: &str) -> Self {
-        Self::Lines {
-            lines: text
-                .split('\n')
-                .map(|l| Line::from(l.to_string()))
-                .collect(),
-            gutter: Some(Gutter {
-                first: YOU.cyan().bold(),
-                rest: Span::raw(" ".repeat(YOU.chars().count())),
-            }),
-            blank: true,
+        Self::User {
+            text: text.to_string(),
+            chosen: false,
         }
     }
 
     /// [`Cell::user`] chosen: reversed, for `/rewind`'s pick (kb d045).
     pub fn user_chosen(text: &str) -> Self {
-        let chosen = Style::new().add_modifier(Modifier::REVERSED);
-        Self::Lines {
-            lines: text
-                .split('\n')
-                .map(|l| Line::from(Span::styled(l.to_string(), chosen)))
-                .collect(),
-            gutter: Some(Gutter {
-                first: YOU.cyan().bold().reversed(),
-                rest: Span::styled(" ".repeat(YOU.chars().count()), chosen),
-            }),
-            blank: true,
+        Self::User {
+            text: text.to_string(),
+            chosen: true,
         }
     }
 
@@ -160,6 +152,7 @@ impl Cell {
     pub fn rows(&self, width: usize, expanded: bool) -> Vec<Row> {
         let width = width.max(1);
         match self {
+            Self::User { text, chosen } => user_rows(text, *chosen, width),
             Self::Lines {
                 lines,
                 gutter,
@@ -195,6 +188,25 @@ fn blank_row() -> Row {
         key: (0, 0),
         copy: CopyRule::default(),
     }
+}
+
+/// A message behind `you › `, a blank row above it, between turns;
+/// reversed when `chosen`.
+fn user_rows(text: &str, chosen: bool, width: usize) -> Vec<Row> {
+    let style = if chosen {
+        Style::new().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::new()
+    };
+    let lines: Vec<Line<'static>> = text
+        .split('\n')
+        .map(|l| Line::from(Span::styled(l.to_string(), style)))
+        .collect();
+    let gutter = Gutter {
+        first: YOU.cyan().bold().patch_style(style),
+        rest: Span::styled(" ".repeat(YOU.chars().count()), style),
+    };
+    lines_rows(&lines, Some(&gutter), true, width)
 }
 
 /// `lines` word-wrapped behind `gutter`; keys are (line + 1, byte offset).

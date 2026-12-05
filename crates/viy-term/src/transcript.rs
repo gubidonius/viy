@@ -11,6 +11,11 @@
 //! block, the tool cards running), drawn again each frame and scrolled
 //! with the rest. Read back into it, the view keeps the same row at the top
 //! when the tail moves up into the cells.
+//!
+//! Once a message's `you › ` row is off the screen, the top row pins it
+//! ([`crate::pinned`], kb d203, Codex's prompt header): the message the
+//! top row is inside, or else the nearest earlier one, however far up. The
+//! row is reserved: the rows under it are a page.
 
 use std::time::Duration;
 
@@ -27,12 +32,17 @@ use crate::copytext::Point;
 use crate::copytext::copy_text;
 use crate::copytext::word_at;
 use crate::markdown::Row;
+use crate::pinned;
 
 /// Clicks this close together, on the same cell, count as a double or
 /// triple click (Codex's `click_count`).
 const MULTI_CLICK: Duration = Duration::from_millis(400);
 /// How often a drag held at the top or bottom edge scrolls a row.
 pub const EDGE_SCROLL: Duration = Duration::from_millis(50);
+/// The smallest area a message is pinned in (Codex's): fewer rows or
+/// columns keep every row for the transcript.
+const PIN_ROWS: u16 = 4;
+const PIN_COLUMNS: u16 = 16;
 
 /// Counts a press at `column`, `row` given the last (Codex's
 /// `click_count`): a second and third on the same cell within
@@ -136,6 +146,9 @@ struct Layout {
     starts: Vec<(usize, usize)>,
     /// How a copy reads each row.
     copies: Vec<CopyRule>,
+    /// A message that can be pinned: its `you › ` row, and the row
+    /// pinned for it at this width.
+    pin: Option<(usize, Line<'static>)>,
 }
 
 impl Layout {
@@ -145,6 +158,12 @@ impl Layout {
             layout.rows.push(row.line);
             layout.starts.push(row.key);
             layout.copies.push(row.copy);
+        }
+        if let Cell::User { text, .. } = cell
+            && let Some(line) = pinned::line(text, width)
+        {
+            let head = layout.starts.iter().position(|&key| key >= (1, 0));
+            layout.pin = Some((head.unwrap_or(0), line));
         }
         layout
     }
@@ -190,6 +209,15 @@ pub struct TranscriptView {
     /// When a drag held at the edge last scrolled.
     edge_scrolled: Option<Instant>,
     drawn: Drawn,
+    /// The cells that are messages a row can be pinned for, in order.
+    messages: Vec<usize>,
+    /// The message the top row pins.
+    pinned: Option<usize>,
+    /// Where the pinned row gave way at a turn boundary: the top row's
+    /// position and the width. While the view is held there, nothing is
+    /// pinned, so a press never moves the text (Codex's
+    /// `suppressed_prompt_header`).
+    yielded: Option<(Position, u16)>,
 }
 
 impl TranscriptView {
@@ -205,6 +233,7 @@ impl TranscriptView {
             self.expanded = expanded;
             self.layouts.clear();
             self.relaid = true;
+            self.yielded = None;
             self.clear_selection();
         }
     }
@@ -214,7 +243,13 @@ impl TranscriptView {
     pub fn reset(&mut self) {
         self.layouts.clear();
         self.position = Position::Latest;
+        self.yielded = None;
         self.clear_selection();
+    }
+
+    /// The cell of the message the last render pinned on the top row.
+    pub fn pinned(&self) -> Option<usize> {
+        self.pinned
     }
 
     pub fn is_following(&self) -> bool {
@@ -283,6 +318,17 @@ impl TranscriptView {
     /// the top of the chat, until it fills the area and scrolls.
     pub fn render(&mut self, cells: &[Cell], area: Rect, buf: &mut Buffer) {
         self.prepare(cells, area.width, area.height);
+        let mut area = area;
+        if let Some(cell) = self.pinned {
+            if let Some((_, line)) = &self.layouts[cell].pin {
+                buf.set_line(area.x, area.y, line, area.width);
+            }
+            area = Rect {
+                y: area.y + 1,
+                height: area.height - 1,
+                ..area
+            };
+        }
         let top = self.top();
         let end = (top + self.shown()).min(self.total());
         self.headed = matches!(cells.first(), Some(Cell::Header(_)));
@@ -320,7 +366,6 @@ impl TranscriptView {
         self.lay_out(cells, width);
         let relaid = std::mem::take(&mut self.relaid);
         self.laid = self.cells_total();
-        self.page = usize::from(height);
         // What was read in the live tail may have moved up into the cells,
         // to the same row: the text stays put.
         if let Position::Live(offset) = self.position
@@ -328,6 +373,9 @@ impl TranscriptView {
         {
             self.position = self.position_at(before + offset);
         }
+        // Each step below counts the rows under a pinned row, so the pin
+        // is decided again whenever one moves the view.
+        self.pin(width, height);
         if let Some(cell) = self.reveal.take()
             && cell < self.layouts.len()
         {
@@ -338,6 +386,7 @@ impl TranscriptView {
                 // A third of a page above it, for what led to it.
                 let row = start.saturating_sub(self.page / 3);
                 self.position = self.position_at(row);
+                self.pin(width, height);
             }
         }
         if self.position != Position::Latest
@@ -345,7 +394,62 @@ impl TranscriptView {
             && self.top() + self.page >= self.total()
         {
             self.position = Position::Latest;
+            self.pin(width, height);
         }
+    }
+
+    /// Pins a message on the top row or not (kb d203), leaving `page` the
+    /// rows under it. Reserving the row moves a view that follows the end
+    /// one row down; where that brings a message's `you › ` row to the
+    /// top, nothing is pinned, and the place is kept so a view held there
+    /// stays unpinned, whatever the live region below does to the area's
+    /// height, until it scrolls or the width changes.
+    fn pin(&mut self, width: u16, height: u16) {
+        self.page = usize::from(height);
+        self.pinned = None;
+        let yielded = self.yielded.take();
+        if height < PIN_ROWS || width < PIN_COLUMNS {
+            return;
+        }
+        let top = self.top();
+        if self.pin_for(top).is_none() {
+            return;
+        }
+        let place = (self.position_at(top), width);
+        if self.position != Position::Latest && yielded == Some(place) {
+            self.yielded = yielded;
+            return;
+        }
+        self.page -= 1;
+        self.pinned = self.pin_for(self.top());
+        if self.pinned.is_none() {
+            self.page += 1;
+            self.yielded = Some(place);
+        }
+    }
+
+    /// The message to pin over row `top`: the one `top` is inside once its
+    /// `you › ` row is above `top`, none while `top` is a message's blank
+    /// or `you › ` row, else the nearest earlier one, however far up.
+    fn pin_for(&self, top: usize) -> Option<usize> {
+        let (cell, row) = self.cell_at(top);
+        if let Some((head, _)) = self.layouts.get(cell).and_then(|l| l.pin.as_ref()) {
+            return (row > *head).then_some(cell);
+        }
+        let earlier = self.messages.partition_point(|&m| m < cell);
+        earlier.checked_sub(1).map(|i| self.messages[i])
+    }
+
+    /// The cell holding row `row` and the row's place in it; in the live
+    /// tail, the count of cells.
+    fn cell_at(&self, mut row: usize) -> (usize, usize) {
+        for (cell, layout) in self.layouts.iter().enumerate() {
+            if row < layout.rows.len() {
+                return (cell, row);
+            }
+            row -= layout.rows.len();
+        }
+        (self.layouts.len(), row)
     }
 
     /// Rows `start..end` of the whole transcript, the live tail last.
@@ -372,9 +476,16 @@ impl TranscriptView {
             self.clear_selection();
         }
         self.layouts.truncate(cells.len());
+        let kept = self.layouts.len();
+        let messages = self.messages.partition_point(|&m| m < kept);
+        self.messages.truncate(messages);
         let width = usize::from(width.max(1));
-        for cell in &cells[self.layouts.len()..] {
-            self.layouts.push(Layout::new(cell, width, self.expanded));
+        for (index, cell) in cells.iter().enumerate().skip(kept) {
+            let layout = Layout::new(cell, width, self.expanded);
+            if layout.pin.is_some() {
+                self.messages.push(index);
+            }
+            self.layouts.push(layout);
         }
     }
 

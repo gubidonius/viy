@@ -590,8 +590,9 @@ fn reasoning_and_running_tools_scroll_with_the_transcript() {
     f.app.event(EventMsg::ReasoningContentDelta(DeltaEvent {
         delta: "one\ntwo\nthree\nfour".into(),
     }));
+    // The turn's message pinned over the rows above (kb d203).
     let screen = f.screen();
-    assert_eq!(screen[..4], ["[thinking] one", "two", "three", "four"]);
+    assert_eq!(screen[..4], ["you › go", "two", "three", "four"]);
     assert!(screen[4].contains("thinking ·"), "{screen:?}");
     f.app.event(EventMsg::ToolCallBegin(ToolCallBeginEvent {
         call_id: "c1".into(),
@@ -607,9 +608,10 @@ fn reasoning_and_running_tools_scroll_with_the_transcript() {
     assert!(screen[2].contains("run_shell  ls"), "{screen:?}");
     assert_eq!(screen[3], "  └ x");
     assert!(screen[4].contains("running tools ·"), "{screen:?}");
+    // A page is the rows under the pinned one, less one.
     f.key(KeyCode::PageUp);
     let screen = f.screen();
-    assert_eq!(screen[..4], ["", "[thinking] one", "two", "three"]);
+    assert_eq!(screen[..4], ["you › go", "two", "three", "four"]);
     assert!(screen[4].contains("running tools ·"), "{screen:?}");
 }
 

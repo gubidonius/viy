@@ -346,3 +346,26 @@ fn with_a_draft_the_arrows_stay_the_input_boxs() {
     f.key(KeyCode::Down);
     assert!(chosen_row(&mut f, "›  1. a"), "{:?}", f.screen());
 }
+
+/// A resumed chat of 200 turns, drawn whole: its last message is pinned
+/// over its long answer, and reading back to the first turn pins the
+/// first (kb d203).
+#[test]
+fn a_resumed_chat_pins_its_messages_however_far_up() {
+    let mut f = fixture(40, 12);
+    let mut items = Vec::new();
+    for turn in 1..=200 {
+        items.push(user(&format!("question {turn}")));
+        let lines = if turn == 200 { 50 } else { 3 };
+        let answer = (1..=lines)
+            .map(|i| format!("answer {turn}.{i}"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        items.push(agent(&answer));
+    }
+    f.app.event(rewritten(RewriteReason::Resume, items));
+    assert_eq!(f.screen()[0], "you › question 200");
+    f.press(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL));
+    f.key(KeyCode::PageDown);
+    assert_eq!(f.screen()[0], "you › question 1");
+}

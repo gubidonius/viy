@@ -18,6 +18,7 @@ pub mod latex;
 pub mod markdown;
 pub mod notification;
 pub mod palette;
+pub mod pinned;
 pub mod plain;
 pub mod question;
 pub mod sanitize;
