@@ -1103,3 +1103,62 @@ fn a_messages_images_go_with_it_and_come_back_with_it() {
     f.ctrl('c');
     assert!(f.app.composer.images().is_empty());
 }
+
+/// A slash command running (`/profile add`'s sign-in, kb d208) is stopped
+/// by Esc and by Ctrl-C, as a turn is; once it has ended, Esc is idle again.
+#[test]
+fn esc_and_ctrl_c_stop_a_command_running() {
+    let mut f = fixture(60, 10);
+    f.type_text("/profile add me@x.com");
+    f.key(KeyCode::Enter);
+    assert_eq!(
+        f.ops(),
+        [Op::Command {
+            text: "/profile add me@x.com".into()
+        }]
+    );
+    f.key(KeyCode::Esc);
+    assert_eq!(f.ops(), [Op::Interrupt]);
+    f.ctrl('c');
+    assert_eq!(f.ops(), [Op::Interrupt]);
+    f.app.event(EventMsg::CommandComplete(
+        viy_protocol::CommandCompleteEvent {
+            command: "/profile add me@x.com".into(),
+        },
+    ));
+    f.key(KeyCode::Esc);
+    assert_eq!(f.ops(), []);
+    assert!(f.app.idle());
+}
+
+/// The popup's `/profile` values are those of the backend the footer was
+/// last told of (kb d208).
+#[test]
+fn the_profile_popup_follows_the_chats_backend() {
+    let mut f = fixture(60, 10);
+    f.app
+        .completion_values(|command, backend| match (command, backend) {
+            ("profile", Some("claude")) => vec!["me@c.com".into(), "add ".into()],
+            _ => Vec::new(),
+        });
+    let route = |backend: Option<&str>| {
+        EventMsg::EffortChanged(viy_protocol::EffortChangedEvent {
+            effort: "high".into(),
+            model: backend.map(|_| "me@c.com opus".into()),
+            backend: backend.map(Into::into),
+        })
+    };
+    f.type_text("/profile ");
+    assert!(f.app.composer.popup().is_empty(), "on the pod");
+    f.app.event(route(Some("claude")));
+    let labels: Vec<String> = f
+        .app
+        .composer
+        .popup()
+        .into_iter()
+        .map(|c| c.label)
+        .collect();
+    assert_eq!(labels, ["me@c.com", "add"]);
+    f.app.event(route(None));
+    assert!(f.app.composer.popup().is_empty());
+}

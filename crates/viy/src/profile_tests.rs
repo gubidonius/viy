@@ -114,6 +114,7 @@ fn add(backend: &str, email: &str) -> Option<ProfileAction> {
         backend: backend.into(),
         email: email.into(),
         device_auth: false,
+        in_chat: false,
     })
 }
 
@@ -125,7 +126,8 @@ fn add_signs_in_once_and_again_only_when_needed() {
     let said = act(add("chatgpt", "Me@x.com"), state, &fake).unwrap();
     assert_eq!(
         said,
-        "chatgpt me@x.com: signed in: /backend chatgpt me@x.com in a chat sends its turns there\n"
+        "chatgpt me@x.com: signed in: in a chat on ChatGPT, /profile me@x.com sends the turns \
+         there\n"
     );
     assert_eq!(fake.calls(), ["login chatgpt me@x.com"]);
     let accounts = load(state).unwrap();
@@ -519,7 +521,7 @@ fn add_claude_says_how_to_choose_and_undoes_another_account() {
         said,
         "note: sign in as me@c.com\n\
          claude me@c.com: signed in, ends between 2027-01-01 and 2027-01-04: \
-         /backend claude me@c.com in a chat sends its turns there\n"
+         in a chat on Claude, /profile me@c.com sends the turns there\n"
     );
     // The browser signed in as the other account: undone.
     *fake.next.lock().unwrap() = Some(Some(as_email("me@c.com", "max")));
@@ -549,17 +551,44 @@ fn add_claude_says_how_to_choose_and_undoes_another_account() {
     );
 }
 
-/// The chat's `/backend` popup lists the profiles, and sees one added.
+/// The chat's `/profile` popup lists the emails on the chat's backend and
+/// `add `, and sees one added; on the pod, nothing (kb d208).
 #[test]
-fn backend_values_follow_the_profiles() {
+fn profile_values_follow_the_profiles_on_the_chats_backend() {
     let scratch = ScratchDir::new("profile-values").unwrap();
     let state = scratch.path();
-    let values = backend_values(state.to_path_buf());
-    assert!(values("backend").is_empty());
+    let values = profile_values(state.to_path_buf());
+    assert_eq!(values("profile", Some("claude")), ["add "]);
     let fake = Fake::default();
     act(add("claude", "me@c.com"), state, &fake).unwrap();
-    assert_eq!(values("backend"), ["claude me@c.com"]);
     act(add("chatgpt", "work@y.com"), state, &fake).unwrap();
-    assert_eq!(values("backend"), ["claude me@c.com", "chatgpt work@y.com"]);
-    assert!(values("model").is_empty());
+    assert_eq!(values("profile", Some("claude")), ["me@c.com", "add "]);
+    act(add("claude", "two@c.com"), state, &fake).unwrap();
+    assert_eq!(
+        values("profile", Some("claude")),
+        ["me@c.com", "two@c.com", "add "]
+    );
+    assert_eq!(values("profile", Some("chatgpt")), ["work@y.com", "add "]);
+    assert!(values("profile", None).is_empty());
+    assert!(values("backend", Some("claude")).is_empty());
+}
+
+/// A chat's `/profile add` runs `viy profile add ... --in-chat`, which
+/// goes to the profile itself: no hint at the end.
+#[test]
+fn add_in_a_chat_ends_with_the_sign_in() {
+    let scratch = ScratchDir::new("profile-add-in-chat").unwrap();
+    let fake = Fake::default();
+    let said = act(
+        Some(ProfileAction::Add {
+            backend: "chatgpt".into(),
+            email: "me@x.com".into(),
+            device_auth: false,
+            in_chat: true,
+        }),
+        scratch.path(),
+        &fake,
+    )
+    .unwrap();
+    assert_eq!(said, "chatgpt me@x.com: signed in\n");
 }

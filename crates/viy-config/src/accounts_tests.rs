@@ -62,77 +62,44 @@ fn only_an_email_names_an_account() {
     }
 }
 
+/// `/backend <backend>` takes the backend's default, `/profile` picks
+/// among `on(backend)` (kb d208).
 #[test]
-fn backend_takes_a_backend_its_email_or_an_email_only_one_has() {
-    let scratch = ScratchDir::new("accounts-resolve").unwrap();
+fn a_backend_has_its_profiles_and_a_default() {
+    let scratch = ScratchDir::new("accounts-default").unwrap();
     let mut accounts = Accounts::load(scratch.path()).unwrap();
     for a in [
         account(Backend::Claude, "me@x.com"),
-        account(Backend::Claude, "other@y.com"),
         account(Backend::Chatgpt, "me@x.com"),
+        account(Backend::Claude, "other@y.com"),
     ] {
         accounts.insert(a).unwrap();
     }
-    let id = |accounts: &Accounts, words: &str| accounts.resolve(words).map(Account::id);
+    let on = |accounts: &Accounts, b| accounts.on(b).map(Account::id).collect::<Vec<_>>();
     assert_eq!(
-        id(&accounts, "claude other@y.com"),
-        Ok("claude other@y.com".into())
+        on(&accounts, Backend::Claude),
+        ["claude me@x.com", "claude other@y.com"]
     );
-    assert_eq!(
-        id(&accounts, "CLAUDE OTHER@y.com"),
-        Ok("claude other@y.com".into())
-    );
-    assert_eq!(
-        id(&accounts, "other@y.com"),
-        Ok("claude other@y.com".into())
-    );
-    assert_eq!(
-        id(&accounts, "chatgpt me@x.com"),
-        Ok("chatgpt me@x.com".into())
-    );
-    // The same email on two backends: say which.
-    assert_eq!(
-        id(&accounts, "me@x.com"),
-        Err("me@x.com is claude me@x.com and chatgpt me@x.com: say which".into())
-    );
-    assert_eq!(
-        id(&accounts, "chatgpt other@y.com"),
-        Err("no profile chatgpt other@y.com (viy profile lists them)".into())
-    );
-    assert_eq!(
-        id(&accounts, "gemini me@x.com"),
-        Err("gemini: chatgpt or claude".into())
-    );
-    // A backend alone is its default: its first, until another is made it.
-    assert_eq!(id(&accounts, "claude"), Ok("claude me@x.com".into()));
+    assert_eq!(on(&accounts, Backend::Chatgpt), ["chatgpt me@x.com"]);
+    let default = |accounts: &Accounts| accounts.default_for(Backend::Claude).map(Account::id);
+    // Its first, until another is made it.
+    assert_eq!(default(&accounts), Some("claude me@x.com".into()));
     accounts
         .set_default(Backend::Claude, "OTHER@y.com")
         .unwrap();
-    assert_eq!(id(&accounts, "claude"), Ok("claude other@y.com".into()));
+    assert_eq!(default(&accounts), Some("claude other@y.com".into()));
     assert!(accounts.is_default(accounts.get(Backend::Claude, "other@y.com").unwrap()));
     assert!(!accounts.is_default(accounts.get(Backend::Claude, "me@x.com").unwrap()));
     assert!(accounts.is_default(accounts.get(Backend::Chatgpt, "me@x.com").unwrap()));
-    assert!(
-        accounts
-            .set_default(Backend::Chatgpt, "other@y.com")
-            .is_err()
+    assert_eq!(
+        accounts.set_default(Backend::Chatgpt, "other@y.com"),
+        Err("no profile chatgpt other@y.com (viy profile lists them)".into())
     );
     // Removing the default falls back to the first.
     accounts.remove(Backend::Claude, "other@y.com").unwrap();
-    assert_eq!(id(&accounts, "claude"), Ok("claude me@x.com".into()));
+    assert_eq!(default(&accounts), Some("claude me@x.com".into()));
     accounts.remove(Backend::Claude, "me@x.com").unwrap();
-    assert_eq!(
-        id(&accounts, "claude"),
-        Err("no Claude profile: viy profile add claude <email> signs one in".into())
-    );
-    assert_eq!(
-        id(&accounts, "nobody"),
-        Err("no profile nobody (viy profile lists them)".into())
-    );
-    assert_eq!(
-        id(&accounts, "a b c"),
-        Err("a profile is <backend> <email>: viy profile lists them".into())
-    );
+    assert_eq!(default(&accounts), None);
 }
 
 #[test]

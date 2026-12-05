@@ -1,5 +1,5 @@
-//! Subscription accounts, the profiles `viy profile` manages and `/backend`
-//! picks (kb d205, d207). An account is one signed-in subscription on one
+//! Subscription accounts, the profiles `viy profile` manages and `/profile`
+//! picks on the backend `/backend` picks (kb d205, d207, d208). An account is one signed-in subscription on one
 //! backend, known by the backend and its email and by nothing else: no
 //! name of its own, so `claude me@x.com` is always the same account. Its
 //! home folder is the backend's program's config folder (CODEX_HOME,
@@ -70,7 +70,7 @@ pub struct Account {
 }
 
 impl Account {
-    /// What `viy profile` and `/backend` call it: `claude me@x.com`.
+    /// What `viy profile` calls it: `claude me@x.com`.
     pub fn id(&self) -> String {
         format!("{} {}", self.backend.name(), self.email)
     }
@@ -161,48 +161,13 @@ impl Accounts {
         })
     }
 
-    /// What `/backend <words>` means: `<backend> <email>`, a backend
-    /// alone for its default account, or an email that only one backend
-    /// has.
-    pub fn resolve(&self, words: &str) -> Result<&Account, String> {
-        let words: Vec<&str> = words.split_whitespace().collect();
-        match words.as_slice() {
-            [backend, email] => {
-                let backend = Backend::parse(backend)
-                    .ok_or_else(|| format!("{backend}: chatgpt or claude"))?;
-                self.find(backend, email)
-            }
-            [word] => {
-                if let Some(backend) = Backend::parse(word) {
-                    return self.default_for(backend).ok_or_else(|| {
-                        format!(
-                            "no {} profile: viy profile add {} <email> signs one in",
-                            backend.title(),
-                            backend.name()
-                        )
-                    });
-                }
-                let with: Vec<&Account> = self
-                    .list
-                    .accounts
-                    .iter()
-                    .filter(|a| a.email.eq_ignore_ascii_case(word))
-                    .collect();
-                match with.as_slice() {
-                    [one] => Ok(one),
-                    [] => Err(format!("no profile {word} (viy profile lists them)")),
-                    several => Err(format!(
-                        "{word} is {}: say which",
-                        several
-                            .iter()
-                            .map(|a| a.id())
-                            .collect::<Vec<_>>()
-                            .join(" and ")
-                    )),
-                }
-            }
-            _ => Err("a profile is <backend> <email>: viy profile lists them".into()),
-        }
+    /// `backend`'s accounts, in the order they were added (`/profile`'s
+    /// pick, kb d208).
+    pub fn on(&self, backend: Backend) -> impl Iterator<Item = &Account> {
+        self.list
+            .accounts
+            .iter()
+            .filter(move |a| a.backend == backend)
     }
 
     /// The account a backend's name stands for: the one made default, else

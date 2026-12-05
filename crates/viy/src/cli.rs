@@ -149,7 +149,7 @@ pub enum Command {
     #[command(about = "sign out of ChatGPT (/backend chatgpt)")]
     Logout,
     #[command(
-        about = "the subscription accounts /backend picks, each a backend and an email: list, add|login|remove|default <backend> <email>"
+        about = "the subscription accounts a chat picks with /backend and /profile, each a backend and an email: list, add|login|remove|default <backend> <email>"
     )]
     Profile(ProfileArgs),
     /// Show or switch the machine-wide GPU rental provider.

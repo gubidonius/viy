@@ -53,6 +53,7 @@ fn nowhere() -> Places {
             std::path::Path::new("/nonexistent/viy-state"),
         ),
         claude_run: Some(std::path::PathBuf::from("/nonexistent/claude-run")),
+        viy: Some(std::path::PathBuf::from("/nonexistent/viy")),
     }
 }
 
@@ -1165,6 +1166,7 @@ async fn the_chat_says_its_effort_context_and_name() {
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "low".into(),
             model: None,
+            backend: None,
         })
     );
     let (window, prompt_budget) = rig

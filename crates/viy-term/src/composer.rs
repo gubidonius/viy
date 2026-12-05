@@ -130,8 +130,10 @@ pub struct Composer {
     shell_typed: Option<Instant>,
     /// The images of the text's elements, by element id (kb d191).
     attachments: Vec<(u64, ImageInput)>,
-    /// The commands' values only the chat knows (`/backend`'s profiles).
+    /// The commands' values only the chat knows (`/profile`'s emails),
+    /// and the backend the chat is on, which they depend on.
     values: Option<Values>,
+    backend: Option<String>,
 }
 
 /// [`slash::Values`], shared.
@@ -358,12 +360,23 @@ impl Composer {
         {
             return Vec::new();
         }
-        completions_with(self.area.text(), self.values.as_ref().map(|v| &*v.0))
+        let backend = self.backend.as_deref();
+        completions_with(self.area.text(), &|name| {
+            self.values
+                .as_ref()
+                .map(|v| (v.0)(name, backend))
+                .unwrap_or_default()
+        })
     }
 
     /// Where the popup finds the values only the chat knows.
     pub fn values(&mut self, values: std::sync::Arc<slash::Values>) {
         self.values = Some(Values(values));
+    }
+
+    /// The backend the chat's turns go to now (`None`: the pod).
+    pub fn on_backend(&mut self, backend: Option<String>) {
+        self.backend = backend;
     }
 
     /// The popup's choice.

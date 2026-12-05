@@ -57,12 +57,14 @@ const HELP: &str = "  /help              show this
   /effort [xhigh|medium|low]  how hard the model thinks (default medium); on
                      a subscription the model's own levels, no argument
                      picks one
-  /backend [pod|chatgpt|claude [email]]  send the turns to the pod, or to
-                     a subscription profile (viy profile adds one): a
-                     backend and its email, an email only one backend has,
-                     or chatgpt or claude for that one's default; the same
-                     tools and safeguards. No argument picks one. The chat
-                     keeps it
+  /backend [pod|chatgpt|claude]  send the turns to the pod, or to a
+                     subscription: the profile the chat is on there, else
+                     that backend's default (viy profile adds one); the
+                     same tools and safeguards. No argument picks one. The
+                     chat keeps it
+  /profile [email|add <email>]  the subscription account on this backend;
+                     no argument picks one. add signs one in through the
+                     browser and goes to it
   /model [name]      the subscription's model; no argument picks one
   /maxtok <int>      max tokens per reply, reasoning trace included
   /think on|off      stream the reasoning trace, or hide it behind a spinner
@@ -546,6 +548,7 @@ impl Chat {
             },
             "effort" => self.effort_command(ctx, arg).await,
             "backend" => self.backend_command(ctx, arg).await,
+            "profile" => self.profile_command(ctx, arg).await,
             "model" => self.model_command(ctx, arg).await,
             "tools" => self.tools_command(ctx, arg).await,
             "mode" => {

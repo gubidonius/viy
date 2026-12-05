@@ -432,7 +432,7 @@ pub(crate) async fn tui_chat(
         }
     });
     let mut app = App::new(ops, history);
-    app.completion_values(crate::profile::backend_values(state_dir));
+    app.completion_values(crate::profile::profile_values(state_dir));
     // The popups need a desktop; the bell with "Action required" does not
     // (kb d199).
     app.notifications(move |notification| {
@@ -638,6 +638,7 @@ pub(crate) fn chat(
             &paths.state_dir(),
         ),
         claude_run: None,
+        viy: None,
     };
     let sessions = Sessions::new(paths.sessions_dir(), Arc::new(SystemTimeProvider));
     let paths = paths.clone();

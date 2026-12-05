@@ -134,6 +134,9 @@ pub struct Places {
     /// Where the Claude route runs Claude Code (kb d206); `None`: its own
     /// folder in the user's runtime folder ([`viy_claude::Run::for_user`]).
     pub claude_run: Option<PathBuf>,
+    /// The viy `/profile add` signs in with, as `<it> profile add <backend>
+    /// <email>` (kb d208); `None`: this program.
+    pub viy: Option<PathBuf>,
 }
 
 /// One conversation with the model.

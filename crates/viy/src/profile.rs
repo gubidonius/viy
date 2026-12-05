@@ -1,6 +1,6 @@
-//! `viy profile` (kb d205, d207): the subscription accounts `/backend`
-//! picks, each known by its backend and email (`claude me@x.com`) and
-//! nothing else. Each has a home of its own; signing in and out is the
+//! `viy profile` (kb d205, d207, d208): the subscription accounts a chat
+//! picks with `/backend` and `/profile`, each known by its backend and
+//! email (`claude me@x.com`) and nothing else. Each has a home of its own; signing in and out is the
 //! backend's own program's (`codex login`, `claude auth login`), run in
 //! that home at the terminal, and who is signed in is what that program
 //! reports. viy never reads the sign-in itself.
@@ -46,6 +46,9 @@ pub enum ProfileAction {
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
         )]
         device_auth: bool,
+        /// A chat's `/profile add` runs it, and goes to the profile itself.
+        #[arg(long, hide = true)]
+        in_chat: bool,
     },
     /// Sign in to a profile again.
     Login {
@@ -66,7 +69,7 @@ pub enum ProfileAction {
         #[arg(add = ArgValueCandidates::new(email_candidates))]
         email: String,
     },
-    /// Make a profile the one its backend's name stands for in /backend.
+    /// Make a profile the one /backend <backend> takes in a chat.
     Default {
         #[arg(value_parser = BACKENDS)]
         backend: String,
@@ -108,20 +111,26 @@ pub(crate) struct Whoami {
     pub renew: bool,
 }
 
-/// `/backend`'s profiles for the chat's slash popup (kb d207): `claude
-/// me@x.com`. The popup asks only while a `/backend` argument is typed,
-/// so the list is read each time (a file's mtime can miss a second write
-/// in the same clock tick).
-pub(crate) fn backend_values(
+/// `/profile`'s values for the chat's slash popup (kb d208): the emails
+/// of the profiles on the backend the chat is on, and `add `; nothing on
+/// the pod. The popup asks only while a `/profile` argument is typed, so
+/// the list is read each time (a file's mtime can miss a second write in
+/// the same clock tick).
+pub(crate) fn profile_values(
     state_dir: PathBuf,
-) -> impl Fn(&str) -> Vec<String> + Send + Sync + 'static {
-    move |command| {
-        if command != "backend" {
+) -> impl Fn(&str, Option<&str>) -> Vec<String> + Send + Sync + 'static {
+    move |command, backend| {
+        let Some(backend) = backend
+            .filter(|_| command == "profile")
+            .and_then(Backend::parse)
+        else {
             return Vec::new();
-        }
-        Accounts::load(&state_dir)
-            .map(|a| a.all().iter().map(Account::id).collect())
-            .unwrap_or_default()
+        };
+        let mut values: Vec<String> = Accounts::load(&state_dir)
+            .map(|a| a.on(backend).map(|a| a.email.clone()).collect())
+            .unwrap_or_default();
+        values.push("add ".into());
+        values
     }
 }
 
@@ -408,12 +417,14 @@ pub(crate) fn run(
             backend: b,
             email,
             device_auth,
+            in_chat,
         }) => add(
             &mut accounts,
             programs,
             backend(b)?,
             email,
             *device_auth,
+            *in_chat,
             out,
         ),
         Some(ProfileAction::Login {
@@ -532,6 +543,7 @@ fn add(
     backend: Backend,
     email: &str,
     device_auth: bool,
+    in_chat: bool,
     out: &mut (dyn Write + Send),
 ) -> Result<(), Failure> {
     if let Some(known) = accounts.get(backend, email).cloned() {
@@ -573,11 +585,16 @@ fn add(
     match check(accounts, programs, &account) {
         Ok(said) => {
             save(accounts)?;
-            say!(
-                out,
-                "{said}: /backend {} in a chat sends its turns there",
-                account.id()
-            );
+            if in_chat {
+                say!(out, "{said}");
+            } else {
+                say!(
+                    out,
+                    "{said}: in a chat on {}, /profile {} sends the turns there",
+                    backend.title(),
+                    account.email
+                );
+            }
             Ok(())
         }
         Err(f) => {

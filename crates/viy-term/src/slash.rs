@@ -3,9 +3,9 @@
 //! above the input as Codex's `bottom_pane/command_popup.rs` does.
 //!
 //! The commands and their values are rp chat's `HELP` (rpctl b6de7f1
-//! chat.py 534-595), aliases left out, with `/backend` and `/model` (kb
-//! d204), then viy's pod commands (kb d041, d068) in their subcommands'
-//! words. Running them is the engine's.
+//! chat.py 534-595), aliases left out, with `/backend`, `/profile` and
+//! `/model` (kb d204, d208), then viy's pod commands (kb d041, d068) in
+//! their subcommands' words. Running them is the engine's.
 
 /// A slash command as `/help` lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,9 +130,15 @@ pub const COMMANDS: &[Command] = &[
     cmd("stats", "", "last response timing", &[]),
     cmd(
         "backend",
-        "[pod|chatgpt|claude [email]]",
-        "send the turns to the pod or a subscription profile",
+        "[pod|chatgpt|claude]",
+        "send the turns to the pod or a subscription",
         &["pod", "chatgpt", "claude"],
+    ),
+    cmd(
+        "profile",
+        "[email|add <email>]",
+        "pick or sign in the subscription's account",
+        &[],
     ),
     cmd("model", "[name]", "pick the subscription's model", &[]),
     cmd(
@@ -235,19 +241,22 @@ pub struct Completion {
 }
 
 /// Values of a command's argument that only the running chat knows, by
-/// the command's name: `/backend`'s profiles, `claude me@x.com` (kb d207).
-pub type Values = dyn Fn(&str) -> Vec<String> + Send + Sync;
+/// the command's name and the backend the chat is on (`None`: the pod):
+/// `/profile`'s emails on that backend (kb d208). A value that ends in a
+/// space is a word more is typed after (`add `).
+pub type Values = dyn Fn(&str, Option<&str>) -> Vec<String> + Send + Sync;
 
 /// What the popup offers for the input `text`, with the cursor at its end:
 /// the commands whose name starts with what follows `/`, or, after a
 /// command and a space, its values that start with what follows. Nothing
 /// once a name or value is typed out in full, or on a second line.
 pub fn completions(text: &str) -> Vec<Completion> {
-    completions_with(text, None)
+    completions_with(text, &|_| Vec::new())
 }
 
-/// [`completions`], with the values `more` knows beside the fixed ones.
-pub fn completions_with(text: &str, more: Option<&Values>) -> Vec<Completion> {
+/// [`completions`], with the values `more` gives for a command's name
+/// beside the fixed ones.
+pub fn completions_with(text: &str, more: &dyn Fn(&str) -> Vec<String>) -> Vec<Completion> {
     let Some(rest) = text.strip_prefix('/') else {
         return Vec::new();
     };
@@ -277,18 +286,17 @@ pub fn completions_with(text: &str, more: Option<&Values>) -> Vec<Completion> {
             let Some(command) = COMMANDS.iter().find(|c| c.name == name) else {
                 return Vec::new();
             };
-            let more = more.map(|more| more(name)).unwrap_or_default();
             command
                 .values
                 .iter()
                 .map(|v| (*v).to_string())
-                .chain(more)
+                .chain(more(name))
                 .filter(|v| v.starts_with(typed) && v != typed)
                 .map(|v| Completion {
                     text: format!("/{name} {v}"),
-                    label: v,
+                    label: v.trim_end().to_string(),
                     about: command.about,
-                    runs: true,
+                    runs: !v.ends_with(' '),
                 })
                 .collect()
         }

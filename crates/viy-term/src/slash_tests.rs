@@ -36,34 +36,38 @@ fn the_popup_shows_arguments_and_help() {
     assert_eq!(offer.about, "who answers the approver's questions");
 }
 
-/// `/backend` offers the profiles the chat knows beside the fixed values,
-/// each a backend and an email (kb d207), on the second word too.
+/// `/profile` offers the emails the chat gives for it and `add `, which
+/// waits for the email to be typed; `/backend` its three (kb d208).
 #[test]
-fn backend_completes_the_chats_profiles() {
-    let profiles = |command: &str| match command {
-        "backend" => vec!["claude me@c.com".into(), "chatgpt work@y.com".into()],
+fn profile_completes_the_chats_emails() {
+    let emails = |command: &str| match command {
+        "profile" => vec!["me@c.com".into(), "two@c.com".into(), "add ".into()],
         _ => Vec::new(),
     };
-    let texts = |input: &str| -> Vec<String> {
-        completions_with(input, Some(&profiles))
-            .into_iter()
-            .map(|c| c.text)
-            .collect()
-    };
+    let offers = |input: &str| completions_with(input, &emails);
+    let texts =
+        |input: &str| -> Vec<String> { offers(input).into_iter().map(|c| c.text).collect() };
     assert_eq!(
-        texts("/backend cl"),
-        ["/backend claude", "/backend claude me@c.com"]
+        texts("/profile "),
+        ["/profile me@c.com", "/profile two@c.com", "/profile add "]
     );
-    assert_eq!(texts("/backend claude "), ["/backend claude me@c.com"]);
-    assert_eq!(texts("/backend chatgpt w"), ["/backend chatgpt work@y.com"]);
-    assert_eq!(texts("/backend claude me@c.com"), Vec::<String>::new());
+    assert_eq!(texts("/profile t"), ["/profile two@c.com"]);
+    assert_eq!(texts("/profile two@c.com"), Vec::<String>::new());
+    let add = &offers("/profile a")[0];
+    assert_eq!((add.label.as_str(), add.runs), ("add", false));
+    assert!(offers("/profile m")[0].runs);
+    assert_eq!(texts("/profile add "), Vec::<String>::new());
     assert_eq!(texts("/effort m"), ["/effort medium"]);
-    // Without the chat's, the fixed ones.
     assert_eq!(
         completions("/backend ")
             .into_iter()
             .map(|c| c.label)
             .collect::<Vec<_>>(),
         ["pod", "chatgpt", "claude"]
+    );
+    let profile = &completions("/prof")[0];
+    assert_eq!(
+        (profile.label.as_str(), profile.runs),
+        ("/profile [email|add <email>]", true)
     );
 }

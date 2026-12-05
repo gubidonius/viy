@@ -42,6 +42,7 @@ fn full(now: Instant) -> Status {
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "medium".into(),
             model: None,
+            backend: None,
         }),
         EventMsg::TokenCount(TokenCountEvent {
             estimated: false,
@@ -77,6 +78,7 @@ fn the_chatgpt_route_is_named() {
         EventMsg::EffortChanged(EffortChangedEvent {
             effort: "xhigh".into(),
             model: model.map(Into::into),
+            backend: None,
         })
     };
     s.event(&effort(Some("ChatGPT gpt-sol")), now);

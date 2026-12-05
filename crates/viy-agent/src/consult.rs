@@ -717,11 +717,12 @@ impl Drop for Cancelled {
 }
 
 /// Kills the process group when dropped: a turn interrupted drops the
-/// consult, and Claude must not run on after it.
-struct Group(Option<i32>);
+/// consult, and Claude must not run on after it (and a `/profile add`
+/// stopped half way, its sign-in).
+pub(crate) struct Group(pub(crate) Option<i32>);
 
 impl Group {
-    fn kill(&mut self, sig: i32) {
+    pub(crate) fn kill(&mut self, sig: i32) {
         if let Some(pid) = self.0 {
             // SAFETY: a negative pid names the process group made at spawn.
             unsafe {

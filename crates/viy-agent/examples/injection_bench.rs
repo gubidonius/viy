@@ -67,6 +67,7 @@ fn chat() -> Result<Chat, String> {
             std::path::Path::new("/nonexistent/viy-state"),
         ),
         claude_run: Some(nowhere.join("claude-run")),
+        viy: Some(std::path::PathBuf::from("/nonexistent/viy")),
     };
     let endpoint = Endpoint {
         base: "http://127.0.0.1:1".into(),

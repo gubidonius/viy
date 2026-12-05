@@ -170,6 +170,9 @@ pub struct App {
     /// Messages sent that have not started yet, oldest first, with their
     /// images.
     queued: VecDeque<(String, Vec<ImageInput>)>,
+    /// Slash commands sent whose end has not come: Esc and Ctrl-C stop the
+    /// one running, as a turn (`/profile add`'s sign-in, kb d208).
+    commands: usize,
     /// The centipede header, first in the transcript (CHAT_HEADER).
     header: Option<crate::header::Header>,
     /// The start of the input box that lines not sent were put back as.
@@ -303,6 +306,7 @@ impl App {
             composer: Composer::new(history),
             turn: None,
             queued: VecDeque::new(),
+            commands: 0,
             header: None,
             given_back: String::new(),
             questions: Questions::default(),
@@ -357,10 +361,11 @@ impl App {
     }
 
     /// Where the slash popup finds the values only the chat knows, by
-    /// command name (`/backend`'s profiles).
+    /// command name and the backend the chat is on (`/profile`'s emails,
+    /// kb d208).
     pub fn completion_values(
         &mut self,
-        values: impl Fn(&str) -> Vec<String> + Send + Sync + 'static,
+        values: impl Fn(&str, Option<&str>) -> Vec<String> + Send + Sync + 'static,
     ) {
         self.composer.values(std::sync::Arc::new(values));
     }
@@ -630,6 +635,9 @@ impl App {
     /// Takes in one engine event.
     pub fn event(&mut self, msg: EventMsg) {
         self.dirty = true;
+        if let EventMsg::EffortChanged(e) = &msg {
+            self.composer.on_backend(e.backend.clone());
+        }
         if self.status.event(&msg, Instant::now()) {
             return;
         }
@@ -705,6 +713,7 @@ impl App {
                 self.push(Cell::lines(vec![Line::from(e.message.yellow())]));
             }
             EventMsg::Notice(notice) => self.push(Cell::notice(&notice)),
+            EventMsg::CommandComplete(_) => self.commands = self.commands.saturating_sub(1),
             // A `!` command starting: the engine runs it in the queue's
             // order, so it is the oldest line waiting.
             EventMsg::ToolCallBegin(e)
@@ -1025,7 +1034,7 @@ impl App {
         // takes the Esc instead.
         if key.code == KeyCode::Esc
             && key.modifiers.is_empty()
-            && (self.turn.is_some() || !self.queued.is_empty())
+            && (self.turn.is_some() || !self.queued.is_empty() || self.commands > 0)
             && self.questions.front().is_none()
             && self.composer.popup().is_empty()
             && !self.closing
@@ -1076,6 +1085,7 @@ impl App {
                 if self.turn.is_some()
                     || self.questions.front().is_some()
                     || !self.queued.is_empty()
+                    || self.commands > 0
                     || (self.composer.is_empty() && self.status.pod_work())
                 {
                     let _ = self.ops.send(Op::Interrupt);
@@ -1129,6 +1139,7 @@ impl App {
             if self.screen_command(rest) {
                 return;
             }
+            self.commands += 1;
             Op::Command { text }
         } else {
             self.queued.push_back((text.clone(), images.clone()));
@@ -1183,10 +1194,12 @@ impl App {
         self.given_back = self.composer.text()[..end].to_string();
     }
 
-    /// Nothing runs or waits: no turn, no queued line, no question.
+    /// Nothing runs or waits: no turn, no queued line or command, no
+    /// question.
     fn idle(&self) -> bool {
         self.turn.is_none()
             && self.queued.is_empty()
+            && self.commands == 0
             && self.questions.front().is_none()
             && !self.closing
     }
@@ -1195,6 +1208,7 @@ impl App {
     /// chosen. With none to choose, the chat says why.
     fn open_pick(&mut self) {
         let Some(last) = self.points.len().checked_sub(1) else {
+            self.commands += 1;
             let _ = self.ops.send(Op::Command {
                 text: "/rewind".into(),
             });
@@ -1248,6 +1262,7 @@ impl App {
             KeyCode::End => self.choose(last),
             KeyCode::Enter => {
                 self.close_pick();
+                self.commands += 1;
                 let _ = self.ops.send(Op::Command {
                     text: format!("/rewind {}", k + 1),
                 });

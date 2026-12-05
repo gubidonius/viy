@@ -1,23 +1,28 @@
 //! Where the chat's turns go (kb d204, d205, d206): the pod, or a
 //! subscription account (a profile, `viy profile`): ChatGPT through the
 //! Codex app-server ([`viy_codex`]), Claude through Claude Code run
-//! headless ([`viy_claude`]). `/backend` switches, `/model` and `/effort`
-//! pick the account's model and how hard it thinks. The choice is the
-//! chat's: kept in its log, so `/resume` and `/fork` go on where it was,
-//! and `/new` keeps it; a chat that never chose is on the pod.
+//! headless ([`viy_claude`]). `/backend` picks the backend, `/profile` the
+//! account on it (kb d208), `/model` and `/effort` the account's model and
+//! how hard it thinks. The choice is the chat's: kept in its log, so
+//! `/resume` and `/fork` go on where it was, and `/new` keeps it; a chat
+//! that never chose is on the pod.
 //!
 //! Only the address changes. The system prompt, the history, the tools and
 //! every safeguard are the pod's; the tools run here, as they do for the
 //! pod's model. A chat on a subscription neither asks the pod before a
 //! turn nor keeps it awake, and the pod commands still run the pod.
 
+use std::path::Path;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use viy_config::accounts::Account;
 use viy_config::accounts::Accounts;
 use viy_config::accounts::Backend;
+use viy_config::accounts::valid_email;
 use viy_http::HttpClient;
 use viy_protocol::Answer;
 use viy_protocol::EffortChangedEvent;
@@ -28,6 +33,7 @@ use viy_reply::Catalog;
 
 use super::Chat;
 use super::Touch;
+use super::consult::Group;
 use super::lock;
 use super::notice;
 use crate::engine::TurnContext;
@@ -320,30 +326,43 @@ impl Chat {
             model: self
                 .account()
                 .map(|a| format!("{} {}", a.email, self.settings.model)),
+            backend: self.account().map(|a| a.backend.name().to_string()),
         }));
     }
 
-    /// `/backend [pod|<backend> [<email>]|<email>]`; without one, a pick.
+    /// The profile `/backend <backend>` takes (kb d208): the one the chat
+    /// is on when it is on that backend, else the backend's default.
+    fn profile_for(&self, accounts: &Accounts, backend: Backend) -> Option<Account> {
+        self.account()
+            .filter(|now| now.backend == backend)
+            .and_then(|now| accounts.get(backend, &now.email))
+            .or_else(|| accounts.default_for(backend))
+            .cloned()
+    }
+
+    /// `/backend [pod|chatgpt|claude]` (kb d208); without one, a pick.
     pub(crate) async fn backend_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "backend", text);
+        let warn = |text: String| notice(ctx, NoticeLevel::Warn, "backend", text);
         let accounts = match self.accounts() {
             Ok(accounts) => accounts,
-            Err(why) => return notice(ctx, NoticeLevel::Warn, "backend", why),
+            Err(why) => return warn(why),
         };
         let wanted = if arg.is_empty() {
-            if accounts.all().is_empty() {
-                return say(format!(
-                    "backend pod: {}. No subscription profile yet: viy profile add \
-                     chatgpt|claude <email> signs one in",
-                    self.pod_side
-                        .as_ref()
-                        .map_or(self.settings.model.as_str(), |p| p.model.as_str())
-                ));
-            }
             let pod_model = self
                 .pod_side
                 .as_ref()
                 .map_or(self.settings.model.as_str(), |p| p.model.as_str());
+            let backends: Vec<Account> = Backend::ALL
+                .into_iter()
+                .filter_map(|b| self.profile_for(&accounts, b))
+                .collect();
+            if backends.is_empty() {
+                return say(format!(
+                    "backend pod: {pod_model}. No subscription profile yet: viy profile add \
+                     chatgpt|claude <email> signs one in"
+                ));
+            }
             let width = Backend::ALL
                 .iter()
                 .map(|b| b.name().len())
@@ -353,21 +372,20 @@ impl Chat {
             let mut options = vec![format!(
                 "{POD:<width$}  {pod_model}: the tools and the pod commands"
             )];
-            for a in accounts.all() {
+            for a in &backends {
                 let mut line = format!("{:<width$}  {}", a.backend.name(), a.email);
                 if let Some(plan) = &a.plan {
                     line.push_str(&format!(" ({plan})"));
+                }
+                let more = accounts.on(a.backend).count().saturating_sub(1);
+                if more > 0 {
+                    line.push_str(&format!(", {more} more (/profile)"));
                 }
                 options.push(line);
             }
             let now = self
                 .account()
-                .and_then(|now| {
-                    accounts
-                        .all()
-                        .iter()
-                        .position(|a| a.is(now.backend, &now.email))
-                })
+                .and_then(|now| backends.iter().position(|a| a.backend == now.backend))
                 .map_or(0, |n| n + 1);
             let now = u32::try_from(now).unwrap_or(0);
             match ctx
@@ -375,7 +393,7 @@ impl Chat {
                 .await
             {
                 Answer::Pick(0) => None,
-                Answer::Pick(n) => match accounts.all().get(n as usize - 1) {
+                Answer::Pick(n) => match backends.get(n as usize - 1) {
                     Some(a) => Some(a.clone()),
                     None => return,
                 },
@@ -383,11 +401,21 @@ impl Chat {
             }
         } else if arg.eq_ignore_ascii_case(POD) {
             None
-        } else {
-            match accounts.resolve(arg) {
-                Ok(a) => Some(a.clone()),
-                Err(why) => return notice(ctx, NoticeLevel::Warn, "backend", why),
+        } else if let Some(backend) = Backend::parse(arg) {
+            match self.profile_for(&accounts, backend) {
+                Some(a) => Some(a),
+                None => {
+                    return warn(format!(
+                        "no {} profile: viy profile add {} <email> signs one in",
+                        backend.title(),
+                        backend.name()
+                    ));
+                }
             }
+        } else {
+            return warn(format!(
+                "{arg}: a backend is pod, chatgpt or claude (/profile <email> picks the account)"
+            ));
         };
         let Some(account) = wanted else {
             if self.on_subscription() {
@@ -401,12 +429,138 @@ impl Chat {
                 self.settings.model, self.settings.reasoning_effort
             ));
         };
-        let Some(catalog) = self.models(ctx, &account).await else {
+        self.switch_to(ctx, "backend", &account).await;
+    }
+
+    /// `/profile [<email>|add <email>]` (kb d208): the account the turns go
+    /// to on the chat's backend; without one, a pick. `add` signs one in
+    /// and goes to it. The pod has no profiles.
+    pub(crate) async fn profile_command(&mut self, ctx: &TurnContext, arg: &str) {
+        let warn = |text: String| notice(ctx, NoticeLevel::Warn, "profile", text);
+        let Some(now) = self.account().cloned() else {
+            return notice(
+                ctx,
+                NoticeLevel::Info,
+                "profile",
+                "/profile picks a subscription's account: /backend chatgpt or /backend claude \
+                 first (the pod has none)",
+            );
+        };
+        let backend = now.backend;
+        if let Some(rest) = arg.strip_prefix("add")
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            return self.add_profile(ctx, backend, rest.trim()).await;
+        }
+        let accounts = match self.accounts() {
+            Ok(accounts) => accounts,
+            Err(why) => return warn(why),
+        };
+        let account = if arg.is_empty() {
+            let mine: Vec<Account> = accounts.on(backend).cloned().collect();
+            if mine.is_empty() {
+                return warn(format!(
+                    "no {} profile now: /profile add <email> signs one in",
+                    backend.title()
+                ));
+            }
+            let options = mine
+                .iter()
+                .map(|a| match &a.plan {
+                    Some(plan) => format!("{} ({plan})", a.email),
+                    None => a.email.clone(),
+                })
+                .collect();
+            let at = mine
+                .iter()
+                .position(|a| a.is(backend, &now.email))
+                .unwrap_or(0);
+            let question = Question::pick(
+                format!(
+                    "which {} profile? (/profile add <email> signs in another)",
+                    backend.title()
+                ),
+                options,
+                u32::try_from(at).unwrap_or(0),
+            );
+            match ctx.ask(&question).await {
+                Answer::Pick(n) => match mine.get(n as usize) {
+                    Some(a) => a.clone(),
+                    None => return,
+                },
+                _ => return,
+            }
+        } else {
+            match accounts.get(backend, arg) {
+                Some(a) => a.clone(),
+                None => {
+                    let email = arg.to_lowercase();
+                    return warn(format!(
+                        "no {} profile {email}: /profile add {email} signs it in",
+                        backend.title()
+                    ));
+                }
+            }
+        };
+        self.switch_to(ctx, "profile", &account).await;
+    }
+
+    /// `/profile add <email>` (kb d208): `viy profile add <backend> <email>`
+    /// as at the terminal, what it says shown as it says it; once the
+    /// account is signed in, the turns go to it. Esc stops it.
+    async fn add_profile(&mut self, ctx: &TurnContext, backend: Backend, email: &str) {
+        let warn = |text: String| notice(ctx, NoticeLevel::Warn, "profile", text);
+        if email.is_empty() {
+            return warn("usage: /profile add <email>".into());
+        }
+        let email = match valid_email(email) {
+            Ok(email) => email,
+            Err(why) => return warn(why),
+        };
+        let program = match &self.places.viy {
+            Some(program) => program.clone(),
+            None => match this_program() {
+                Ok(program) => program,
+                Err(why) => return warn(why),
+            },
+        };
+        let id = format!("{} {email}", backend.name());
+        notice(
+            ctx,
+            NoticeLevel::Info,
+            "profile",
+            format!("signing in {id}: the browser opens (Esc stops it)"),
+        );
+        let args = ["profile", "add", backend.name(), &email, "--in-chat"];
+        match run_sign_in(ctx, &program, &args).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return warn(format!(
+                    "{id} is not signed in: the chat stays where it was"
+                ));
+            }
+            Err(why) => return warn(why),
+        }
+        let added = self
+            .accounts()
+            .map(|accounts| accounts.get(backend, &email).cloned());
+        match added {
+            Ok(Some(account)) => self.switch_to(ctx, "profile", &account).await,
+            Ok(None) => warn(format!(
+                "{id} is not a profile after all: viy profile lists them"
+            )),
+            Err(why) => warn(why),
+        }
+    }
+
+    /// Sends the turns to `account`, as `what` (`/backend`, `/profile`)
+    /// asked: with the chat's model when it stays on the same backend and
+    /// the account offers it, else the account's default.
+    async fn switch_to(&mut self, ctx: &TurnContext, what: &str, account: &Account) {
+        let Some(catalog) = self.models(ctx, account).await else {
             return;
         };
-        let same = self
-            .account()
-            .is_some_and(|a| a.is(account.backend, &account.email));
+        let same = self.account().is_some_and(|a| a.backend == account.backend);
         let current = same.then(|| catalog.get(&self.settings.model)).flatten();
         let Some(model) = current.or_else(|| catalog.default_model().cloned()) else {
             return notice(
@@ -419,18 +573,28 @@ impl Chat {
         let effort = model
             .effort_for(&self.settings.reasoning_effort)
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
-        if let Err(why) = self.use_account(&account, &model.slug, &effort, model.context_window) {
+        if let Err(why) = self.use_account(account, &model.slug, &effort, model.context_window) {
             return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
         }
         self.refresh_gauge_limits(ctx);
         self.save_route(ctx);
         self.announce_effort(ctx);
-        say(format!(
-            "backend {}: {} ({}), effort {effort} (/model, /effort; /backend pod goes back)",
-            account.id(),
-            model.name,
-            model.slug
-        ));
+        let hint = if what == "backend" {
+            " (/profile, /model, /effort; /backend pod goes back)"
+        } else {
+            ""
+        };
+        notice(
+            ctx,
+            NoticeLevel::Info,
+            what,
+            format!(
+                "{what} {}: {} ({}), effort {effort}{hint}",
+                account.id(),
+                model.name,
+                model.slug
+            ),
+        );
     }
 
     /// `/model [name]`: the subscription's model; without one, a pick.
@@ -579,6 +743,93 @@ impl Chat {
             self.settings.reasoning_effort
         ));
     }
+}
+
+/// How long a sign-in's output is read once it has ended: a browser it
+/// started may hold the streams open.
+const SIGN_IN_DRAIN: Duration = Duration::from_secs(1);
+
+/// Runs `program args` in a group of its own with stdin closed, saying each
+/// line it writes as it comes; true when it exits 0. Dropped half way (Esc),
+/// its group is killed.
+async fn run_sign_in(ctx: &TurnContext, program: &Path, args: &[&str]) -> Result<bool, String> {
+    use tokio::io::AsyncBufReadExt as _;
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("could not start {}: {e}", program.display()))?;
+    let mut group = Group(child.id().and_then(|p| i32::try_from(p).ok()));
+    let say = |line: &str| {
+        if let Some(line) = sign_in_line(line) {
+            notice(ctx, NoticeLevel::Info, "profile", line);
+        }
+    };
+    let mut out = child
+        .stdout
+        .take()
+        .map(|s| tokio::io::BufReader::new(s).lines());
+    let mut err = child
+        .stderr
+        .take()
+        .map(|s| tokio::io::BufReader::new(s).lines());
+    let mut reading = std::pin::pin!(async {
+        while out.is_some() || err.is_some() {
+            tokio::select! {
+                line = async { out.as_mut()?.next_line().await.ok().flatten() }, if out.is_some() => {
+                    match line {
+                        Some(line) => say(&line),
+                        None => out = None,
+                    }
+                }
+                line = async { err.as_mut()?.next_line().await.ok().flatten() }, if err.is_some() => {
+                    match line {
+                        Some(line) => say(&line),
+                        None => err = None,
+                    }
+                }
+            }
+        }
+    });
+    let mut read = false;
+    let status = loop {
+        tokio::select! {
+            () = &mut reading, if !read => read = true,
+            status = child.wait() => break status,
+        }
+    };
+    group.0 = None;
+    if !read {
+        let _ = tokio::time::timeout(SIGN_IN_DRAIN, &mut reading).await;
+    }
+    Ok(status.is_ok_and(|s| s.success()))
+}
+
+/// A line of a sign-in as the chat shows it: no escape sequences or
+/// control characters, and without Claude Code's prompt for a code typed
+/// in, which the chat has no way to answer (`/profile add` signs in
+/// through the browser only). `None` when nothing is left.
+fn sign_in_line(line: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI: ESC [ parameters, then a final letter.
+            if chars.next_if_eq(&'[').is_some() {
+                while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
+            }
+        } else if c == '\t' || !c.is_control() {
+            text.push(c);
+        }
+    }
+    let text = text.trim();
+    let text = text
+        .strip_prefix("Paste code here if prompted >")
+        .map_or(text, str::trim_start);
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 #[cfg(test)]

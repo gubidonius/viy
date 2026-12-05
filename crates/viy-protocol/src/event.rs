@@ -266,9 +266,13 @@ pub struct ModeChangedEvent {
 pub struct EffortChangedEvent {
     pub effort: String,
     /// Where the turns go when it is not the pod (`/backend`, kb d204):
-    /// `ChatGPT gpt-6.1-sol`. None on the pod.
+    /// `me@x.com gpt-6.1-sol`. None on the pod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The subscription backend the turns go to (`claude`), for the
+    /// popup's `/profile` emails (kb d208). None on the pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
