@@ -868,7 +868,14 @@ impl App {
                 let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
                 // A release that never came (outside the window) ends here.
                 self.input_drag = false;
-                if let Some((at, cell)) = self.input_cell(column, row, false) {
+                if mouse.modifiers.is_empty()
+                    && let Some(cell) = self.view.pinned_at(column, row)
+                {
+                    // Back to the pinned message (kb d203, Codex's
+                    // prompt header click); nothing in front answers.
+                    self.view.jump_to(cell);
+                    self.composer.clear_selection();
+                } else if let Some((at, cell)) = self.input_cell(column, row, false) {
                     self.view.clear_selection();
                     let clicks = click_count(&mut self.input_click, column, row, now);
                     self.composer.press(at, cell, clicks);

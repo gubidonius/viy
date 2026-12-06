@@ -213,6 +213,8 @@ pub struct TranscriptView {
     messages: Vec<usize>,
     /// The message the top row pins.
     pinned: Option<usize>,
+    /// Where the last render drew the pinned row, and its message.
+    pinned_drawn: Option<(Rect, usize)>,
     /// Where the pinned row gave way at a turn boundary: the top row's
     /// position and the width. While the view is held there, nothing is
     /// pinned, so a press never moves the text (Codex's
@@ -250,6 +252,29 @@ impl TranscriptView {
     /// The cell of the message the last render pinned on the top row.
     pub fn pinned(&self) -> Option<usize> {
         self.pinned
+    }
+
+    /// The message whose pinned row the last render drew under screen
+    /// cell `column`, `row`.
+    pub fn pinned_at(&self, column: u16, row: u16) -> Option<usize> {
+        self.pinned_drawn
+            .filter(|(area, _)| area.contains(ScreenPosition::new(column, row)))
+            .map(|(_, cell)| cell)
+    }
+
+    /// Reads from message `cell`, its `you › ` row at the top, which
+    /// unpins it: a click on its pinned row (Codex's `jump_to_entry`). The
+    /// selection goes.
+    pub fn jump_to(&mut self, cell: usize) {
+        let Some(layout) = self.layouts.get(cell) else {
+            return;
+        };
+        let row = layout.pin.as_ref().map_or(0, |(head, _)| *head);
+        if let Some(&key) = layout.starts.get(row) {
+            self.clear_selection();
+            self.last_click = None;
+            self.position = Position::Reading(Anchor { cell, key });
+        }
     }
 
     pub fn is_following(&self) -> bool {
@@ -319,10 +344,12 @@ impl TranscriptView {
     pub fn render(&mut self, cells: &[Cell], area: Rect, buf: &mut Buffer) {
         self.prepare(cells, area.width, area.height);
         let mut area = area;
+        self.pinned_drawn = None;
         if let Some(cell) = self.pinned {
             if let Some((_, line)) = &self.layouts[cell].pin {
                 buf.set_line(area.x, area.y, line, area.width);
             }
+            self.pinned_drawn = Some((Rect { height: 1, ..area }, cell));
             area = Rect {
                 y: area.y + 1,
                 height: area.height - 1,

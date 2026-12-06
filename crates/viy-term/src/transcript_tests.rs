@@ -940,3 +940,68 @@ fn held_where_it_gave_way_until_a_scroll_or_the_width_changes() {
         }
     }
 }
+
+// A click on the pinned row (WP 9.68, Codex's #52778).
+
+#[test]
+fn the_pinned_rows_message_comes_to_the_top() {
+    let cells = vec![
+        Cell::user("First question"),
+        cell(&lines("a", 20)),
+        Cell::user("Second question"),
+        cell(&lines("b", 20)),
+    ];
+    let mut view = TranscriptView::default();
+    assert_eq!(draw(&mut view, &cells, 30, 6)[0], "you › Second question");
+    assert_eq!(view.pinned_at(10, 0), Some(2));
+    assert_eq!(view.pinned_at(29, 0), Some(2));
+    assert_eq!(view.pinned_at(10, 1), None);
+    // Read back into the first answer, a word selected there.
+    view.scroll_up(30);
+    assert_eq!(draw(&mut view, &cells, 30, 6)[0], "you › First question");
+    let now = Instant::now();
+    assert!(view.press(0, 2, false, now));
+    view.drag(1, 2);
+    assert!(view.release(1, 2).is_some());
+    view.jump_to(view.pinned_at(3, 0).unwrap());
+    assert!(!view.has_selection());
+    assert_eq!(
+        draw(&mut view, &cells, 30, 6),
+        ["you › First question", "a1", "a2", "a3", "a4", "a5"]
+    );
+    assert_eq!(view.pinned(), None);
+    assert_eq!(view.pinned_at(3, 0), None);
+    // Rows 1 to 6 of 0 to 43 shown: 37 below.
+    assert_eq!(view.rows_below(), 37);
+    assert!(!view.is_following());
+    // The last message near the end: back to following, its rows shown.
+    view.end();
+    draw(&mut view, &cells, 30, 6);
+    view.jump_to(2);
+    let rows = draw(&mut view, &cells, 30, 6);
+    assert_eq!(rows[0], "you › Second question");
+}
+
+#[test]
+fn a_drag_onto_the_pinned_row_is_no_click_on_it() {
+    let cells = vec![Cell::user("question"), cell(&lines("a", 20))];
+    let mut view = TranscriptView::default();
+    let now = Instant::now();
+    assert_eq!(
+        draw(&mut view, &cells, 30, 6),
+        ["you › question", "a16", "a17", "a18", "a19", "a20"]
+    );
+    // A press on it is no selection: it is the App's to take.
+    assert!(!view.press(3, 0, false, now));
+    assert!(!view.press(3, 0, true, now));
+    // A drag from the rows onto it scrolls back as at the top edge.
+    assert!(view.press(1, 3, false, now + Duration::from_secs(1)));
+    view.drag(1, 0);
+    assert!(view.tick_edge(now + Duration::from_secs(2)));
+    assert_eq!(
+        draw(&mut view, &cells, 30, 6),
+        ["you › question", "a15", "a16", "a17", "a18", "a19"]
+    );
+    // From the top row's start down to the cell pressed.
+    assert_eq!(view.release(1, 0).as_deref(), Some("a15\na16\na17\na1"));
+}

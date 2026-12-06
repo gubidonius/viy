@@ -470,3 +470,80 @@ async fn the_mouse_pastes_nothing_into_the_rewind_pick() {
     f.app.picking = None;
     assert_eq!(f.app.composer.text(), "");
 }
+
+/// Three turns, each answered with 20 paragraphs.
+fn long_turns(f: &mut Fixture) {
+    let answer = (1..=20)
+        .map(|i| format!("para {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    for text in ["one", "two", "three"] {
+        f.app.event(started(text));
+        f.app.event(delta(&answer));
+        f.app.event(complete());
+    }
+}
+
+/// A plain click on the pinned row reads from its message (kb d203, WP
+/// 9.68); with a question box in front it only scrolls, and during the
+/// `/rewind` pick the chosen message stays chosen.
+#[tokio::test]
+async fn a_click_on_the_pinned_row_goes_back_to_its_message_and_answers_nothing() {
+    let mut f = fixture(40, 14);
+    long_turns(&mut f);
+    assert_eq!(f.screen()[0], "you › three");
+    // Shift or Ctrl: not a click on it.
+    for modifiers in [KeyModifiers::SHIFT, KeyModifiers::CONTROL] {
+        f.input(Input::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 8,
+            row: 0,
+            modifiers,
+        }));
+        assert!(f.app.view.is_following());
+    }
+    mouse(&mut f, MouseEventKind::Down(MouseButton::Left), 8, 0);
+    mouse(&mut f, MouseEventKind::Up(MouseButton::Left), 8, 0);
+    let rows = f.screen();
+    assert_eq!(rows[..3], ["you › three", "", "para 1"], "{rows:#?}");
+    assert!(rows.last().unwrap().contains("rows (End)"), "{rows:#?}");
+    assert!(!f.app.view.has_selection());
+    // A question box waiting: the click scrolls, the box still waits.
+    f.key(KeyCode::End);
+    f.app.event(started("four"));
+    f.app.event(delta(&"more\n\n".repeat(20)));
+    f.app.event(EventMsg::QuestionRequest(QuestionRequestEvent {
+        question_id: "q1".into(),
+        question: Question::yes_no_always(Some(QuestionKind::Network), "  run it?"),
+    }));
+    f.ops();
+    assert_eq!(f.screen()[0], "you › four");
+    mouse(&mut f, MouseEventKind::Down(MouseButton::Left), 8, 0);
+    mouse(&mut f, MouseEventKind::Up(MouseButton::Left), 8, 0);
+    let rows = f.screen();
+    assert_eq!(rows[0], "you › four", "{rows:#?}");
+    assert!(!f.app.view.is_following());
+    assert!(rows.iter().any(|r| r.contains("run it?")), "{rows:#?}");
+    assert_eq!(f.ops(), []);
+}
+
+#[test]
+fn a_click_on_the_pinned_row_leaves_the_rewind_pick_as_it_is() {
+    let mut f = fixture(40, 14);
+    long_turns(&mut f);
+    f.screen();
+    f.type_text("/rewind");
+    f.key(KeyCode::Enter);
+    let picked = f.app.picking;
+    assert!(picked.is_some());
+    // The chosen message is brought into view with rows above it, under
+    // the previous message pinned.
+    let rows = f.screen();
+    assert_eq!(rows[0], "you › two", "{rows:#?}");
+    mouse(&mut f, MouseEventKind::Down(MouseButton::Left), 8, 0);
+    mouse(&mut f, MouseEventKind::Up(MouseButton::Left), 8, 0);
+    let rows = f.screen();
+    assert_eq!(rows[..3], ["you › two", "", "para 1"], "{rows:#?}");
+    assert_eq!(f.app.picking, picked);
+    assert_eq!(f.ops(), []);
+}

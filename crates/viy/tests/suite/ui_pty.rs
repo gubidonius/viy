@@ -455,6 +455,39 @@ fn a_drag_copies_the_answer_to_the_terminals_clipboard() {
     close(&pty, child);
 }
 
+/// The pinned row in the real binary (kb d203, WP 9.68): once the answer
+/// pushes the message off the top, the top row pins it, and an SGR click
+/// on it reads from the message, the footer counting the rows below.
+#[test]
+fn a_click_on_the_pinned_row_goes_back_to_the_message() {
+    let answer = (1..=60)
+        .map(|i| format!("para {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        + "\n\nthe answer ends";
+    let mock = one_turn(&answer);
+    let dir = ScratchDir::new("ui-pinned").unwrap();
+    let pty = Pty::open(ROWS, COLS).unwrap();
+    let child = open_chat(&pty, &mock, dir.path());
+    pty.send(b"hello").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    pty.send(b"\r").unwrap();
+    pty.wait_for("the answer's end, the message pinned", |s| {
+        let rows = viy_testkit::screen::rows(s);
+        s.contents().contains("the answer ends") && rows[0] == "you › hello"
+    });
+    // SGR mouse reports, 1-based: press and release on the top row.
+    pty.send(b"\x1b[<0;8;1M").unwrap();
+    pty.send(b"\x1b[<0;8;1m").unwrap();
+    pty.wait_for("the message at the top, rows below", |s| {
+        let rows = viy_testkit::screen::rows(s);
+        rows[0] == "you › hello"
+            && rows.iter().any(|r| r == "para 1")
+            && s.contents().contains("rows (End)")
+    });
+    close(&pty, child);
+}
+
 /// By hand, with Xvfb and xclip, on a private X display (`:97`, so the
 /// desktop's own clipboard is never touched): Ctrl+V pastes the
 /// clipboard's text into the input box as a paste (its newline kept, sent
