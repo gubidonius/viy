@@ -15,8 +15,8 @@ pub struct Model {
     pub context_window: Option<u64>,
     /// Shown in the picker (Codex hides some).
     pub listed: bool,
-    /// It reads images; a request to one that does not carries them as
-    /// `[image]` text.
+    /// It reads images; a request to one that does not carries text
+    /// saying each was left out.
     pub images: bool,
     /// The most a reply may hold, in tokens, when the backend says.
     pub max_output: Option<u64>,

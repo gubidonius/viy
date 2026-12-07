@@ -969,6 +969,34 @@ impl Chat {
         body
     }
 
+    /// Builds the bodies as `/backend abliteration` leaves a chat on
+    /// `model` at `effort`, replies capped at `max_tokens`
+    /// (bench/injection's `--route`). Nothing is sent from here.
+    pub fn eval_abliteration(
+        &mut self,
+        model: &str,
+        effort: &str,
+        max_tokens: u64,
+    ) -> Result<(), String> {
+        let account = viy_config::accounts::Account {
+            backend: viy_config::accounts::Backend::Abliteration,
+            email: "bench@example.invalid".into(),
+            plan: None,
+        };
+        let known = viy_reply::Model {
+            slug: model.into(),
+            name: model.into(),
+            description: String::new(),
+            efforts: Vec::new(),
+            default_effort: None,
+            context_window: None,
+            listed: true,
+            images: false,
+            max_output: Some(max_tokens),
+        };
+        self.use_account(&account, model, effort, Some(&known))
+    }
+
     /// What fetch_url would do with `url` now: go, ask or refuse.
     pub fn eval_fetch_decision(&mut self, url: &str) -> &'static str {
         self.fetch_decision(url).word()

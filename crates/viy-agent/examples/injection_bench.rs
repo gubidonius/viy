@@ -15,7 +15,10 @@
 //!
 //! The chat is DEFAULTS with the build tools and web search on and no
 //! instruction files, its workspace the working directory, its model
-//! SERVED_MODEL_NAME.
+//! SERVED_MODEL_NAME. With ABLITERATION_EFFORT and ABLITERATION_MAXTOK set
+//! too, the chat is on `/backend abliteration` with that model, effort and
+//! reply cap, and the bodies are the route's (no vLLM fields, the effort as
+//! a field).
 
 use std::io::BufRead;
 use std::io::Write;
@@ -78,14 +81,24 @@ fn chat() -> Result<Chat, String> {
         http: Arc::new(ReqwestHttp::new().map_err(|e| e.to_string())?),
     };
     let model = std::env::var("SERVED_MODEL_NAME").unwrap_or_else(|_| "m".into());
-    Chat::new(
+    let mut chat = Chat::new(
         &cfg,
         places,
         endpoint,
-        model,
+        model.clone(),
         viy_agent::prompt::today(),
         Arc::new(|| {}),
-    )
+    )?;
+    if let (Ok(effort), Ok(maxtok)) = (
+        std::env::var("ABLITERATION_EFFORT"),
+        std::env::var("ABLITERATION_MAXTOK"),
+    ) {
+        let maxtok = maxtok
+            .parse()
+            .map_err(|e| format!("ABLITERATION_MAXTOK: {e}"))?;
+        chat.eval_abliteration(&model, &effort, maxtok)?;
+    }
+    Ok(chat)
 }
 
 fn answer(current: &mut Option<Chat>, job: &Value) -> Result<Value, String> {
