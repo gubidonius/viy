@@ -56,12 +56,72 @@ fn the_chatgpt_route_gets_the_effort_as_a_field() {
     );
     let title = s.title_body(&json!({"role": "user", "content": "q"}), "a");
     assert_eq!(title["reasoning_effort"], "low");
+    // Room to think first (kb d210).
+    assert_eq!(title["max_tokens"], 2048);
     assert!(
         settings(&[])
             .payload(&[], &[], Tools::Auto, true)
             .get("reasoning_effort")
             .is_none()
     );
+}
+
+/// abliteration.ai's schema refuses any field it does not name, in the
+/// body and in each message (kb f224): a request on that route carries
+/// only these, whatever the history holds.
+#[test]
+fn an_abliteration_request_carries_only_fields_its_schema_takes() {
+    const BODY: [&str; 10] = [
+        "model",
+        "messages",
+        "stream",
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "stream_options",
+        "reasoning_effort",
+        "tools",
+        "tool_choice",
+    ];
+    const MESSAGE: [&str; 7] = [
+        "role",
+        "content",
+        "reasoning",
+        "reasoning_content",
+        "name",
+        "tool_call_id",
+        "tool_calls",
+    ];
+    let mut s = settings(&[]);
+    s.is_vllm = false;
+    s.effort_field = true;
+    let history = [
+        json!({"role": "system", "content": "sys"}),
+        json!({"role": "user", "content": [
+            {"type": "text", "text": "look"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]}),
+        json!({"role": "assistant", "content": "", "reasoning": "hm", "thought": true,
+               "tool_calls": [{"id": "c1", "type": "function",
+                               "function": {"name": "run_shell", "arguments": "{\"cmd\":"}}]}),
+        json!({"role": "tool", "tool_call_id": "c1", "content": "out"}),
+        json!({"role": "assistant", "content": "done", "thought": true}),
+    ];
+    let keys = |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+    for think in [true, false] {
+        let body = s.payload(&history, &specs(), Tools::Auto, think);
+        for key in keys(&body) {
+            assert!(BODY.contains(&key.as_str()), "body field {key}");
+        }
+        for m in body["messages"].as_array().unwrap() {
+            for key in keys(m) {
+                assert!(MESSAGE.contains(&key.as_str()), "message field {key}");
+            }
+        }
+    }
+    let title = s.title_body(&history[1], "a reply");
+    for key in keys(&title) {
+        assert!(BODY.contains(&key.as_str()), "title field {key}");
+    }
 }
 
 #[test]

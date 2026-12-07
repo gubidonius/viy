@@ -29,6 +29,7 @@ clap_complete = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "macros", "rt", "signal", "sync", "time"] }
+viy-abliteration = { workspace = true }
 viy-agent = { workspace = true }
 viy-claude = { workspace = true }
 viy-codex = { workspace = true }

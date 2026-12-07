@@ -102,6 +102,19 @@ fn the_subscription_route_is_named() {
         text(&s.line(Counts::default(), 120, now))
             .starts_with("⏵⏵ auto │ Claude opus │ me@x.com │"),
     );
+    // kb d210: abliteration.ai's ids, without what they all start with.
+    for (id, shown) in [
+        ("abliterated-model-large-flash", "Abliteration large-flash"),
+        ("abliterated-model", "Abliteration model"),
+        ("other-model", "Abliteration other-model"),
+    ] {
+        s.event(&route("high", Some(("abliteration", "me@x.com", id))), now);
+        let line = text(&s.line(Counts::default(), 120, now));
+        assert!(
+            line.starts_with(&format!("⏵⏵ auto │ {shown} │ me@x.com │ effort high")),
+            "{line}"
+        );
+    }
     s.event(&route("medium", None), now);
     let shown = text(&s.line(Counts::default(), 120, now));
     assert!(

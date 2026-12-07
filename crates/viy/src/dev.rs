@@ -639,6 +639,7 @@ pub(crate) fn chat(
         ),
         claude_run: None,
         viy: None,
+        abliteration: None,
     };
     let sessions = Sessions::new(paths.sessions_dir(), Arc::new(SystemTimeProvider));
     let paths = paths.clone();

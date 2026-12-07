@@ -137,6 +137,9 @@ pub struct Places {
     /// The viy `/profile add` signs in with, as `<it> profile add <backend>
     /// <email>` (kb d208); `None`: this program.
     pub viy: Option<PathBuf>,
+    /// abliteration.ai's API, without `/v1` (kb d210); `None`: the real
+    /// one ([`viy_abliteration::BASE`]). Tests point it at a fake.
+    pub abliteration: Option<String>,
 }
 
 /// One conversation with the model.

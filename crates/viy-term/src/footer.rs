@@ -79,14 +79,27 @@ pub struct Route {
 }
 
 impl Route {
-    /// `Claude opus`: the backend as said to the user, and the model.
+    /// `Claude opus`: the backend as said to the user, and the model;
+    /// abliteration.ai's ids without the `abliterated-model-` they all
+    /// start with (`Abliteration large-flash`).
     fn label(&self) -> String {
         let backend = match self.backend.as_str() {
             "chatgpt" => "ChatGPT",
             "claude" => "Claude",
+            "abliteration" => "Abliteration",
             other => other,
         };
-        match &self.model {
+        let model = self
+            .model
+            .as_deref()
+            .map(|model| match self.backend.as_str() {
+                "abliteration" => model
+                    .strip_prefix("abliterated-model-")
+                    .or(model.strip_prefix("abliterated-"))
+                    .unwrap_or(model),
+                _ => model,
+            });
+        match model {
             Some(model) => format!("{backend} {model}"),
             None => backend.to_string(),
         }

@@ -1,7 +1,8 @@
-//! Where the chat's turns go (kb d204, d205, d206): the pod, or a
-//! subscription account (a profile, `viy profile`): ChatGPT through the
-//! Codex app-server ([`viy_codex`]), Claude through Claude Code run
-//! headless ([`viy_claude`]). `/backend` picks the backend, `/profile` the
+//! Where the chat's turns go (kb d204, d205, d206, d210): the pod, or a
+//! profile's account (`viy profile`): ChatGPT through the Codex app-server
+//! ([`viy_codex`]), Claude through Claude Code run headless
+//! ([`viy_claude`]), abliteration.ai's API on a pay-per-use key
+//! ([`viy_abliteration`]). `/backend` picks the backend, `/profile` the
 //! account on it (kb d208), `/model` and `/effort` the account's model and
 //! how hard it thinks. The choice is the chat's: kept in its log, so
 //! `/resume` and `/fork` go on where it was, and `/new` keeps it; a chat
@@ -30,6 +31,7 @@ use viy_protocol::EventMsg;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Question;
 use viy_reply::Catalog;
+use viy_reply::Model;
 
 use super::Chat;
 use super::Touch;
@@ -45,27 +47,37 @@ pub const POD: &str = "pod";
 /// The pod's efforts (`/effort` on the pod, rp's).
 const POD_EFFORTS: [&str; 3] = ["xhigh", "medium", "low"];
 
-/// A subscription account's client: where the chat's requests go, and the
-/// models it offers. One per chat, for the account last used; its Codex
-/// app-server or Claude Code processes live as long as it does.
+/// A profile's client: where the chat's requests go, and the models it
+/// offers. One per chat, for the account last used; its Codex app-server
+/// or Claude Code processes live as long as it does.
 #[derive(Clone)]
 pub(crate) enum Sub {
     Chatgpt(Arc<viy_codex::Subscription>),
     Claude(Arc<viy_claude::Subscription>),
+    Abliteration(Arc<viy_abliteration::Api>, viy_abliteration::Home),
 }
+
+/// How long abliteration.ai's model list is kept before it is asked
+/// again, as Codex's is.
+const ABLITERATION_CATALOG_AGE: Duration = Duration::from_secs(24 * 3600);
+
+/// How long `/backend` and `/profile` wait for an abliteration.ai balance.
+const BALANCE_WAIT: Duration = Duration::from_secs(5);
 
 impl Sub {
     fn http(&self) -> Arc<dyn HttpClient> {
         match self {
             Self::Chatgpt(sub) => Arc::clone(sub) as Arc<dyn HttpClient>,
             Self::Claude(sub) => Arc::clone(sub) as Arc<dyn HttpClient>,
+            Self::Abliteration(api, _) => Arc::clone(api) as Arc<dyn HttpClient>,
         }
     }
 
-    fn base(&self) -> &'static str {
+    fn base(&self) -> String {
         match self {
-            Self::Chatgpt(_) => viy_codex::BASE,
-            Self::Claude(_) => viy_claude::BASE,
+            Self::Chatgpt(_) => viy_codex::BASE.into(),
+            Self::Claude(_) => viy_claude::BASE.into(),
+            Self::Abliteration(api, _) => api.base().into(),
         }
     }
 
@@ -73,9 +85,44 @@ impl Sub {
         match self {
             Self::Chatgpt(sub) => sub.models().await,
             Self::Claude(_) => Ok(viy_claude::catalog()),
+            Self::Abliteration(api, home) => abliteration_models(api, home).await,
         }
     }
 }
+
+/// abliteration.ai's models: the list the profile's home keeps while it is
+/// a day old at most, else the API's (not billed), kept for next time;
+/// when the API cannot be asked, the list kept, however old.
+async fn abliteration_models(
+    api: &viy_abliteration::Api,
+    home: &viy_abliteration::Home,
+) -> Result<Catalog, String> {
+    let file = home.catalog_file();
+    let kept = || {
+        let bytes = std::fs::read(&file).ok()?;
+        viy_abliteration::parse(&serde_json::from_slice(&bytes).ok()?)
+    };
+    let fresh = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < ABLITERATION_CATALOG_AGE);
+    if fresh && let Some(catalog) = kept() {
+        return Ok(catalog);
+    }
+    match api.models().await.map_err(|f| f.message) {
+        Ok(list) => {
+            let catalog = viy_abliteration::parse(&list).ok_or("abliteration.ai lists no model")?;
+            let _ = viy_config::atomic::write_atomically(&file, &format!("{list}\n"));
+            Ok(catalog)
+        }
+        Err(why) => kept().ok_or(why),
+    }
+}
+
+/// abliteration.ai keeps this many images in a request's history at most
+/// (its images page): earlier ones go as `[image]` text.
+const ABLITERATION_IMAGES: usize = 4;
 
 /// This program, which Claude Code starts as the tool relay (`viy
 /// relay`). A viy installed again while the chat runs is the same path.
@@ -97,6 +144,9 @@ pub(crate) struct PodSide {
     /// The pod's context window as last known: the gauge's until the pod
     /// is asked again.
     window: u64,
+    /// The pod's reply budget and the images its requests carry.
+    max_tokens: i64,
+    max_images: usize,
 }
 
 impl Chat {
@@ -142,6 +192,16 @@ impl Chat {
             .to_string()
     }
 
+    /// The pod's HTTP client: the one abliteration.ai's requests go out
+    /// through.
+    fn network(&self) -> Arc<dyn HttpClient> {
+        let pod = self
+            .pod_side
+            .as_ref()
+            .map_or(&self.endpoint, |p| &p.endpoint);
+        Arc::clone(&pod.http)
+    }
+
     /// The account's client, made at first use; it stays while the chat
     /// lives or until it changes account.
     fn subscription(&mut self, account: &Account) -> Result<Sub, String> {
@@ -172,13 +232,29 @@ impl Chat {
                     home, run, relay, &id,
                 )))
             }
+            Backend::Abliteration => {
+                let home = viy_abliteration::Home::new(dir);
+                let (keys, tok) = (home.clone(), self.tok.clone());
+                let base = self
+                    .places
+                    .abliteration
+                    .clone()
+                    .unwrap_or_else(|| viy_abliteration::BASE.into());
+                let api = viy_abliteration::Api::new(
+                    self.network(),
+                    base,
+                    Arc::new(move || keys.key(&tok)),
+                    format!("viy profile login {id}"),
+                );
+                Sub::Abliteration(Arc::new(api), home)
+            }
         };
         self.subscription = Some((id, sub.clone()));
         Ok(sub)
     }
 
-    /// What the account offers: Codex's model list, fetched once a day, or
-    /// Claude Code's models.
+    /// What the account offers: Codex's model list, fetched once a day,
+    /// Claude Code's models, or abliteration.ai's list, fetched once a day.
     async fn models(&mut self, ctx: &TurnContext, account: &Account) -> Option<Catalog> {
         let listed = match self.subscription(account) {
             Ok(sub) => sub.models().await,
@@ -193,18 +269,19 @@ impl Chat {
         }
     }
 
-    /// Sends the turns to `account`'s `model` at `effort`; `window` is its
-    /// context when known (else the first turn asks).
+    /// Sends the turns to `account`'s `model` at `effort`; `known` is the
+    /// catalog's row for it, when there is one: its context (else the
+    /// first turn asks), whether it reads images, its longest reply.
     pub(crate) fn use_account(
         &mut self,
         account: &Account,
         model: &str,
         effort: &str,
-        window: Option<u64>,
+        known: Option<&Model>,
     ) -> Result<(), String> {
         let sub = self.subscription(account)?;
         let endpoint = Endpoint {
-            base: sub.base().into(),
+            base: sub.base(),
             key: String::new(),
             backend: account.backend.name().into(),
             is_vllm: false,
@@ -219,6 +296,8 @@ impl Chat {
                 is_vllm: self.settings.is_vllm,
                 touch: std::mem::replace(&mut self.touch, quiet),
                 window: self.max_model_len,
+                max_tokens: self.settings.max_tokens,
+                max_images: self.settings.max_images,
             });
             self.settings.is_vllm = false;
             self.settings.effort_field = true;
@@ -229,12 +308,39 @@ impl Chat {
         self.account = Some(account.clone());
         self.settings.model = model.to_string();
         self.settings.reasoning_effort = effort.to_string();
+        self.limit_replies(account.backend, known);
         self.server_changed();
-        if let Some(window) = window {
+        if let Some(window) = known.and_then(|m| m.context_window) {
             self.max_model_len = window;
             self.discovered = true;
         }
         Ok(())
+    }
+
+    /// The reply budget and the images of requests to `model` on
+    /// `backend` (kb d210): where the backend says how long a reply may
+    /// be (abliteration.ai), an eighth of the window at most, which leaves
+    /// the rest to the history; elsewhere the pod's, which the
+    /// subscription routes do not read. A model that does not read images
+    /// gets none, and abliteration.ai takes four.
+    fn limit_replies(&mut self, backend: Backend, model: Option<&Model>) {
+        let Some(pod) = self.pod_side.as_ref() else {
+            return;
+        };
+        self.settings.max_tokens = model
+            .and_then(|m| {
+                let window = m.context_window.unwrap_or(u64::MAX);
+                m.max_output.map(|out| out.min(window / 8))
+            })
+            .and_then(|n| i64::try_from(n).ok())
+            .unwrap_or(pod.max_tokens);
+        self.settings.max_images = if model.is_some_and(|m| !m.images) {
+            0
+        } else if backend == Backend::Abliteration {
+            pod.max_images.min(ABLITERATION_IMAGES)
+        } else {
+            pod.max_images
+        };
     }
 
     /// Sends the turns to the pod again, as they went before; the next
@@ -249,28 +355,34 @@ impl Chat {
         self.settings.reasoning_effort = pod.effort;
         self.settings.is_vllm = pod.is_vllm;
         self.settings.effort_field = false;
+        self.settings.max_tokens = pod.max_tokens;
+        self.settings.max_images = pod.max_images;
         self.touch = pod.touch;
         self.on_subscription_flag.store(false, Ordering::SeqCst);
         self.server_changed();
         self.max_model_len = pod.window;
     }
 
-    /// The context window `model` has on `account` as far as is known
-    /// without asking anyone: Claude Code's catalog, or the model list the
-    /// ChatGPT profile's home keeps, however old (a resumed chat's gauge).
-    fn known_window(&self, account: &Account, model: &str) -> Option<u64> {
+    /// `model` on `account` as far as is known without asking anyone:
+    /// Claude Code's catalog, or the model list the ChatGPT or
+    /// abliteration.ai profile's home keeps, however old (a resumed chat's
+    /// gauge).
+    fn known_model(&self, account: &Account, model: &str) -> Option<Model> {
+        let dir = Accounts::home_in(&self.places.state_dir, account);
         let catalog = match account.backend {
             Backend::Claude => viy_claude::catalog(),
             Backend::Chatgpt => {
-                let home = viy_codex::Home::new(
-                    Accounts::home_in(&self.places.state_dir, account),
-                    self.program("CODEX_BIN", "codex"),
-                );
+                let home = viy_codex::Home::new(dir, self.program("CODEX_BIN", "codex"));
                 let bytes = std::fs::read(home.catalog_file()).ok()?;
                 viy_codex::catalog::parse(&serde_json::from_slice(&bytes).ok()?)?
             }
+            Backend::Abliteration => {
+                let home = viy_abliteration::Home::new(dir);
+                let bytes = std::fs::read(home.catalog_file()).ok()?;
+                viy_abliteration::parse(&serde_json::from_slice(&bytes).ok()?)?
+            }
         };
-        catalog.get(model)?.context_window
+        catalog.get(model)
     }
 
     /// Goes where a resumed chat's log says its turns went: its profile's
@@ -311,8 +423,8 @@ impl Chat {
         let effort = effort
             .clone()
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
-        let window = self.known_window(&account, model);
-        if let Err(why) = self.use_account(&account, model, &effort, window) {
+        let known = self.known_model(&account, model);
+        if let Err(why) = self.use_account(&account, model, &effort, known.as_ref()) {
             self.use_pod();
             self.route_note = Some(format!(
                 "this chat went to {}, which cannot be reached ({why}): it is on the pod \
@@ -365,7 +477,8 @@ impl Chat {
             .cloned()
     }
 
-    /// `/backend [pod|chatgpt|claude]` (kb d208); without one, a pick.
+    /// `/backend [pod|chatgpt|claude|abliteration]` (kb d208, d210);
+    /// without one, a pick.
     pub(crate) async fn backend_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "backend", text);
         let warn = |text: String| notice(ctx, NoticeLevel::Warn, "backend", text);
@@ -384,13 +497,14 @@ impl Chat {
                 .collect();
             if backends.is_empty() {
                 return say(format!(
-                    "backend pod: {pod_model}. No subscription profile yet: viy profile add \
-                     chatgpt|claude <email> signs one in"
+                    "backend pod: {pod_model}. No profile yet: viy profile add {} <email> adds \
+                     one",
+                    Backend::names("|")
                 ));
             }
-            let width = Backend::ALL
+            let width = backends
                 .iter()
-                .map(|b| b.name().len())
+                .map(|a| a.backend.name().len())
                 .max()
                 .unwrap_or(0)
                 .max(POD.len());
@@ -431,15 +545,21 @@ impl Chat {
                 Some(a) => Some(a),
                 None => {
                     return warn(format!(
-                        "no {} profile: viy profile add {} <email> signs one in",
+                        "no {} profile: viy profile add {} <email> {}",
                         backend.title(),
-                        backend.name()
+                        backend.name(),
+                        if backend.takes_a_key() {
+                            "adds one with its API key"
+                        } else {
+                            "signs one in"
+                        }
                     ));
                 }
             }
         } else {
             return warn(format!(
-                "{arg}: a backend is pod, chatgpt or claude (/profile <email> picks the account)"
+                "{arg}: a backend is pod, chatgpt, claude or abliteration (/profile <email> picks \
+                 the account)"
             ));
         };
         let Some(account) = wanted else {
@@ -467,7 +587,7 @@ impl Chat {
                 ctx,
                 NoticeLevel::Info,
                 "profile",
-                "/profile picks a subscription's account: /backend chatgpt or /backend claude \
+                "/profile picks a profile's account: /backend chatgpt, claude or abliteration \
                  first (the pod has none)",
             );
         };
@@ -530,9 +650,11 @@ impl Chat {
         self.switch_to(ctx, "profile", &account).await;
     }
 
-    /// `/profile add <email>` (kb d208): `viy profile add <backend> <email>`
-    /// as at the terminal, what it says shown as it says it; once the
-    /// account is signed in, the turns go to it. Esc stops it.
+    /// `/profile add <email>` (kb d208, d210): `viy profile add <backend>
+    /// <email>` as at the terminal, what it says shown as it says it, what
+    /// it asks for hidden (abliteration.ai's API key and the vault's PIN)
+    /// asked in the chat's hidden-input box; once the account is signed
+    /// in, the turns go to it. Esc stops it.
     async fn add_profile(&mut self, ctx: &TurnContext, backend: Backend, email: &str) {
         let warn = |text: String| notice(ctx, NoticeLevel::Warn, "profile", text);
         if email.is_empty() {
@@ -550,15 +672,18 @@ impl Chat {
             },
         };
         let id = format!("{} {email}", backend.name());
-        notice(
-            ctx,
-            NoticeLevel::Info,
-            "profile",
-            format!("signing in {id}: the browser opens (Esc stops it)"),
-        );
+        let doing = if backend.takes_a_key() {
+            format!("adding {id}: its console opens, to make an API key there (Esc stops it)")
+        } else {
+            format!("signing in {id}: the browser opens (Esc stops it)")
+        };
+        notice(ctx, NoticeLevel::Info, "profile", doing);
         let args = ["profile", "add", backend.name(), &email, "--in-chat"];
-        match run_sign_in(ctx, &program, &args).await {
+        match run_sign_in(ctx, &program, &args, backend.takes_a_key()).await {
             Ok(true) => {}
+            Ok(false) if backend.takes_a_key() => {
+                return warn(format!("{id} was not added: the chat stays where it was"));
+            }
             Ok(false) => {
                 return warn(format!(
                     "{id} is not signed in: the chat stays where it was"
@@ -598,7 +723,7 @@ impl Chat {
         let effort = model
             .effort_for(&self.settings.reasoning_effort)
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
-        if let Err(why) = self.use_account(account, &model.slug, &effort, model.context_window) {
+        if let Err(why) = self.use_account(account, &model.slug, &effort, Some(&model)) {
             return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
         }
         self.refresh_gauge_limits(ctx);
@@ -609,17 +734,31 @@ impl Chat {
         } else {
             ""
         };
+        let left = self.balance().await.unwrap_or_default();
         notice(
             ctx,
             NoticeLevel::Info,
             what,
             format!(
-                "{what} {}: {} ({}), effort {effort}{hint}",
+                "{what} {}: {} ({}), effort {effort}{left}{hint}",
                 account.id(),
                 model.name,
                 model.slug
             ),
         );
+    }
+
+    /// `, $10.92 left` on abliteration.ai, whose turns are paid from a
+    /// balance; `None` elsewhere, or when it does not say in time.
+    async fn balance(&self) -> Option<String> {
+        let Some((_, Sub::Abliteration(api, _))) = &self.subscription else {
+            return None;
+        };
+        let left = tokio::time::timeout(BALANCE_WAIT, api.balance())
+            .await
+            .ok()?
+            .ok()?;
+        Some(format!(", ${left:.2} left"))
     }
 
     /// `/model [name]`: the subscription's model; without one, a pick.
@@ -684,7 +823,7 @@ impl Chat {
         let effort = model
             .effort_for(&self.settings.reasoning_effort)
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
-        if let Err(why) = self.use_account(&account, &model.slug, &effort, model.context_window) {
+        if let Err(why) = self.use_account(&account, &model.slug, &effort, Some(&model)) {
             return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
         }
         self.refresh_gauge_limits(ctx);
@@ -774,24 +913,54 @@ impl Chat {
 /// started may hold the streams open.
 const SIGN_IN_DRAIN: Duration = Duration::from_secs(1);
 
-/// Runs `program args` in a group of its own with stdin closed, saying each
-/// line it writes as it comes; true when it exits 0. Dropped half way (Esc),
-/// its group is killed.
-async fn run_sign_in(ctx: &TurnContext, program: &Path, args: &[&str]) -> Result<bool, String> {
+/// A line `viy profile add --in-chat` writes to ask for a secret: this,
+/// then the prompt. The chat asks it in the hidden-input box and writes
+/// the answer, a line, to its stdin (kb d210).
+pub const SECRET_ASK: &str = "\u{1e}secret ";
+
+/// Runs `program args` in a group of its own, saying each line it writes
+/// as it comes; true when it exits 0. Its stdin is closed, or with
+/// `answers` a pipe that takes the secrets it asks for ([`SECRET_ASK`]).
+/// Dropped half way (Esc), or a secret not given, its group is killed.
+async fn run_sign_in(
+    ctx: &TurnContext,
+    program: &Path,
+    args: &[&str],
+    answers: bool,
+) -> Result<bool, String> {
     use tokio::io::AsyncBufReadExt as _;
+    use tokio::io::AsyncWriteExt as _;
     let mut child = tokio::process::Command::new(program)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if answers {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
         .map_err(|e| format!("could not start {}: {e}", program.display()))?;
     let mut group = Group(child.id().and_then(|p| i32::try_from(p).ok()));
-    let say = |line: &str| {
+    let mut stdin = child.stdin.take();
+    // True when a secret it asked for was not given.
+    let mut say = async |line: &str| -> bool {
+        if let Some(prompt) = line.strip_prefix(SECRET_ASK) {
+            let given = ctx.ask_secret(prompt.trim()).await;
+            let written = match (given, stdin.as_mut()) {
+                (Some(secret), Some(pipe)) => {
+                    let line = format!("{}\n", secret.expose());
+                    pipe.write_all(line.as_bytes()).await.is_ok() && pipe.flush().await.is_ok()
+                }
+                _ => false,
+            };
+            return !written;
+        }
         if let Some(line) = sign_in_line(line) {
             notice(ctx, NoticeLevel::Info, "profile", line);
         }
+        false
     };
     let mut out = child
         .stdout
@@ -806,23 +975,30 @@ async fn run_sign_in(ctx: &TurnContext, program: &Path, args: &[&str]) -> Result
             tokio::select! {
                 line = async { out.as_mut()?.next_line().await.ok().flatten() }, if out.is_some() => {
                     match line {
-                        Some(line) => say(&line),
+                        Some(line) => if say(&line).await { return true },
                         None => out = None,
                     }
                 }
                 line = async { err.as_mut()?.next_line().await.ok().flatten() }, if err.is_some() => {
                     match line {
-                        Some(line) => say(&line),
+                        Some(line) => if say(&line).await { return true },
                         None => err = None,
                     }
                 }
             }
         }
+        false
     });
     let mut read = false;
     let status = loop {
         tokio::select! {
-            () = &mut reading, if !read => read = true,
+            refused = &mut reading, if !read => {
+                read = true;
+                if refused {
+                    // `group` kills it on the way out.
+                    return Ok(false);
+                }
+            }
             status = child.wait() => break status,
         }
     };

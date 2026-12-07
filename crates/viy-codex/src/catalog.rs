@@ -42,6 +42,8 @@ pub fn parse(list: &Value) -> Option<Catalog> {
                     default_effort: m["default_reasoning_level"].as_str().map(str::to_string),
                     context_window: window,
                     listed: m["visibility"].as_str() == Some("list"),
+                    images: true,
+                    max_output: None,
                     slug,
                 },
             ))

@@ -11,6 +11,8 @@ fn model(slug: &str, listed: bool) -> Model {
         default_effort: Some("high".into()),
         context_window: Some(1000),
         listed,
+        images: true,
+        max_output: None,
     }
 }
 

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/viy",
+    "crates/viy-abliteration",
     "crates/viy-agent",
     "crates/viy-claude",
     "crates/viy-codex",
@@ -33,6 +34,7 @@ repository = "https://github.com/gubidonius/viy"
 
 [workspace.dependencies]
 # Internal
+viy-abliteration = { path = "crates/viy-abliteration", version = "0.3.0" }
 viy-agent = { path = "crates/viy-agent", version = "0.3.0" }
 viy-claude = { path = "crates/viy-claude", version = "0.3.0" }
 viy-codex = { path = "crates/viy-codex", version = "0.3.0" }

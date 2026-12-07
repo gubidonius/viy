@@ -370,8 +370,8 @@ async fn profile_switches_between_the_accounts_on_the_backend() {
     assert_eq!(
         said(&events(&mut d)),
         [
-            "/profile picks a subscription's account: /backend chatgpt or /backend claude first \
-          (the pod has none)"
+            "/profile picks a profile's account: /backend chatgpt, claude or abliteration first \
+             (the pod has none)"
         ]
     );
     d.chat.command(&d.ctx, "/backend chatgpt").await;
@@ -416,8 +416,8 @@ async fn profile_switches_between_the_accounts_on_the_backend() {
         said(&events(&mut d)),
         [
             "no ChatGPT profile nobody@z.com: /profile add nobody@z.com signs it in",
-            "work@y.com: a backend is pod, chatgpt or claude (/profile <email> picks the account)",
-            "chatgpt work@y.com: a backend is pod, chatgpt or claude (/profile <email> picks the \
+            "work@y.com: a backend is pod, chatgpt, claude or abliteration (/profile <email> picks the account)",
+            "chatgpt work@y.com: a backend is pod, chatgpt, claude or abliteration (/profile <email> picks the \
              account)",
         ]
     );
@@ -494,7 +494,7 @@ async fn profile_add_signs_in_and_goes_to_the_account() {
     d.chat.places.viy = Some(fake_viy(bin.path(), state.path(), true));
     // On the pod: nothing runs.
     d.chat.command(&d.ctx, "/profile add new@z.com").await;
-    assert!(said(&events(&mut d))[0].starts_with("/profile picks a subscription's account"));
+    assert!(said(&events(&mut d))[0].starts_with("/profile picks a profile's account"));
     d.chat.command(&d.ctx, "/backend chatgpt").await;
     events(&mut d);
     d.chat.command(&d.ctx, "/profile add").await;
@@ -675,8 +675,8 @@ async fn backend_without_profiles_says_how_to_add_one() {
     assert_eq!(
         said(&events(&mut d)),
         [
-            "backend pod: m. No subscription profile yet: viy profile add chatgpt|claude <email> \
-             signs one in"
+            "backend pod: m. No profile yet: viy profile add chatgpt|claude|abliteration <email> \
+             adds one"
         ]
     );
     d.chat.command(&d.ctx, "/backend chatgpt").await;
@@ -831,4 +831,255 @@ async fn model_on_claude_takes_its_aliases_and_full_ids() {
     d.chat
         .follow_route(Some(&claude("me@c.com", "claude-opus-5-5", "max")));
     assert_eq!(d.chat.route(), claude("me@c.com", "claude-opus-5-5", "max"));
+}
+
+/// abliteration.ai's models as its `GET /v1/models` lists them (kb f222),
+/// less what the route does not read.
+fn abliteration_models() -> Value {
+    let model = |id: &str, name: &str, window: u64, output: u64, images: bool| {
+        let kinds = if images {
+            json!(["text", "image"])
+        } else {
+            json!(["text"])
+        };
+        json!({"id": id, "display_name": name, "context_length": window,
+               "max_output_length": output, "input_modalities": kinds, "is_ready": true,
+               "pricing": {"prompt": "0.000001", "completion": "0.000002"}})
+    };
+    json!({"object": "list", "data": [
+        model("abliterated-model", "Abliterated Model", 262_144, 262_134, true),
+        model("abliterated-model-large-v2", "Abliterated Large v2", 1_000_000, 999_990, false),
+        model("abliterated-model-large-flash", "Abliterated Large Flash", 1_048_576, 262_144, true),
+    ]})
+}
+
+/// Makes `email` an abliteration.ai profile in the registry `state`
+/// holds, its home naming the tok entry `abliteration-<email>` and
+/// keeping a fresh model list.
+fn abliteration_profile(state: &std::path::Path, email: &str, listed: bool) {
+    let me = Account {
+        backend: Backend::Abliteration,
+        email: email.into(),
+        plan: None,
+    };
+    let mut accounts = Accounts::load(state).unwrap();
+    if listed {
+        accounts.insert(me.clone()).unwrap();
+        accounts.save().unwrap();
+    }
+    let home = viy_abliteration::Home::new(accounts.home(&me));
+    std::fs::create_dir_all(&home.dir).unwrap();
+    home.set_vault(&viy_abliteration::vault_name(email))
+        .unwrap();
+    std::fs::write(home.catalog_file(), abliteration_models().to_string()).unwrap();
+}
+
+/// The chat's abliteration.ai is its mock server, and its tok a fake that
+/// holds `ak_test` for anyone.
+fn abliteration_rig(d: &mut Direct, bin: &std::path::Path) {
+    write_script(
+        &bin.join("tok"),
+        "case \"$1\" in\n  list) echo 'abliteration-me@a.com  $X  open (no PIN to read)'\n        \
+         echo 'abliteration-new@a.com  $Y  open (no PIN to read)' ;;\n  get) echo ak_test ;;\nesac\n",
+    );
+    d.chat.tok = viy_config::vault::Tok::with_env([("PATH".into(), bin.as_os_str().to_owned())]);
+    d.chat.places.abliteration = Some(d.mock.uri());
+}
+
+/// kb d210: `/backend abliteration` sends the turns to abliteration.ai's
+/// API with the profile's key, the effort as a field, and the model's own
+/// reply budget and images; the pod's come back with the pod.
+#[tokio::test]
+async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
+    let (mut d, state) = rig();
+    let bin = ScratchDir::new("route-abliteration").unwrap();
+    abliteration_profile(state.path(), "me@a.com", true);
+    abliteration_rig(&mut d, bin.path());
+    let pod = (d.chat.settings.max_tokens, d.chat.settings.max_images);
+    d.chat.command(&d.ctx, "/backend abliteration").await;
+    let seen = events(&mut d);
+    // The mock has no balance to give: none is said.
+    assert_eq!(
+        said(&seen),
+        ["backend abliteration me@a.com: Abliterated Large Flash \
+             (abliterated-model-large-flash), effort high (/profile, /model, /effort; /backend \
+             pod goes back)"]
+    );
+    let shown = efforts(&seen).pop().unwrap();
+    assert_eq!(
+        (shown.backend.as_deref(), shown.model.as_deref()),
+        (Some("abliteration"), Some("abliterated-model-large-flash"))
+    );
+    assert_eq!(d.chat.max_model_len, 1_048_576);
+    // An eighth of the window: the rest is the history's.
+    assert_eq!(d.chat.settings.max_tokens, 131_072);
+    assert_eq!(d.chat.settings.max_images, pod.1.min(4));
+    d.send("hi").await;
+    let body = d
+        .mock
+        .chat_bodies()
+        .into_iter()
+        .find(|b| b["stream"] == true)
+        .unwrap();
+    assert_eq!(body["model"], "abliterated-model-large-flash");
+    assert_eq!(body["reasoning_effort"], "high");
+    assert_eq!(body["max_tokens"], 131_072);
+    assert!(body.get("top_k").is_none() && body.get("chat_template_kwargs").is_none());
+    let sent = d
+        .mock
+        .requests()
+        .into_iter()
+        .find(|r| r.path == "/v1/chat/completions")
+        .unwrap();
+    assert_eq!(sent.header("authorization"), Some("Bearer ak_test"));
+    // A model that reads no images gets none.
+    d.chat
+        .command(&d.ctx, "/model abliterated-model-large-v2")
+        .await;
+    assert_eq!(d.chat.settings.max_images, 0);
+    assert_eq!(d.chat.settings.max_tokens, 125_000);
+    assert_eq!(d.chat.settings.reasoning_effort, "high");
+    d.chat.command(&d.ctx, "/backend pod").await;
+    assert_eq!(
+        (d.chat.settings.max_tokens, d.chat.settings.max_images),
+        pod
+    );
+    // A resumed chat takes the window and budget from the list the home
+    // keeps.
+    d.chat.follow_route(Some(&Route {
+        backend: "abliteration".into(),
+        profile: Some("me@a.com".into()),
+        model: Some("abliterated-model".into()),
+        effort: Some("xhigh".into()),
+    }));
+    assert!(d.chat.on_subscription());
+    assert_eq!(d.chat.max_model_len, 262_144);
+    assert_eq!(d.chat.settings.max_tokens, 32_768);
+}
+
+/// `line` with each secret the chat asks for answered in turn (`None`:
+/// none given); the prompts and the events.
+async fn with_secrets(
+    d: &mut Direct,
+    line: &str,
+    answers: Vec<Option<&'static str>>,
+) -> (Vec<String>, Vec<EventMsg>) {
+    let (ctx, mut rx) = TurnContext::attended_detached();
+    let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+    let answering = {
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let (mut prompts, mut seen) = (Vec::new(), Vec::new());
+            let mut answers = answers.into_iter();
+            let mut done = false;
+            loop {
+                let event = if done {
+                    rx.try_recv().ok()
+                } else {
+                    tokio::select! {
+                        event = rx.recv() => event,
+                        _ = &mut stopped => {
+                            done = true;
+                            rx.try_recv().ok()
+                        }
+                    }
+                };
+                let Some(event) = event else {
+                    break;
+                };
+                if let EventMsg::SecretRequest(q) = &event.msg {
+                    prompts.push(q.prompt.clone());
+                    let answer = answers.next().flatten().map(viy_protocol::Secret::new);
+                    ctx.answer_secret(&q.question_id, answer);
+                }
+                seen.push(event.msg);
+            }
+            (prompts, seen)
+        })
+    };
+    d.chat.command(&ctx, line).await;
+    let _ = stop.send(());
+    tokio::time::timeout(std::time::Duration::from_secs(10), answering)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// kb d210: on abliteration.ai, `/profile add` asks for the key and the
+/// vault's PIN in the hidden-input box and hands them to `viy profile
+/// add` on its stdin; one not given stops it, and nothing is added.
+#[tokio::test]
+async fn profile_add_on_abliteration_takes_the_key_and_pin_hidden() {
+    let (mut d, state) = rig();
+    let bin = ScratchDir::new("route-abliteration-add").unwrap();
+    abliteration_profile(state.path(), "me@a.com", true);
+    abliteration_profile(state.path(), "new@a.com", false);
+    abliteration_rig(&mut d, bin.path());
+    let mut accounts = Accounts::load(state.path()).unwrap();
+    accounts
+        .insert(Account {
+            backend: Backend::Abliteration,
+            email: "new@a.com".into(),
+            plan: None,
+        })
+        .unwrap();
+    let after = ScratchDir::new("route-abliteration-after").unwrap();
+    let mut listed = Accounts::load(after.path()).unwrap();
+    for a in accounts.all() {
+        listed.insert(a.clone()).unwrap();
+    }
+    listed.save().unwrap();
+    let got = bin.path().join("got");
+    let viy = bin.path().join("viy");
+    write_script(
+        &viy,
+        &format!(
+            "echo \"asked: $*\"\nprintf '\\036secret abliteration.ai API key for new@a.com: \\n'\n\
+             read key || exit 1\nprintf '\\036secret tok PIN: \\n'\nread pin || exit 1\n\
+             echo \"$key $pin\" > '{got}'\ncp '{after}' '{state}'\n\
+             echo 'abliteration new@a.com: key works'\n",
+            got = got.display(),
+            after = Accounts::file(after.path()).display(),
+            state = Accounts::file(state.path()).display(),
+        ),
+    );
+    d.chat.places.viy = Some(viy);
+    d.chat.command(&d.ctx, "/backend abliteration").await;
+    events(&mut d);
+    // Stopped at the PIN: nothing is added.
+    let (prompts, seen) =
+        with_secrets(&mut d, "/profile add new@a.com", vec![Some("ak_new"), None]).await;
+    assert_eq!(
+        prompts,
+        ["abliteration.ai API key for new@a.com:", "tok PIN:"]
+    );
+    assert_eq!(
+        said(&seen),
+        [
+            "adding abliteration new@a.com: its console opens, to make an API key there (Esc \
+             stops it)",
+            "asked: profile add abliteration new@a.com --in-chat",
+            "abliteration new@a.com was not added: the chat stays where it was",
+        ]
+    );
+    assert!(!got.exists());
+    assert_eq!(d.chat.route().profile.as_deref(), Some("me@a.com"));
+    // Both given: added, and the turns go there.
+    let (_, seen) = with_secrets(
+        &mut d,
+        "/profile add new@a.com",
+        vec![Some("ak_new"), Some("1234567890")],
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(&got).unwrap(),
+        "ak_new 1234567890\n"
+    );
+    let said = said(&seen);
+    assert_eq!(said[2], "abliteration new@a.com: key works");
+    assert!(
+        said[3].starts_with("profile abliteration new@a.com: Abliterated Large Flash"),
+        "{said:?}"
+    );
+    assert_eq!(d.chat.route().profile.as_deref(), Some("new@a.com"));
 }

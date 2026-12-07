@@ -37,7 +37,7 @@ fn the_popup_shows_arguments_and_help() {
 }
 
 /// `/profile` offers the emails the chat gives for it and `add `, which
-/// waits for the email to be typed; `/backend` its three (kb d208).
+/// waits for the email to be typed; `/backend` its four (kb d208, d210).
 #[test]
 fn profile_completes_the_chats_emails() {
     let emails = |command: &str| match command {
@@ -63,7 +63,7 @@ fn profile_completes_the_chats_emails() {
             .into_iter()
             .map(|c| c.label)
             .collect::<Vec<_>>(),
-        ["pod", "chatgpt", "claude"]
+        ["pod", "chatgpt", "claude", "abliteration"]
     );
     let profile = &completions("/prof")[0];
     assert_eq!(

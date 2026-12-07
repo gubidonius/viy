@@ -149,6 +149,10 @@ impl Settings {
         }
         if self.effort_field {
             body["reasoning_effort"] = json!(LEAST_EFFORT);
+            // The reasoning counts toward the reply's tokens on
+            // abliteration.ai's models, which think however little the
+            // effort (kb d210); the subscription routes do not read it.
+            body["max_tokens"] = json!(TITLE_TOKENS_THINKING);
         }
         body
     }
@@ -158,6 +162,9 @@ impl Settings {
 /// without the trace) where the effort is a field; a model without it
 /// thinks at its default.
 const LEAST_EFFORT: &str = "low";
+
+/// A title request's reply budget where the model thinks first.
+const TITLE_TOKENS_THINKING: i64 = 2048;
 
 /// The first `n` characters of `text`.
 fn chars(text: &str, n: usize) -> String {

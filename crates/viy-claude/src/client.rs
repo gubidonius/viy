@@ -844,6 +844,8 @@ pub fn catalog() -> Catalog {
                 default_effort: Some(DEFAULT_EFFORT.into()),
                 context_window: Some(WINDOW),
                 listed: true,
+                images: true,
+                max_output: None,
             }
         })
         .collect();

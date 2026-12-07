@@ -10,6 +10,7 @@
 //! pages with `$BROWSER` (Claude Code 2.1.337, kb f220).
 
 use std::io;
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -65,6 +66,43 @@ impl PrivateBrowser {
             name: name.unwrap_or_else(|| exec[0].clone()),
             exec,
         })
+    }
+
+    /// The command that opens `page` in a private window: the action's,
+    /// its field codes filled in.
+    pub(crate) fn command(&self, page: &str) -> Vec<String> {
+        let mut words = Vec::new();
+        let mut placed = false;
+        for word in &self.exec {
+            match word.as_str() {
+                "%u" | "%U" | "%f" | "%F" => {
+                    words.push(page.to_string());
+                    placed = true;
+                }
+                w if w.len() == 2 && w.starts_with('%') => {}
+                w => words.push(w.replace("%%", "%")),
+            }
+        }
+        if !placed {
+            words.push(page.to_string());
+        }
+        words
+    }
+
+    /// Opens `page` in a private window, not waiting for the browser.
+    pub fn open(&self, page: &str) -> io::Result<()> {
+        let words = self.command(page);
+        let (program, args) = words
+            .split_first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no command"))?;
+        std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map(drop)
     }
 
     /// Writes into `dir` a program that opens the page it is given in a

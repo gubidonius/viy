@@ -130,9 +130,9 @@ pub const COMMANDS: &[Command] = &[
     cmd("stats", "", "last response timing", &[]),
     cmd(
         "backend",
-        "[pod|chatgpt|claude]",
-        "send the turns to the pod or a subscription",
-        &["pod", "chatgpt", "claude"],
+        "[pod|chatgpt|claude|abliteration]",
+        "send the turns to the pod, a subscription or abliteration.ai",
+        &["pod", "chatgpt", "claude", "abliteration"],
     ),
     cmd(
         "profile",

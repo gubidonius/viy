@@ -1,11 +1,13 @@
 //! Subscription accounts, the profiles `viy profile` manages and `/profile`
-//! picks on the backend `/backend` picks (kb d205, d207, d208). An account is one signed-in subscription on one
-//! backend, known by the backend and its email and by nothing else: no
+//! picks on the backend `/backend` picks (kb d205, d207, d208, d210). An
+//! account is one signed-in subscription, or one pay-per-use API key, on
+//! one backend, known by the backend and its email and by nothing else: no
 //! name of its own, so `claude me@x.com` is always the same account. Its
 //! home folder is the backend's program's config folder (CODEX_HOME,
 //! CLAUDE_CONFIG_DIR): its sign-in lives there, kept by that program, and
-//! is never read here. The list is `accounts.json` in viy's state folder;
-//! the homes are `accounts/<backend>/<email>/` beside it.
+//! is never read here; an abliteration.ai home names the tok entry that
+//! holds its key. The list is `accounts.json` in viy's state folder; the
+//! homes are `accounts/<backend>/<email>/` beside it.
 //!
 //! (Not the model profiles of [`crate::profiles`], which pick the pod's
 //! model.)
@@ -28,16 +30,20 @@ pub enum Backend {
     Chatgpt,
     /// Claude, through Claude Code run headless (kb d206).
     Claude,
+    /// abliteration.ai's API, paid per token from a prepaid balance, with
+    /// a project API key (kb d210).
+    Abliteration,
 }
 
 impl Backend {
-    pub const ALL: [Self; 2] = [Self::Chatgpt, Self::Claude];
+    pub const ALL: [Self; 3] = [Self::Chatgpt, Self::Claude, Self::Abliteration];
 
-    /// As typed and kept: `chatgpt`, `claude`.
+    /// As typed and kept: `chatgpt`, `claude`, `abliteration`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Chatgpt => "chatgpt",
             Self::Claude => "claude",
+            Self::Abliteration => "abliteration",
         }
     }
 
@@ -46,7 +52,19 @@ impl Backend {
         match self {
             Self::Chatgpt => "ChatGPT",
             Self::Claude => "Claude",
+            Self::Abliteration => "abliteration.ai",
         }
+    }
+
+    /// Its accounts are API keys, not sign-ins: added with a key, billed
+    /// per token.
+    pub fn takes_a_key(self) -> bool {
+        self == Self::Abliteration
+    }
+
+    /// The names, as a usage line lists them: `chatgpt|claude|abliteration`.
+    pub fn names(separator: &str) -> String {
+        Self::ALL.map(Self::name).join(separator)
     }
 
     pub fn parse(text: &str) -> Option<Self> {

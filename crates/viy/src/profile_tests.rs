@@ -22,8 +22,7 @@ fn as_email(email: &str, plan: &str) -> Whoami {
     Whoami {
         email: Some(email.into()),
         plan: Some(plan.into()),
-        ends: None,
-        renew: false,
+        ..Whoami::default()
     }
 }
 
@@ -53,19 +52,17 @@ fn home(state: &Path, backend: Backend, email: &str) -> PathBuf {
 }
 
 impl Programs for Fake {
-    fn login(
-        &self,
-        backend: Backend,
-        home: &Path,
-        email: &str,
-        device_auth: bool,
-    ) -> Result<(), Failure> {
+    fn login(&self, backend: Backend, home: &Path, email: &str, how: &How) -> Result<(), Failure> {
         assert!(home.is_dir(), "the home exists before the sign-in");
         assert_eq!(leaf(home), email, "the home is named for the email");
         self.calls.lock().unwrap().push(format!(
             "login {} {email}{}",
             backend.name(),
-            if device_auth { " --device-auth" } else { "" }
+            if how.device_auth {
+                " --device-auth"
+            } else {
+                ""
+            }
         ));
         let who = self
             .next
@@ -114,6 +111,7 @@ fn add(backend: &str, email: &str) -> Option<ProfileAction> {
         backend: backend.into(),
         email: email.into(),
         device_auth: false,
+        vault: None,
         in_chat: false,
     })
 }
@@ -217,7 +215,7 @@ fn list_remove_login_and_default() {
     assert!(
         act(None, state, &fake)
             .unwrap()
-            .starts_with("no profiles: viy profile add chatgpt <email>")
+            .starts_with("no profiles: viy profile add chatgpt|claude|abliteration <email>")
     );
     act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
     act(add("chatgpt", "work@y.com"), state, &fake).unwrap();
@@ -236,7 +234,7 @@ fn list_remove_login_and_default() {
         act(None, state, &fake).unwrap(),
         "* chatgpt  me@x.com    pro   signed in\n\
          \x20 chatgpt  work@y.com  plus  signed out (viy profile login chatgpt work@y.com signs in)\n\
-         (* what /backend chatgpt or /backend claude takes)\n"
+         (* what /backend <backend> takes)\n"
     );
     let default = |backend: &str, email: &str| {
         Some(ProfileAction::Default {
@@ -274,6 +272,7 @@ fn list_remove_login_and_default() {
         backend: "chatgpt".into(),
         email: "me@x.com".into(),
         device_auth: true,
+        vault: None,
     });
     act(login, state, &fake).unwrap();
     assert_eq!(fake.calls(), ["login chatgpt me@x.com --device-auth"]);
@@ -286,7 +285,7 @@ fn list_remove_login_and_default() {
         act(None, state, &fake).unwrap(),
         "* chatgpt  me@x.com  plus  signed in as other@z.com, not as this profile \
          (viy profile login chatgpt me@x.com signs in again)\n\
-         (* what /backend chatgpt or /backend claude takes)\n"
+         (* what /backend <backend> takes)\n"
     );
 }
 
@@ -348,10 +347,18 @@ fn chatgpt_signs_in_with_codex_in_the_profiles_home() {
     let home = scratch.path().join("accounts").join("chatgpt");
     make_home(&home).unwrap();
     installed
-        .login(Backend::Chatgpt, &home, "me@x.com", false)
+        .login(Backend::Chatgpt, &home, "me@x.com", &How::default())
         .unwrap();
     installed
-        .login(Backend::Chatgpt, &home, "me@x.com", true)
+        .login(
+            Backend::Chatgpt,
+            &home,
+            "me@x.com",
+            &How {
+                device_auth: true,
+                ..How::default()
+            },
+        )
         .unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join("config.toml")).unwrap(),
@@ -411,7 +418,7 @@ fn claude_signs_in_with_claude_code_in_the_profiles_home() {
     make_home(&home).unwrap();
     assert_eq!(installed.whoami(Backend::Claude, &home), Ok(None));
     installed
-        .login(Backend::Claude, &home, "me@c.com", false)
+        .login(Backend::Claude, &home, "me@c.com", &How::default())
         .unwrap();
     assert_eq!(
         installed.whoami(Backend::Claude, &home),
@@ -419,7 +426,7 @@ fn claude_signs_in_with_claude_code_in_the_profiles_home() {
             email: Some("me@c.com".into()),
             plan: Some("max".into()),
             ends: Some("ends between 2099-01-01 and 2099-01-04".into()),
-            renew: false,
+            ..Whoami::default()
         }))
     );
     // Claude Code opened claude.ai with a private window's opener, gone
@@ -545,9 +552,9 @@ fn add_claude_says_how_to_choose_and_undoes_another_account() {
     let said = act(None, state, &fake).unwrap();
     assert_eq!(
         said,
-        "* claude   me@c.com   max   signed in, ends between 2027-01-01 and 2027-01-04\n\
-         \x20 claude   two@c.com  plus  signed in\n\
-         (* what /backend chatgpt or /backend claude takes)\n"
+        "* claude  me@c.com   max   signed in, ends between 2027-01-01 and 2027-01-04\n\
+         \x20 claude  two@c.com  plus  signed in\n\
+         (* what /backend <backend> takes)\n"
     );
 }
 
@@ -584,6 +591,7 @@ fn add_in_a_chat_ends_with_the_sign_in() {
             backend: "chatgpt".into(),
             email: "me@x.com".into(),
             device_auth: false,
+            vault: None,
             in_chat: true,
         }),
         scratch.path(),
@@ -591,4 +599,226 @@ fn add_in_a_chat_ends_with_the_sign_in() {
     )
     .unwrap();
     assert_eq!(said, "chatgpt me@x.com: signed in\n");
+}
+
+/// kb d210: an abliteration.ai profile is a key, said to work with what
+/// is left to spend; one that does not work says how to give it another.
+#[test]
+fn an_abliteration_profile_is_a_key_and_its_balance() {
+    let scratch = ScratchDir::new("profile-abliteration").unwrap();
+    let state = scratch.path();
+    let fake = Fake::default();
+    *fake.next.lock().unwrap() = Some(Some(Whoami {
+        balance: Some(10.923_68),
+        ..Whoami::default()
+    }));
+    let said = act(add("abliteration", "me@a.com"), state, &fake).unwrap();
+    assert_eq!(
+        said,
+        "abliteration me@a.com: key works, $10.92 left: in a chat on abliteration.ai, /profile \
+         me@a.com sends the turns there\n"
+    );
+    assert_eq!(fake.calls(), ["login abliteration me@a.com"]);
+    fake.set(
+        home(state, Backend::Chatgpt, "me@x.com"),
+        as_email("me@x.com", "plus"),
+    );
+    act(add("chatgpt", "me@x.com"), state, &fake).unwrap();
+    fake.calls();
+    assert_eq!(
+        act(None, state, &fake).unwrap(),
+        "* abliteration  me@a.com        key works, $10.92 left\n\
+         * chatgpt       me@x.com  plus  signed in\n\
+         (* what /backend <backend> takes)\n"
+    );
+    // A key that stopped working: add takes a new one.
+    fake.who
+        .lock()
+        .unwrap()
+        .remove(&home(state, Backend::Abliteration, "me@a.com"));
+    assert!(act(None, state, &fake).unwrap().contains(
+        "me@a.com        no working key (viy profile login abliteration me@a.com gives it one)"
+    ));
+    *fake.next.lock().unwrap() = Some(None);
+    let failed = act(add("abliteration", "me@a.com"), state, &fake).unwrap_err();
+    assert_eq!(
+        failed.message(),
+        Some("the key does not work: nothing was added")
+    );
+}
+
+/// A fake tok for [`take_key`]: `list` shows `abliteration-ai` open;
+/// `get` answers its key; `add` writes its argv, TOK_PIN and the value it
+/// read to LOG.
+const TOK: &str = r#"#!/bin/sh
+case "$1" in
+  list) echo "abliteration-ai   $ABLITERATION_AI   open (no PIN to read)" ;;
+  get) echo ak_adopted ;;
+  add) read value; echo "$* pin=$TOK_PIN value=$value" >> LOG ;;
+esac
+"#;
+
+struct KeyRig {
+    scratch: ScratchDir,
+    tok: Tok,
+    home: PathBuf,
+}
+
+fn key_rig() -> KeyRig {
+    let scratch = ScratchDir::new("profile-take-key").unwrap();
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let log = scratch.path().join("tok.log");
+    std::fs::write(
+        bin.join("tok"),
+        TOK.replace("LOG", &log.display().to_string()),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("tok"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let tok = Tok::with_env([("PATH".into(), bin.into_os_string())]);
+    let home = scratch.path().join("me@a.com");
+    make_home(&home).unwrap();
+    KeyRig { scratch, tok, home }
+}
+
+impl KeyRig {
+    fn take(
+        &self,
+        how: &How,
+        replies: Vec<viy_testkit::http::Reply>,
+        answers: &[&str],
+    ) -> (
+        Result<(), Failure>,
+        Vec<String>,
+        Vec<String>,
+        Vec<viy_http::Request>,
+    ) {
+        let http = Arc::new(viy_testkit::http::FakeHttp::new(replies));
+        let mut answers = answers.iter().map(|a| (*a).to_string());
+        let mut asked = Vec::new();
+        let mut said = Vec::new();
+        let keys = Keys {
+            tok: &self.tok,
+            http: Arc::clone(&http) as Arc<dyn HttpClient>,
+            base: "https://api.example.test",
+        };
+        let done = take_key(
+            &self.home,
+            "me@a.com",
+            how,
+            &keys,
+            &mut |prompt| {
+                asked.push(prompt.to_string());
+                answers.next().ok_or_else(|| "nothing was given".into())
+            },
+            &mut |line| said.push(line.to_string()),
+        );
+        (done, asked, said, http.sent())
+    }
+
+    fn tok_log(&self) -> String {
+        std::fs::read_to_string(self.scratch.path().join("tok.log")).unwrap_or_default()
+    }
+
+    fn noted(&self) -> Option<String> {
+        viy_abliteration::Home::new(&self.home).vault().unwrap()
+    }
+}
+
+fn credits() -> viy_testkit::http::Reply {
+    viy_testkit::http::Reply::answer(200, r#"{"data":{"total_credits":11.0,"total_usage":0.5}}"#)
+}
+
+#[test]
+fn a_new_abliteration_key_is_checked_then_kept_in_the_vault() {
+    let rig = key_rig();
+    let (done, asked, said, sent) =
+        rig.take(&How::default(), vec![credits()], &["ak_new", "1234567890"]);
+    done.unwrap();
+    assert_eq!(
+        asked,
+        [
+            "abliteration.ai API key for me@a.com (ak_..., not shown): ",
+            "tok PIN, to keep the key in the vault (not shown): ",
+        ]
+    );
+    assert_eq!(
+        said,
+        [
+            "abliteration.ai takes the key: $10.50 left",
+            "kept in the vault as abliteration-me@a.com (open: viy reads it without the PIN)",
+        ]
+    );
+    // Checked with the balance, which is not billed.
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].url, "https://api.example.test/v1/credits");
+    assert_eq!(sent[0].header_value("authorization"), Some("Bearer ak_new"));
+    // The PIN in tok's environment, the key on its stdin: neither in argv.
+    assert_eq!(
+        rig.tok_log(),
+        "add abliteration-me@a.com --open pin=1234567890 value=ak_new\n"
+    );
+    assert_eq!(rig.noted().as_deref(), Some("abliteration-me@a.com"));
+    let file = std::fs::read_to_string(rig.home.join("key.json")).unwrap();
+    assert!(!file.contains("ak_new"), "{file}");
+}
+
+#[test]
+fn a_key_that_is_not_one_or_is_refused_is_not_kept() {
+    let rig = key_rig();
+    let (done, asked, _, sent) = rig.take(&How::default(), Vec::new(), &["1234567890"]);
+    assert_eq!(
+        done.unwrap_err().message(),
+        Some(
+            "that is not an abliteration.ai project API key (one starts with ak_): nothing was kept"
+        )
+    );
+    assert_eq!(asked.len(), 1);
+    assert!(sent.is_empty());
+    let refused = viy_testkit::http::Reply::answer(
+        401,
+        r#"{"error": {"type": "auth_error", "message": "Invalid API key"}}"#,
+    );
+    let (done, asked, _, _) = rig.take(&How::default(), vec![refused], &["ak_bad", "1234567890"]);
+    assert!(
+        done.unwrap_err()
+            .message()
+            .unwrap()
+            .starts_with("abliteration.ai refused the API key (Invalid API key)"),
+    );
+    // The PIN was not asked for, and nothing went to the vault.
+    assert_eq!(asked.len(), 1);
+    assert_eq!(rig.tok_log(), "");
+    assert_eq!(rig.noted(), None);
+}
+
+#[test]
+fn vault_takes_an_open_entry_the_vault_holds_already() {
+    let rig = key_rig();
+    let how = How {
+        vault: Some("abliteration-ai".into()),
+        ..How::default()
+    };
+    let (done, asked, said, sent) = rig.take(&how, vec![credits()], &[]);
+    done.unwrap();
+    assert!(asked.is_empty());
+    assert_eq!(
+        said,
+        ["abliteration.ai takes the key in abliteration-ai: $10.50 left"]
+    );
+    assert_eq!(
+        sent[0].header_value("authorization"),
+        Some("Bearer ak_adopted")
+    );
+    assert_eq!(rig.tok_log(), "");
+    assert_eq!(rig.noted().as_deref(), Some("abliteration-ai"));
+    let missing = How {
+        vault: Some("nope".into()),
+        ..How::default()
+    };
+    let (done, _, _, _) = rig.take(&missing, Vec::new(), &[]);
+    assert_eq!(
+        done.unwrap_err().message(),
+        Some("the vault has no token named nope")
+    );
 }
