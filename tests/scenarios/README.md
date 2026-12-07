@@ -55,7 +55,8 @@ scenario with build tools off. Keep stream text ASCII: fakellm's
   (`<data>/rpctl/toolbox` and `<data>/viy/toolbox`), each a folder of
   files; the file named as the tool is made executable.
 - `steps`: in order; a `user` line goes through a turn, a `command` through
-  the slash-command handler. Before the first step the driver does what
+  the slash-command handler. A `user` step may carry `images`, a list of
+  image file paths attached to that turn as a pasted image is (viy only). Before the first step the driver does what
   `rp chat` does at startup: GET /v1/models and, with build tools on, the
   tool-parser preflight.
 - `approvals`: the answers to the approver's questions, in the order asked;

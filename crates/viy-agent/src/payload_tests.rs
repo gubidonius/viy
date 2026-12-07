@@ -58,6 +58,16 @@ fn the_chatgpt_route_gets_the_effort_as_a_field() {
     assert_eq!(title["reasoning_effort"], "low");
     // Room to think first (kb d210).
     assert_eq!(title["max_tokens"], 2048);
+    // abliteration.ai's models think at `low` too: its route sends `none`.
+    s.least_effort = "none";
+    assert_eq!(
+        s.payload(&[], &[], Tools::Auto, false)["reasoning_effort"],
+        "none"
+    );
+    assert_eq!(
+        s.title_body(&json!({"role": "user", "content": "q"}), "a")["reasoning_effort"],
+        "none"
+    );
     assert!(
         settings(&[])
             .payload(&[], &[], Tools::Auto, true)
@@ -340,8 +350,11 @@ fn a_request_carries_the_last_four_images() {
         ]
     );
     assert_eq!(msgs[0]["content"][0], image("data:,1"));
+    // None at all: the model is told it cannot see them (kb d210).
     let none = settings(&[("MAX_IMAGES_PER_PROMPT", "0")]).payload(&msgs, &[], Tools::Auto, true);
-    assert_eq!(none["messages"][4]["content"], json!([text, text]));
+    let omitted = json!({"type": "text",
+                         "text": "[image content omitted because you do not support image input]"});
+    assert_eq!(none["messages"][4]["content"], json!([omitted, omitted]));
     assert!(
         Settings::from_config(
             &{

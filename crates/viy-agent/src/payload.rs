@@ -53,6 +53,11 @@ pub struct Settings {
     /// Whether the server reads `reasoning_effort` at the top of the body,
     /// as OpenAI's API names it: the ChatGPT route (kb d204).
     pub effort_field: bool,
+    /// Where the effort is a field, the one a request that should not
+    /// think much sends (a title, a reply without the trace): `low`, or
+    /// `none` on abliteration.ai, whose models think at `low` too: 2048
+    /// tokens of reasoning and no title on Abliterated Model (kb d210).
+    pub least_effort: &'static str,
     pub max_tokens: i64,
     /// The images a request carries at most (`MAX_IMAGES_PER_PROMPT`, kb
     /// d191), on every engine.
@@ -82,6 +87,7 @@ impl Settings {
             top_k: number(cfg, "TOP_K", "20")?,
             reasoning_effort: cfg.get("REASONING_EFFORT").unwrap_or("medium").to_string(),
             effort_field: false,
+            least_effort: LEAST_EFFORT,
             max_tokens: number(cfg, "MAX_TOKENS", "4096")?,
             max_images: number(cfg, "MAX_IMAGES_PER_PROMPT", "4")?,
         })
@@ -118,7 +124,7 @@ impl Settings {
             body["reasoning_effort"] = json!(if think {
                 self.reasoning_effort.as_str()
             } else {
-                LEAST_EFFORT
+                self.least_effort
             });
         }
         if !specs.is_empty() && tools != Tools::Omit {
@@ -148,7 +154,7 @@ impl Settings {
             body["chat_template_kwargs"] = json!({"enable_thinking": false});
         }
         if self.effort_field {
-            body["reasoning_effort"] = json!(LEAST_EFFORT);
+            body["reasoning_effort"] = json!(self.least_effort);
             // The reasoning counts toward the reply's tokens on
             // abliteration.ai's models, which think however little the
             // effort (kb d210); the subscription routes do not read it.
@@ -161,7 +167,7 @@ impl Settings {
 /// The effort of a request that should not think much (a title, a reply
 /// without the trace) where the effort is a field; a model without it
 /// thinks at its default.
-const LEAST_EFFORT: &str = "low";
+pub const LEAST_EFFORT: &str = "low";
 
 /// A title request's reply budget where the model thinks first.
 const TITLE_TOKENS_THINKING: i64 = 2048;
@@ -276,8 +282,12 @@ pub fn with_valid_tool_args(msgs: &[Value]) -> Vec<Value> {
 /// At most `keep` images in `msgs`, the ones nearest the end (kb d191):
 /// an earlier image goes as `[image]` text, and so does one not given as a
 /// data URL (an older chat's `/image <url>`, which the pod would fetch).
-/// Only the request changes; the saved chat keeps every image.
+/// With `keep` 0 (a model that reads no images) the text says so, in
+/// Codex's words: Large v2 given `[image]` named three colours it never saw
+/// (bench s2, 2026-12-06; kb d210). Only the request changes; the saved
+/// chat keeps every image.
 pub fn limit_images(msgs: &mut [Value], keep: usize) {
+    let shown = if keep == 0 { NO_IMAGE_INPUT } else { "[image]" };
     let mut left = keep;
     for m in msgs.iter_mut().rev() {
         let Some(parts) = m.get_mut("content").and_then(Value::as_array_mut) else {
@@ -293,11 +303,15 @@ pub fn limit_images(msgs: &mut [Value], keep: usize) {
             if data && left > 0 {
                 left -= 1;
             } else {
-                *part = json!({"type": "text", "text": "[image]"});
+                *part = json!({"type": "text", "text": shown});
             }
         }
     }
 }
+
+/// An image in a request to a model that reads none: Codex's
+/// `UnsupportedMedia::IMAGE` text.
+pub const NO_IMAGE_INPUT: &str = "[image content omitted because you do not support image input]";
 
 /// `msgs` without the `thought` marks, which are for /resume, not the
 /// server.

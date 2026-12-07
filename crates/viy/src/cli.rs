@@ -277,6 +277,10 @@ pub enum DevCommand {
         /// reasoning, tool calls.
         #[arg(long)]
         rounds: Option<std::path::PathBuf>,
+        /// abliteration.ai's API, without `/v1`, in place of the real one:
+        /// a fake that stands in for it (bench/abliteration's dry runs).
+        #[arg(long, value_name = "URL")]
+        abliteration_base: Option<String>,
     },
     /// Opens the chat in viy's terminal UI against a model server, with
     /// viy's own config and build tools off (they come with phase 4); the

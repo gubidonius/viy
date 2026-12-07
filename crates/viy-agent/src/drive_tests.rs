@@ -82,8 +82,8 @@ fn the_parity_scenarios_parse() {
     assert_eq!(
         plain.steps,
         [
-            Step::User("What is a haiku? One sentence, please.".into()),
-            Step::User("Now write one about rain on a tin roof.".into()),
+            Step::User("What is a haiku? One sentence, please.".into(), Vec::new()),
+            Step::User("Now write one about rain on a tin roof.".into(), Vec::new()),
         ]
     );
     assert!(plain.approvals.is_empty());
@@ -96,6 +96,20 @@ fn a_malformed_scenario_says_where() {
     assert_eq!(
         Scenario::from_json(&json!({"steps": [{"user": "a", "command": "/b"}]})),
         Err("step 0: needs one of \"user\" or \"command\"".into())
+    );
+    assert_eq!(
+        Scenario::from_json(&json!({"steps": [{"command": "/b", "images": ["a.png"]}]})),
+        Err("step 0: only a \"user\" step takes \"images\"".into())
+    );
+    assert_eq!(
+        Scenario::from_json(&json!({"steps": [{"user": "a", "images": "a.png"}]})),
+        Err("step 0: \"images\" is not a list".into())
+    );
+    assert_eq!(
+        Scenario::from_json(&json!({"steps": [{"user": "a", "images": ["a.png"]}]}))
+            .unwrap()
+            .steps,
+        [Step::User("a".into(), vec!["a.png".into()])]
     );
     assert_eq!(
         Scenario::from_json(&json!({"approvals": [{"question": "q", "answer": "yes"}]})),

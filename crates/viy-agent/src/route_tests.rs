@@ -914,6 +914,9 @@ async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
     // An eighth of the window: the rest is the history's.
     assert_eq!(d.chat.settings.max_tokens, 131_072);
     assert_eq!(d.chat.settings.max_images, pod.1.min(4));
+    // A title thinks as little as the API lets it: Abliterated Model spent
+    // 2048 tokens thinking at `low` and gave no title (bench s1, 2026-12-06).
+    assert_eq!(d.chat.settings.least_effort, "none");
     d.send("hi").await;
     let body = d
         .mock
@@ -944,6 +947,7 @@ async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
         (d.chat.settings.max_tokens, d.chat.settings.max_images),
         pod
     );
+    assert_eq!(d.chat.settings.least_effort, "low");
     // A resumed chat takes the window and budget from the list the home
     // keeps.
     d.chat.follow_route(Some(&Route {

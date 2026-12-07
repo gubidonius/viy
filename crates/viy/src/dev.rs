@@ -108,6 +108,7 @@ pub fn run(
             dir,
             live,
             rounds,
+            abliteration_base,
         } => drive_scenario(
             scenario,
             url,
@@ -115,6 +116,7 @@ pub fn run(
             dir.as_deref(),
             *live,
             rounds.as_deref(),
+            abliteration_base.as_deref(),
             paths,
             base,
             out,
@@ -247,6 +249,7 @@ fn drive_scenario(
     dir: Option<&Path>,
     live: bool,
     rounds: Option<&Path>,
+    abliteration: Option<&str>,
     paths: &Paths,
     base: Config,
     out: &mut (dyn Write + Send),
@@ -264,7 +267,15 @@ fn drive_scenario(
         .map_err(|e| Failure::from(e.to_string()))?;
     let (run, today, session) = runtime.block_on(async {
         let start = start_dir(dir)?;
-        let mut chat = chat(&cfg, url, Arc::clone(&http), paths, &start, true)?;
+        let mut chat = chat_with(
+            &cfg,
+            url,
+            Arc::clone(&http),
+            paths,
+            &start,
+            true,
+            abliteration,
+        )?;
         if let Some(net) = drive::scenario_web(url, &value, http).map_err(Failure::from)? {
             chat.set_web_net(net);
         }
@@ -592,6 +603,20 @@ pub(crate) fn chat(
     start: &Path,
     saved: bool,
 ) -> Result<Chat, Failure> {
+    chat_with(cfg, url, http, paths, start, saved, None)
+}
+
+/// [`chat`], with abliteration.ai's API at `abliteration` (`None`: the
+/// real one).
+fn chat_with(
+    cfg: &Config,
+    url: &str,
+    http: Arc<dyn HttpClient>,
+    paths: &Paths,
+    start: &Path,
+    saved: bool,
+    abliteration: Option<&str>,
+) -> Result<Chat, Failure> {
     let backend = Backend::resolve(cfg)?;
     let endpoint = Endpoint {
         base: url.trim_end_matches('/').to_string(),
@@ -639,7 +664,7 @@ pub(crate) fn chat(
         ),
         claude_run: None,
         viy: None,
-        abliteration: None,
+        abliteration: abliteration.map(|base| base.trim_end_matches('/').to_string()),
     };
     let sessions = Sessions::new(paths.sessions_dir(), Arc::new(SystemTimeProvider));
     let paths = paths.clone();

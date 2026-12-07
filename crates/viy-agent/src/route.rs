@@ -334,6 +334,11 @@ impl Chat {
             })
             .and_then(|n| i64::try_from(n).ok())
             .unwrap_or(pod.max_tokens);
+        self.settings.least_effort = if backend == Backend::Abliteration {
+            "none"
+        } else {
+            crate::payload::LEAST_EFFORT
+        };
         self.settings.max_images = if model.is_some_and(|m| !m.images) {
             0
         } else if backend == Backend::Abliteration {
@@ -355,6 +360,7 @@ impl Chat {
         self.settings.reasoning_effort = pod.effort;
         self.settings.is_vllm = pod.is_vllm;
         self.settings.effort_field = false;
+        self.settings.least_effort = crate::payload::LEAST_EFFORT;
         self.settings.max_tokens = pod.max_tokens;
         self.settings.max_images = pod.max_images;
         self.touch = pod.touch;

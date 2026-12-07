@@ -45,7 +45,9 @@ use crate::engine::Engine;
 /// One step of a scenario.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    User(String),
+    /// A user turn, with the image files its `images` attach (as a
+    /// pasted or dropped image is).
+    User(String, Vec<std::path::PathBuf>),
     Command(String),
 }
 
@@ -72,8 +74,20 @@ impl Scenario {
             .enumerate()
             .map(|(i, step)| {
                 let text = |key| step.get(key).and_then(Value::as_str).map(str::to_string);
+                let images = match step.get("images") {
+                    None => Vec::new(),
+                    Some(Value::Array(paths)) => paths
+                        .iter()
+                        .map(|p| p.as_str().map(std::path::PathBuf::from))
+                        .collect::<Option<_>>()
+                        .ok_or_else(|| format!("step {i}: \"images\" holds a non-string"))?,
+                    Some(_) => return Err(format!("step {i}: \"images\" is not a list")),
+                };
                 match (text("user"), text("command")) {
-                    (Some(user), None) => Ok(Step::User(user)),
+                    (Some(user), None) => Ok(Step::User(user, images)),
+                    (None, Some(_)) if !images.is_empty() => {
+                        Err(format!("step {i}: only a \"user\" step takes \"images\""))
+                    }
                     (None, Some(command)) => Ok(Step::Command(command)),
                     _ => Err(format!("step {i}: needs one of \"user\" or \"command\"")),
                 }
@@ -120,9 +134,12 @@ pub async fn drive(engine: &mut Engine, scenario: &Scenario) -> Drive {
     let mut approvals = scenario.approvals.iter();
     for step in &scenario.steps {
         let op = match step {
-            Step::User(text) => Op::UserTurn {
+            Step::User(text, images) => Op::UserTurn {
                 text: text.clone(),
-                images: Vec::new(),
+                images: images
+                    .iter()
+                    .map(|path| viy_protocol::ImageInput::File { path: path.clone() })
+                    .collect(),
             },
             Step::Command(text) => Op::Command { text: text.clone() },
         };
