@@ -115,6 +115,23 @@ fn the_subscription_route_is_named() {
             "{line}"
         );
     }
+    // kb d211: picked before it had a profile.
+    s.event(
+        &EventMsg::EffortChanged(EffortChangedEvent {
+            effort: "high".into(),
+            backend: Some("abliteration".into()),
+            profile: None,
+            model: None,
+        }),
+        now,
+    );
+    let line = s.line(Counts::default(), 120, now);
+    assert!(
+        text(&line).starts_with("⏵⏵ auto │ Abliteration │ no profile │ effort high"),
+        "{}",
+        text(&line)
+    );
+    assert_eq!(colour(&line, "no profile"), Some(Color::Yellow));
     s.event(&route("medium", None), now);
     let shown = text(&s.line(Counts::default(), 120, now));
     assert!(

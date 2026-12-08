@@ -235,8 +235,10 @@ impl Status {
         if let Some(route) = &self.route {
             // Who answers: kept as long as "no pod" is on the pod route.
             items.push(Item::new(6, route.label(), Style::new().cyan()));
-            if let Some(profile) = &route.profile {
-                items.push(Item::new(4, profile.clone(), Style::new().cyan()));
+            match &route.profile {
+                Some(profile) => items.push(Item::new(4, profile.clone(), Style::new().cyan())),
+                // Picked before it had a profile: a turn waits (kb d208).
+                None => items.push(Item::new(7, "no profile".into(), Style::new().yellow())),
             }
         }
         if let Some(effort) = &self.effort {

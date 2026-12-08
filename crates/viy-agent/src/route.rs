@@ -2,9 +2,12 @@
 //! profile's account (`viy profile`): ChatGPT through the Codex app-server
 //! ([`viy_codex`]), Claude through Claude Code run headless
 //! ([`viy_claude`]), abliteration.ai's API on a pay-per-use key
-//! ([`viy_abliteration`]). `/backend` picks the backend, `/profile` the
-//! account on it (kb d208), `/model` and `/effort` the account's model and
-//! how hard it thinks. The choice is the chat's: kept in its log, so
+//! ([`viy_abliteration`]). `/backend` picks the backend, a GPU rental's
+//! pod (RunPod, Nebius) or a subscription, `/profile` the account on it
+//! (kb d208), `/model` and `/effort` the account's model and how hard it
+//! thinks. A subscription can be picked before it has a profile: the chat
+//! is on it with none, and a turn waits, with a warning, until `/profile`
+//! gives it one. The choice is the chat's: kept in its log, so
 //! `/resume` and `/fork` go on where it was, and `/new` keeps it; a chat
 //! that never chose is on the pod.
 //!
@@ -43,6 +46,47 @@ use crate::sessions::Route;
 use crate::stream::Endpoint;
 
 pub const POD: &str = "pod";
+
+/// What `/backend` offers (kb d208): a GPU rental's pod, the rental
+/// machine-wide (`viy provider`), or a subscription.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Pod(&'static str),
+    Sub(Backend),
+}
+
+impl Choice {
+    /// Every one, in the order `/backend` lists them.
+    fn all() -> Vec<Self> {
+        viy_config::Rental::NAMES
+            .into_iter()
+            .map(Self::Pod)
+            .chain(Backend::ALL.into_iter().map(Self::Sub))
+            .collect()
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Pod(rental) => rental,
+            Self::Sub(backend) => backend.name(),
+        }
+    }
+
+    fn parse(arg: &str) -> Option<Self> {
+        Self::all()
+            .into_iter()
+            .find(|c| c.name().eq_ignore_ascii_case(arg))
+    }
+}
+
+/// `runpod, nebius, chatgpt, claude or abliteration`.
+fn choice_names() -> String {
+    let names: Vec<&str> = Choice::all().into_iter().map(Choice::name).collect();
+    match names.split_last() {
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
 
 /// The pod's efforts (`/effort` on the pod, rp's).
 const POD_EFFORTS: [&str; 3] = ["xhigh", "medium", "low"];
@@ -160,22 +204,66 @@ impl Chat {
         self.account.as_ref().filter(|_| self.on_subscription())
     }
 
+    /// The subscription the turns go to, with a profile or without one
+    /// yet; `None` on the pod.
+    pub fn sub_backend(&self) -> Option<Backend> {
+        self.account()
+            .map(|a| a.backend)
+            .or(self.bare.filter(|_| self.on_subscription()))
+    }
+
+    /// Why a turn cannot go now: the chat is on a subscription with no
+    /// profile, or on one that is no longer a profile (kb d208). Said
+    /// instead, the line given back.
+    pub fn missing_profile(&self) -> Option<String> {
+        let backend = self.sub_backend()?;
+        let Some(account) = self.account() else {
+            return Some(format!(
+                "not sent: no {} profile on this chat: /profile add <email> adds one, \
+                 /profile picks one (/backend picks another backend)",
+                backend.title()
+            ));
+        };
+        let gone = self
+            .accounts()
+            .is_ok_and(|accounts| accounts.get(backend, &account.email).is_none());
+        gone.then(|| {
+            format!(
+                "not sent: {} is no longer a profile (viy profile lists them): /profile picks \
+                 another, /profile add <email> adds one",
+                account.id()
+            )
+        })
+    }
+
     /// Where the turns go, as the log keeps it.
     pub fn route(&self) -> Route {
-        match self.account() {
-            Some(account) => Route {
+        match (self.account(), self.sub_backend()) {
+            (Some(account), _) => Route {
                 backend: account.backend.name().into(),
                 profile: Some(account.email.clone()),
                 model: Some(self.settings.model.clone()),
                 effort: Some(self.settings.reasoning_effort.clone()),
             },
-            None => Route {
+            (None, Some(backend)) => Route {
+                backend: backend.name().into(),
+                profile: None,
+                model: None,
+                effort: None,
+            },
+            (None, None) => Route {
                 backend: POD.into(),
                 profile: None,
                 model: None,
                 effort: None,
             },
         }
+    }
+
+    /// The GPU rental the pod commands use now, machine-wide.
+    fn rental(&self) -> &'static str {
+        viy_config::Rental::load_in(&self.places.config_dir)
+            .map_or("runpod", |rental| rental.name())
     }
 
     fn accounts(&self) -> Result<Accounts, String> {
@@ -280,13 +368,45 @@ impl Chat {
         known: Option<&Model>,
     ) -> Result<(), String> {
         let sub = self.subscription(account)?;
-        let endpoint = Endpoint {
+        self.leave_pod(Endpoint {
             base: sub.base(),
             key: String::new(),
             backend: account.backend.name().into(),
             is_vllm: false,
             http: sub.http(),
-        };
+        });
+        self.account = Some(account.clone());
+        self.bare = None;
+        self.settings.model = model.to_string();
+        self.settings.reasoning_effort = effort.to_string();
+        self.limit_replies(account.backend, known);
+        self.server_changed();
+        if let Some(window) = known.and_then(|m| m.context_window) {
+            self.max_model_len = window;
+            self.discovered = true;
+        }
+        Ok(())
+    }
+
+    /// Puts the chat on `backend` with no profile yet (kb d208): nothing
+    /// is sent until `/profile` gives it one ([`Self::missing_profile`]).
+    pub(crate) fn use_backend(&mut self, backend: Backend) {
+        let http = self.network();
+        self.leave_pod(Endpoint {
+            base: String::new(),
+            key: String::new(),
+            backend: backend.name().into(),
+            is_vllm: false,
+            http,
+        });
+        self.account = None;
+        self.bare = Some(backend);
+        self.server_changed();
+    }
+
+    /// Sends the requests to `endpoint`, keeping the pod's side to go back
+    /// to when the chat is still on the pod.
+    fn leave_pod(&mut self, endpoint: Endpoint) {
         if self.pod_side.is_none() {
             let quiet: Touch = Arc::new(|| {});
             self.pod_side = Some(PodSide {
@@ -305,16 +425,6 @@ impl Chat {
         } else {
             self.endpoint = endpoint;
         }
-        self.account = Some(account.clone());
-        self.settings.model = model.to_string();
-        self.settings.reasoning_effort = effort.to_string();
-        self.limit_replies(account.backend, known);
-        self.server_changed();
-        if let Some(window) = known.and_then(|m| m.context_window) {
-            self.max_model_len = window;
-            self.discovered = true;
-        }
-        Ok(())
     }
 
     /// The reply budget and the images of requests to `model` on
@@ -352,6 +462,7 @@ impl Chat {
     /// turn asks it for its address and context, and until then the
     /// gauge shows the context it had.
     pub(crate) fn use_pod(&mut self) {
+        self.bare = None;
         let Some(pod) = self.pod_side.take() else {
             return;
         };
@@ -393,10 +504,21 @@ impl Chat {
 
     /// Goes where a resumed chat's log says its turns went: its profile's
     /// email, or the backend's default for a log from before profiles were
-    /// their emails (kb d207). A profile that is gone leaves the chat on
-    /// the pod, with a note to say so.
+    /// their emails (kb d207); a subscription with no profile, as it was
+    /// left (kb d208). A profile that is gone leaves the chat on the pod,
+    /// with a note to say so.
     pub(crate) fn follow_route(&mut self, route: Option<&Route>) {
         self.route_note = None;
+        if let Some(Route {
+            backend,
+            profile: None,
+            model: None,
+            ..
+        }) = route
+            && let Some(backend) = Backend::parse(backend)
+        {
+            return self.use_backend(backend);
+        }
         let Some(Route {
             backend,
             profile,
@@ -467,7 +589,7 @@ impl Chat {
         let account = self.account();
         ctx.emit(EventMsg::EffortChanged(EffortChangedEvent {
             effort: self.settings.reasoning_effort.clone(),
-            backend: account.map(|a| a.backend.name().to_string()),
+            backend: self.sub_backend().map(|b| b.name().to_string()),
             profile: account.map(|a| a.email.clone()),
             model: account.map(|_| self.settings.model.clone()),
         }));
@@ -483,8 +605,12 @@ impl Chat {
             .cloned()
     }
 
-    /// `/backend [pod|chatgpt|claude|abliteration]` (kb d208, d210);
-    /// without one, a pick.
+    /// `/backend [runpod|nebius|chatgpt|claude|abliteration]` (kb d208,
+    /// d210); without one, a pick of all of them, the pods marked. A
+    /// rental's pod puts the chat on the pod, and a rental other than the
+    /// machine's starts `/provider <rental>`, which may ask to stop the
+    /// pod on the other one. A subscription takes its profile as
+    /// [`Self::profile_for`] says, or puts the chat on it with none.
     pub(crate) async fn backend_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "backend", text);
         let warn = |text: String| notice(ctx, NoticeLevel::Warn, "backend", text);
@@ -492,95 +618,121 @@ impl Chat {
             Ok(accounts) => accounts,
             Err(why) => return warn(why),
         };
-        let wanted = if arg.is_empty() {
+        let rental = self.rental();
+        let choice = if arg.is_empty() {
             let pod_model = self
                 .pod_side
                 .as_ref()
                 .map_or(self.settings.model.as_str(), |p| p.model.as_str());
-            // Every backend, a profile-less one with how to add one: a
-            // backend missing from the list reads as one viy lacks.
-            let backends: Vec<(Backend, Option<Account>)> = Backend::ALL
-                .into_iter()
-                .map(|b| (b, self.profile_for(&accounts, b)))
-                .collect();
-            if backends.iter().all(|(_, a)| a.is_none()) {
-                return say(format!(
-                    "backend pod: {pod_model}. No profile yet: viy profile add {} <email> adds \
-                     one",
-                    Backend::names("|")
-                ));
-            }
-            let width = backends
+            let choices = Choice::all();
+            let width = choices.iter().map(|c| c.name().len()).max().unwrap_or(0);
+            let options = choices
                 .iter()
-                .map(|(b, _)| b.name().len())
-                .max()
-                .unwrap_or(0)
-                .max(POD.len());
-            let mut options = vec![format!(
-                "{POD:<width$}  {pod_model}: the tools and the pod commands"
-            )];
-            for (b, a) in &backends {
-                let Some(a) = a else {
-                    options.push(format!(
-                        "{:<width$}  no profile: viy profile add {} <email>",
-                        b.name(),
-                        b.name()
-                    ));
-                    continue;
-                };
-                let mut line = format!("{:<width$}  {}", b.name(), a.email);
-                if let Some(plan) = &a.plan {
-                    line.push_str(&format!(" ({plan})"));
-                }
-                let more = accounts.on(a.backend).count().saturating_sub(1);
-                if more > 0 {
-                    line.push_str(&format!(", {more} more (/profile)"));
-                }
-                options.push(line);
-            }
-            let now = self
-                .account()
-                .and_then(|now| backends.iter().position(|(b, _)| *b == now.backend))
-                .map_or(0, |n| n + 1);
-            let now = u32::try_from(now).unwrap_or(0);
+                .map(|&c| {
+                    let what = match c {
+                        Choice::Pod(_) => format!("pod: {pod_model}"),
+                        Choice::Sub(b) => match self.profile_for(&accounts, b) {
+                            None => "no profile yet (/profile add <email> once on it)".into(),
+                            Some(a) => {
+                                let mut line = a.email.clone();
+                                if let Some(plan) = &a.plan {
+                                    line.push_str(&format!(" ({plan})"));
+                                }
+                                let more = accounts.on(b).count().saturating_sub(1);
+                                if more > 0 {
+                                    line.push_str(&format!(", {more} more (/profile)"));
+                                }
+                                line
+                            }
+                        },
+                    };
+                    format!("{:<width$}  {what}", c.name())
+                })
+                .collect();
+            let now = match self.sub_backend() {
+                Some(b) => Choice::Sub(b),
+                None => Choice::Pod(rental),
+            };
+            let at = choices.iter().position(|c| *c == now).unwrap_or(0);
+            let at = u32::try_from(at).unwrap_or(0);
             match ctx
-                .ask(&Question::pick("send the turns where?", options, now))
+                .ask(&Question::pick("send the turns where?", options, at))
                 .await
             {
-                Answer::Pick(0) => None,
-                Answer::Pick(n) => match backends.get(n as usize - 1) {
-                    Some((_, Some(a))) => Some(a.clone()),
-                    Some((b, None)) => return warn(no_profile(*b)),
+                Answer::Pick(n) => match choices.get(n as usize) {
+                    Some(c) => *c,
                     None => return,
                 },
                 _ => return,
             }
-        } else if arg.eq_ignore_ascii_case(POD) {
-            None
-        } else if let Some(backend) = Backend::parse(arg) {
-            match self.profile_for(&accounts, backend) {
-                Some(a) => Some(a),
-                None => return warn(no_profile(backend)),
-            }
         } else {
-            return warn(format!(
-                "{arg}: a backend is pod, chatgpt, claude or abliteration (/profile <email> picks \
-                 the account)"
-            ));
+            match Choice::parse(arg) {
+                Some(c) => c,
+                None => {
+                    return warn(format!(
+                        "{arg}: a backend is {} (/profile <email> picks the account)",
+                        choice_names()
+                    ));
+                }
+            }
         };
-        let Some(account) = wanted else {
-            if self.on_subscription() {
-                self.use_pod();
+        let backend = match choice {
+            Choice::Pod(wanted) => {
+                if self.on_subscription() {
+                    self.use_pod();
+                    self.refresh_gauge_limits(ctx);
+                    self.save_route(ctx);
+                }
+                self.announce_effort(ctx);
+                say(format!(
+                    "backend {wanted} (pod): {}, effort {}",
+                    self.settings.model, self.settings.reasoning_effort
+                ));
+                if wanted != rental {
+                    say(format!(
+                        "the pod commands go from {rental} to {wanted}: /provider {wanted}"
+                    ));
+                    self.rental_wanted = Some(wanted);
+                }
+                return;
+            }
+            Choice::Sub(backend) => backend,
+        };
+        match self.profile_for(&accounts, backend) {
+            Some(account) => self.switch_to(ctx, "backend", &account).await,
+            None => {
+                self.use_backend(backend);
                 self.refresh_gauge_limits(ctx);
                 self.save_route(ctx);
+                self.announce_effort(ctx);
+                warn(format!(
+                    "backend {}: no profile yet: /profile add <email> {} (nothing is sent \
+                     until it has one)",
+                    backend.name(),
+                    if backend.takes_a_key() {
+                        "adds one with its API key"
+                    } else {
+                        "signs one in"
+                    }
+                ));
             }
-            self.announce_effort(ctx);
-            return say(format!(
-                "backend pod: {}, effort {}",
-                self.settings.model, self.settings.reasoning_effort
-            ));
-        };
-        self.switch_to(ctx, "backend", &account).await;
+        }
+    }
+
+    /// What `/model` and `/effort` say on a subscription with no profile
+    /// yet: the model list is the profile's.
+    pub(crate) fn no_profile_yet(&self) -> Option<String> {
+        let backend = self.sub_backend().filter(|_| self.account().is_none())?;
+        Some(format!(
+            "no {} profile on this chat yet: /profile add <email> adds one",
+            backend.title()
+        ))
+    }
+
+    /// The rental `/backend` picked that the machine is not on: the chat's
+    /// engine starts `/provider <rental>` for it, as typed.
+    pub fn take_rental_wanted(&mut self) -> Option<&'static str> {
+        self.rental_wanted.take()
     }
 
     /// `/profile [<email>|add <email>]` (kb d208): the account the turns go
@@ -588,16 +740,16 @@ impl Chat {
     /// and goes to it. The pod has no profiles.
     pub(crate) async fn profile_command(&mut self, ctx: &TurnContext, arg: &str) {
         let warn = |text: String| notice(ctx, NoticeLevel::Warn, "profile", text);
-        let Some(now) = self.account().cloned() else {
+        let Some(backend) = self.sub_backend() else {
             return notice(
                 ctx,
                 NoticeLevel::Info,
                 "profile",
                 "/profile picks a profile's account: /backend chatgpt, claude or abliteration \
-                 first (the pod has none)",
+                 first (a pod has none)",
             );
         };
-        let backend = now.backend;
+        let now = self.account().cloned();
         if let Some(rest) = arg.strip_prefix("add")
             && (rest.is_empty() || rest.starts_with(char::is_whitespace))
         {
@@ -611,8 +763,13 @@ impl Chat {
             let mine: Vec<Account> = accounts.on(backend).cloned().collect();
             if mine.is_empty() {
                 return warn(format!(
-                    "no {} profile now: /profile add <email> signs one in",
-                    backend.title()
+                    "no {} profile yet: /profile add <email> {}",
+                    backend.title(),
+                    if backend.takes_a_key() {
+                        "adds one with its API key"
+                    } else {
+                        "signs one in"
+                    }
                 ));
             }
             let options = mine
@@ -622,9 +779,8 @@ impl Chat {
                     None => a.email.clone(),
                 })
                 .collect();
-            let at = mine
-                .iter()
-                .position(|a| a.is(backend, &now.email))
+            let at = now
+                .and_then(|now| mine.iter().position(|a| a.is(backend, &now.email)))
                 .unwrap_or(0);
             let question = Question::pick(
                 format!(
@@ -736,7 +892,7 @@ impl Chat {
         self.save_route(ctx);
         self.announce_effort(ctx);
         let hint = if what == "backend" {
-            " (/profile, /model, /effort; /backend pod goes back)"
+            " (/profile, /model, /effort; /backend picks another)"
         } else {
             ""
         };
@@ -769,6 +925,9 @@ impl Chat {
 
     /// `/model [name]`: the subscription's model; without one, a pick.
     pub(crate) async fn model_command(&mut self, ctx: &TurnContext, arg: &str) {
+        if let Some(why) = self.no_profile_yet() {
+            return notice(ctx, NoticeLevel::Warn, "model", why);
+        }
         let Some(account) = self.account().cloned() else {
             let text = if arg.is_empty() {
                 format!(
@@ -847,6 +1006,9 @@ impl Chat {
     /// subscription the model's own, and without one a pick.
     pub(crate) async fn effort_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "effort", text);
+        if let Some(why) = self.no_profile_yet() {
+            return notice(ctx, NoticeLevel::Warn, "effort", why);
+        }
         let Some(account) = self.account().cloned() else {
             if POD_EFFORTS.contains(&arg) {
                 self.settings.reasoning_effort = arg.to_string();
@@ -1019,20 +1181,6 @@ async fn run_sign_in(
 /// control characters, and without Claude Code's prompt for a code typed
 /// in, which the chat has no way to answer (`/profile add` signs in
 /// through the browser only). `None` when nothing is left.
-/// What `/backend` says of a backend with no profile.
-fn no_profile(backend: Backend) -> String {
-    format!(
-        "no {} profile: viy profile add {} <email> {}",
-        backend.title(),
-        backend.name(),
-        if backend.takes_a_key() {
-            "adds one with its API key"
-        } else {
-            "signs one in"
-        }
-    )
-}
-
 fn sign_in_line(line: &str) -> Option<String> {
     let mut text = String::new();
     let mut chars = line.chars().peekable();

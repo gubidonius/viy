@@ -1314,6 +1314,11 @@ impl Chat {
 
     /// `/compact [full] [focus]`.
     pub(crate) async fn compact_command(&mut self, ctx: &TurnContext, arg: &str) {
+        // A summary is a request: none without a profile (kb d208).
+        if let Some(why) = self.missing_profile() {
+            let why = why.replacen("not sent", "/compact", 1);
+            return notice(ctx, NoticeLevel::Warn, "compact", why);
+        }
         self.compact(ctx, arg, false, &[]).await;
     }
 

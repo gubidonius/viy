@@ -159,6 +159,12 @@ pub struct Chat {
     subscription: Option<(String, route::Sub)>,
     /// The subscription account the turns go to while `pod_side` is set.
     account: Option<viy_config::accounts::Account>,
+    /// The subscription the turns go to while `pod_side` is set and it has
+    /// no profile yet (kb d208).
+    bare: Option<viy_config::accounts::Backend>,
+    /// A GPU rental `/backend` picked that the machine is not on, for the
+    /// engine to start `/provider` with.
+    rental_wanted: Option<&'static str>,
     /// What a resumed chat's route could not follow, said once.
     route_note: Option<String>,
     /// Whether the turns go to a subscription, for [`ChatTurns`] between
@@ -426,6 +432,8 @@ impl Chat {
             pod_side: None,
             subscription: None,
             account: None,
+            bare: None,
+            rental_wanted: None,
             route_note: None,
             on_subscription_flag: Arc::default(),
             messages: Vec::new(),
@@ -2475,12 +2483,17 @@ impl Turns for ChatTurns {
 
     fn admit(self: Arc<Self>, ctx: TurnContext) -> BoxFuture<'static, Result<(), String>> {
         Box::pin(async move {
+            // A subscription with no profile, or a profile gone: nothing to
+            // send to (kb d208).
+            if self.on_subscription.load(Ordering::SeqCst) {
+                return match self.with_chat(|chat| chat.missing_profile()).flatten() {
+                    Some(why) => Err(why),
+                    None => Ok(()),
+                };
+            }
             let Some(server) = self.server.clone() else {
                 return Ok(());
             };
-            if self.on_subscription.load(Ordering::SeqCst) {
-                return Ok(());
-            }
             let ready = server.ready().await?;
             self.with_chat(|chat| chat.connect(&ctx, ready));
             Ok(())
@@ -2529,10 +2542,30 @@ impl Turns for ChatTurns {
             {
                 self.with_chat(|chat| chat.connect(&ctx, ready));
             }
+            let mut rental = None;
             if let Some(mut lease) = Lease::take(&self, &ctx)
                 && let Some(chat) = lease.chat.as_mut()
             {
                 chat.command(&ctx, &text).await;
+                rental = chat.take_rental_wanted();
+            }
+            // `/backend nebius` on RunPod (or the other way): the rental
+            // switch is the pod commands' own, with its questions (kb d208).
+            if let Some(rental) = rental {
+                let started = self
+                    .server
+                    .clone()
+                    .is_some_and(|server| server.command(&ctx, "provider", rental));
+                if !started {
+                    notice(
+                        &ctx,
+                        NoticeLevel::Warn,
+                        "no_pod_commands",
+                        "/provider: this chat talks to the address it was given; viy chat runs \
+                         the pod commands"
+                            .to_string(),
+                    );
+                }
             }
         })
     }

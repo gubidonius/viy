@@ -57,12 +57,14 @@ const HELP: &str = "  /help              show this
   /effort [xhigh|medium|low]  how hard the model thinks (default medium); on
                      a subscription the model's own levels, no argument
                      picks one
-  /backend [pod|chatgpt|claude|abliteration]  send the turns to the pod,
-                     to a subscription, or to abliteration.ai (paid per
-                     token): the profile the chat is on there, else that
-                     backend's default (viy profile adds one); the same
-                     tools and safeguards. No argument picks one. The chat
-                     keeps it
+  /backend [runpod|nebius|chatgpt|claude|abliteration]  where the turns
+                     go: a pod on a GPU rental (the rental is the
+                     machine's: /provider), a subscription, or
+                     abliteration.ai (paid per token), with the profile
+                     the chat is on there, else the backend's default,
+                     else none yet (a turn then waits for /profile add);
+                     the same tools and safeguards. No argument picks
+                     one. The chat keeps it
   /profile [email|add <email>]  the account on this backend; no argument
                      picks one. add signs one in through the browser (on
                      abliteration.ai: takes an API key, typed hidden) and

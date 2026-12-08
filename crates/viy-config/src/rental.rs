@@ -49,7 +49,12 @@ impl Rental {
     }
 
     pub fn load(paths: &Paths) -> io::Result<Self> {
-        let file = paths.config_dir().join("gpu-provider");
+        Self::load_in(&paths.config_dir())
+    }
+
+    /// The selection kept in `config_dir`, RunPod when none is.
+    pub fn load_in(config_dir: &std::path::Path) -> io::Result<Self> {
+        let file = config_dir.join("gpu-provider");
         let value = match fs::read_to_string(file) {
             Ok(value) => value,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::Runpod),
