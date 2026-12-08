@@ -226,14 +226,30 @@ async fn backend_pod_goes_back_to_the_pod() {
 async fn backend_without_a_profile_is_a_pick() {
     let (mut d, _state) = rig();
     let (options, seen) = answering(&mut d, "/backend", Answer::Pick(1)).await;
-    assert_eq!(options.len(), 2);
-    assert!(options[0].starts_with("pod      m:"), "{options:?}");
-    assert_eq!(options[1], "chatgpt  me@x.com (plus)");
+    assert_eq!(
+        options,
+        [
+            "pod           m: the tools and the pod commands",
+            "chatgpt       me@x.com (plus)",
+            "claude        no profile: viy profile add claude <email>",
+            "abliteration  no profile: viy profile add abliteration <email>",
+        ]
+    );
     assert!(d.chat.on_subscription());
     assert!(said(&seen)[0].starts_with("backend chatgpt me@x.com: Sol"));
     // Cancelled: nothing changes.
     answering(&mut d, "/backend", Answer::No).await;
     assert!(d.chat.on_subscription());
+    // A backend without a profile says how to add one, and the chat stays.
+    let (_, seen) = answering(&mut d, "/backend", Answer::Pick(3)).await;
+    assert_eq!(
+        said(&seen),
+        [
+            "no abliteration.ai profile: viy profile add abliteration <email> adds one with its \
+          API key"
+        ]
+    );
+    assert_eq!(d.chat.route().backend, "chatgpt");
 }
 
 #[tokio::test]
@@ -393,8 +409,10 @@ async fn profile_switches_between_the_accounts_on_the_backend() {
     assert_eq!(
         options,
         [
-            "pod      m: the tools and the pod commands",
-            "chatgpt  work@y.com (plus), 1 more (/profile)",
+            "pod           m: the tools and the pod commands",
+            "chatgpt       work@y.com (plus), 1 more (/profile)",
+            "claude        no profile: viy profile add claude <email>",
+            "abliteration  no profile: viy profile add abliteration <email>",
         ]
     );
     let (options, _) = answering(&mut d, "/profile", Answer::Pick(0)).await;

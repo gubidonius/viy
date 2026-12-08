@@ -497,11 +497,13 @@ impl Chat {
                 .pod_side
                 .as_ref()
                 .map_or(self.settings.model.as_str(), |p| p.model.as_str());
-            let backends: Vec<Account> = Backend::ALL
+            // Every backend, a profile-less one with how to add one: a
+            // backend missing from the list reads as one viy lacks.
+            let backends: Vec<(Backend, Option<Account>)> = Backend::ALL
                 .into_iter()
-                .filter_map(|b| self.profile_for(&accounts, b))
+                .map(|b| (b, self.profile_for(&accounts, b)))
                 .collect();
-            if backends.is_empty() {
+            if backends.iter().all(|(_, a)| a.is_none()) {
                 return say(format!(
                     "backend pod: {pod_model}. No profile yet: viy profile add {} <email> adds \
                      one",
@@ -510,15 +512,23 @@ impl Chat {
             }
             let width = backends
                 .iter()
-                .map(|a| a.backend.name().len())
+                .map(|(b, _)| b.name().len())
                 .max()
                 .unwrap_or(0)
                 .max(POD.len());
             let mut options = vec![format!(
                 "{POD:<width$}  {pod_model}: the tools and the pod commands"
             )];
-            for a in &backends {
-                let mut line = format!("{:<width$}  {}", a.backend.name(), a.email);
+            for (b, a) in &backends {
+                let Some(a) = a else {
+                    options.push(format!(
+                        "{:<width$}  no profile: viy profile add {} <email>",
+                        b.name(),
+                        b.name()
+                    ));
+                    continue;
+                };
+                let mut line = format!("{:<width$}  {}", b.name(), a.email);
                 if let Some(plan) = &a.plan {
                     line.push_str(&format!(" ({plan})"));
                 }
@@ -530,7 +540,7 @@ impl Chat {
             }
             let now = self
                 .account()
-                .and_then(|now| backends.iter().position(|a| a.backend == now.backend))
+                .and_then(|now| backends.iter().position(|(b, _)| *b == now.backend))
                 .map_or(0, |n| n + 1);
             let now = u32::try_from(now).unwrap_or(0);
             match ctx
@@ -539,7 +549,8 @@ impl Chat {
             {
                 Answer::Pick(0) => None,
                 Answer::Pick(n) => match backends.get(n as usize - 1) {
-                    Some(a) => Some(a.clone()),
+                    Some((_, Some(a))) => Some(a.clone()),
+                    Some((b, None)) => return warn(no_profile(*b)),
                     None => return,
                 },
                 _ => return,
@@ -549,18 +560,7 @@ impl Chat {
         } else if let Some(backend) = Backend::parse(arg) {
             match self.profile_for(&accounts, backend) {
                 Some(a) => Some(a),
-                None => {
-                    return warn(format!(
-                        "no {} profile: viy profile add {} <email> {}",
-                        backend.title(),
-                        backend.name(),
-                        if backend.takes_a_key() {
-                            "adds one with its API key"
-                        } else {
-                            "signs one in"
-                        }
-                    ));
-                }
+                None => return warn(no_profile(backend)),
             }
         } else {
             return warn(format!(
@@ -1019,6 +1019,20 @@ async fn run_sign_in(
 /// control characters, and without Claude Code's prompt for a code typed
 /// in, which the chat has no way to answer (`/profile add` signs in
 /// through the browser only). `None` when nothing is left.
+/// What `/backend` says of a backend with no profile.
+fn no_profile(backend: Backend) -> String {
+    format!(
+        "no {} profile: viy profile add {} <email> {}",
+        backend.title(),
+        backend.name(),
+        if backend.takes_a_key() {
+            "adds one with its API key"
+        } else {
+            "signs one in"
+        }
+    )
+}
+
 fn sign_in_line(line: &str) -> Option<String> {
     let mut text = String::new();
     let mut chars = line.chars().peekable();
