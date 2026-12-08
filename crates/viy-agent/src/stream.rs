@@ -8,7 +8,10 @@
 //! rp's `idle.touch()`: a streaming chat keeps the pod from being reaped.
 //!
 //! A failed request says why in notices (rp's red and dim lines) and gives
-//! `None`, as rp's `_stream_once` does.
+//! `None`, as rp's `_stream_once` does. On a subscription route, a 429
+//! that says when to come back (Retry-After) is waited out and sent again,
+//! a few times, as Codex retries a rate limit (kb d212); the pod's
+//! requests are rp's and are not.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -303,6 +306,78 @@ pub async fn stream_once(
     stream_with_context(endpoint, body, sink, answer, None).await
 }
 
+/// How many times a subscription's request turned away for a while is
+/// sent again: Codex's `stream_max_retries` default.
+const RATE_LIMIT_RETRIES: u32 = 5;
+
+/// The longest Retry-After sat through; a longer one is reported.
+const RATE_LIMIT_LONGEST: Duration = Duration::from_secs(120);
+
+/// Added to the wait, so the request lands after the window has turned.
+const RATE_LIMIT_MARGIN: Duration = Duration::from_millis(250);
+
+/// The wait a rate-limited reply asks for, when it is short enough to sit
+/// through: a 429 with Retry-After in seconds (abliteration.ai's).
+fn rate_limit_wait(response: &viy_http::Response) -> Option<Duration> {
+    if response.status != 429 {
+        return None;
+    }
+    let secs: u64 = response.header("retry-after")?.trim().parse().ok()?;
+    let wait = Duration::from_secs(secs);
+    (wait <= RATE_LIMIT_LONGEST).then_some(wait)
+}
+
+/// Sends the request `make` builds. On a subscription a 429 that says when
+/// to come back ([`rate_limit_wait`]) is waited out and sent again,
+/// [`RATE_LIMIT_RETRIES`] times at most (kb d212), `waiting` told each time
+/// with the reply's words, the wait and which retry it is; the pod's
+/// requests go once, as rp's.
+pub(crate) async fn send_patiently(
+    endpoint: &Endpoint,
+    make: impl Fn() -> Request,
+    waiting: impl Fn(&str, Duration, u32),
+) -> Result<viy_http::Response, HttpError> {
+    let mut retries = 0;
+    loop {
+        let response = viy_http::send(endpoint.http.as_ref(), make()).await?;
+        match rate_limit_wait(&response).filter(|_| endpoint.is_subscription()) {
+            Some(wait) if retries < RATE_LIMIT_RETRIES => {
+                retries += 1;
+                let said = response.bytes().await.unwrap_or_default();
+                waiting(String::from_utf8_lossy(&said).trim(), wait, retries);
+                tokio::time::sleep(wait + RATE_LIMIT_MARGIN).await;
+            }
+            _ => return Ok(response),
+        }
+    }
+}
+
+/// What a request that reached nothing says, and where to look.
+fn connection_failed(endpoint: &Endpoint, sink: &Sink<'_>, error: &HttpError) {
+    sink.notice(
+        NoticeLevel::Error,
+        "connection_failed",
+        format!("connection failed: {}", detail(error)),
+    );
+    // A loopback base URL means the traffic goes through the SSH
+    // forward, and a dead forward looks exactly like a dead pod.
+    if endpoint.is_loopback() {
+        sink.notice(
+            NoticeLevel::Info,
+            "tunnel_hint",
+            "The endpoint is the local end of the SSH tunnel. Check it with: viy tunnel \
+             --status",
+        );
+    }
+    if !endpoint.is_subscription() {
+        sink.notice(
+            NoticeLevel::Info,
+            "server_hint",
+            "Is the server up? viy status",
+        );
+    }
+}
+
 pub(crate) async fn stream_with_context(
     endpoint: &Endpoint,
     body: &Value,
@@ -311,36 +386,28 @@ pub(crate) async fn stream_with_context(
     mut gauge: Option<&mut RequestGauge>,
 ) -> Option<Round> {
     answer.clear();
-    let request = endpoint
-        .request(Method::POST, "/v1/chat/completions")
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_vec(body).unwrap_or_default())
-        .timeouts(Duration::from_secs(15), Duration::from_secs(600));
-    let mut response = match viy_http::send(endpoint.http.as_ref(), request).await {
+    let bytes = serde_json::to_vec(body).unwrap_or_default();
+    let make = || {
+        endpoint
+            .request(Method::POST, "/v1/chat/completions")
+            .header("Content-Type", "application/json")
+            .body(bytes.clone())
+            .timeouts(Duration::from_secs(15), Duration::from_secs(600))
+    };
+    let waiting = |said: &str, wait: Duration, retry: u32| {
+        sink.notice(
+            NoticeLevel::Warn,
+            "rate_limited",
+            format!(
+                "HTTP 429: {said}: sent again in {} s ({retry}/{RATE_LIMIT_RETRIES})",
+                wait.as_secs()
+            ),
+        );
+    };
+    let mut response = match send_patiently(endpoint, make, waiting).await {
         Ok(response) => response,
         Err(error) => {
-            sink.notice(
-                NoticeLevel::Error,
-                "connection_failed",
-                format!("connection failed: {}", detail(&error)),
-            );
-            // A loopback base URL means the traffic goes through the SSH
-            // forward, and a dead forward looks exactly like a dead pod.
-            if endpoint.is_loopback() {
-                sink.notice(
-                    NoticeLevel::Info,
-                    "tunnel_hint",
-                    "The endpoint is the local end of the SSH tunnel. Check it with: viy tunnel \
-                     --status",
-                );
-            }
-            if !endpoint.is_subscription() {
-                sink.notice(
-                    NoticeLevel::Info,
-                    "server_hint",
-                    "Is the server up? viy status",
-                );
-            }
+            connection_failed(endpoint, sink, &error);
             return None;
         }
     };

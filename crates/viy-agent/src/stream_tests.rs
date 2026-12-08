@@ -220,6 +220,135 @@ async fn http_errors_say_what_to_do() {
     assert_eq!(seen.notices().len(), 1, "no vLLM hint for a hosted API");
 }
 
+/// Answers with the scripted statuses and Retry-After values first, then
+/// passes the request on.
+struct Limited {
+    first: Mutex<Vec<(u16, Option<&'static str>)>>,
+    sent: AtomicUsize,
+    then: ReqwestHttp,
+}
+
+impl HttpClient for Limited {
+    fn request(
+        &self,
+        request: Request,
+    ) -> viy_http::BoxFuture<'_, Result<viy_http::Response, HttpError>> {
+        self.sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let next = {
+            let mut first = self.first.lock().unwrap();
+            (!first.is_empty()).then(|| first.remove(0))
+        };
+        Box::pin(async move {
+            match next {
+                Some((status, after)) => {
+                    let body =
+                        viy_reply::Failure::new(status, "abliteration.ai: too many requests")
+                            .response()?;
+                    Ok(body.with_headers(after.map(|a| ("retry-after", a))))
+                }
+                None => self.then.request(request).await,
+            }
+        })
+    }
+}
+
+async fn limited_round(
+    backend: &str,
+    first: Vec<(u16, Option<&'static str>)>,
+    base: &str,
+    seen: &Seen,
+) -> (Option<Round>, usize) {
+    let http = Arc::new(Limited {
+        first: Mutex::new(first),
+        sent: AtomicUsize::new(0),
+        then: ReqwestHttp::new().unwrap(),
+    });
+    let endpoint = Endpoint {
+        base: base.into(),
+        key: String::new(),
+        backend: backend.into(),
+        is_vllm: false,
+        http: Arc::clone(&http) as Arc<dyn HttpClient>,
+    };
+    let emit = |m| seen.events.lock().unwrap().push(m);
+    let touch = || {};
+    let sink = Sink {
+        emit: &emit,
+        touch: &touch,
+    };
+    let mut answer = String::new();
+    let out = stream_once(
+        &endpoint,
+        &json!({"model": "m", "messages": []}),
+        &sink,
+        &mut answer,
+    )
+    .await;
+    (out, http.sent.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// kb d212: on a subscription, a 429 that says when is waited out and
+/// sent again, five times at most; one that does not say, or says too
+/// long, is reported at once; the pod's requests are not retried.
+#[tokio::test]
+async fn a_rate_limit_on_a_subscription_is_waited_out() {
+    let mock = serve(json!([{"stream": [{"content": "hi"}]}]));
+    let seen = Seen::new();
+    let (out, sent) = limited_round(
+        "abliteration",
+        vec![(429, Some("0")), (429, Some("0"))],
+        &mock.uri(),
+        &seen,
+    )
+    .await;
+    assert_eq!(out.unwrap().text, "hi");
+    assert_eq!(sent, 3);
+    assert_eq!(
+        seen.notices(),
+        [
+            (
+                "rate_limited".into(),
+                "HTTP 429: abliteration.ai: too many requests: sent again in 0 s (1/5)".into()
+            ),
+            (
+                "rate_limited".into(),
+                "HTTP 429: abliteration.ai: too many requests: sent again in 0 s (2/5)".into()
+            ),
+        ]
+    );
+    // Six in a row: five waits, then the sixth is reported.
+    let seen = Seen::new();
+    let (out, sent) = limited_round(
+        "abliteration",
+        vec![(429, Some("0")); 6],
+        &mock.uri(),
+        &seen,
+    )
+    .await;
+    assert!(out.is_none());
+    assert_eq!(sent, 6);
+    assert_eq!(
+        seen.notices().last().unwrap(),
+        &(
+            "http_error".to_string(),
+            "HTTP 429: abliteration.ai: too many requests".to_string()
+        )
+    );
+    // No Retry-After, or one past two minutes: reported at once.
+    for after in [None, Some("121")] {
+        let seen = Seen::new();
+        let (out, sent) =
+            limited_round("abliteration", vec![(429, after)], &mock.uri(), &seen).await;
+        assert!(out.is_none());
+        assert_eq!(sent, 1);
+    }
+    // The pod's request is rp's: not sent again.
+    let seen = Seen::new();
+    let (out, sent) = limited_round("runpod", vec![(429, Some("0"))], &mock.uri(), &seen).await;
+    assert!(out.is_none());
+    assert_eq!(sent, 1);
+}
+
 #[tokio::test]
 async fn a_refused_connection_points_at_the_tunnel_on_loopback() {
     // A port nothing listens on.

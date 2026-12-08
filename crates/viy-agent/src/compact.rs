@@ -1368,12 +1368,17 @@ impl Chat {
 
 /// One non-streamed summary request (the background pass shows nothing).
 async fn post_summary(endpoint: &crate::stream::Endpoint, body: &Value) -> Option<Reply> {
-    let request = endpoint
-        .request(Method::POST, "/v1/chat/completions")
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_vec(body).unwrap_or_default())
-        .timeouts(Duration::from_secs(15), Duration::from_secs(1800));
-    let response = viy_http::send(endpoint.http.as_ref(), request).await.ok()?;
+    let bytes = serde_json::to_vec(body).unwrap_or_default();
+    let make = || {
+        endpoint
+            .request(Method::POST, "/v1/chat/completions")
+            .header("Content-Type", "application/json")
+            .body(bytes.clone())
+            .timeouts(Duration::from_secs(15), Duration::from_secs(1800))
+    };
+    let response = crate::stream::send_patiently(endpoint, make, |_, _, _| {})
+        .await
+        .ok()?;
     if response.status != 200 {
         return None;
     }

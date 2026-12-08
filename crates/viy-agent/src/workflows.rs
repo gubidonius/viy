@@ -314,14 +314,17 @@ impl Helper<'_> {
             body["tools"] = Value::Array(explore::helper_tools(s.shell_ok));
             body["tool_choice"] = json!(tools);
         }
-        let request = s
-            .endpoint
-            .request(Method::POST, "/v1/chat/completions")
-            .header("Content-Type", "application/json")
-            .body(serde_json::to_vec(&body).unwrap_or_default())
-            .timeouts(Duration::from_secs(15), Duration::from_secs(900));
+        let bytes = serde_json::to_vec(&body).unwrap_or_default();
+        let make = || {
+            s.endpoint
+                .request(Method::POST, "/v1/chat/completions")
+                .header("Content-Type", "application/json")
+                .body(bytes.clone())
+                .timeouts(Duration::from_secs(15), Duration::from_secs(900))
+        };
         (s.touch)();
-        let sent = viy_http::send(s.endpoint.http.as_ref(), request).await;
+        // A helper beside the chat meets a subscription's rate limit first.
+        let sent = crate::stream::send_patiently(&s.endpoint, make, |_, _, _| {}).await;
         (s.touch)();
         let response = sent.map_err(|e| format!("HttpError: {e}"))?;
         let status = response.status;

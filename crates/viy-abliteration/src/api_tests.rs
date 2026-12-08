@@ -186,6 +186,35 @@ async fn errors_say_what_happened_and_what_to_do() {
     }
 }
 
+/// kb d212: the chat waits a rate limit out, so its Retry-After stays.
+#[tokio::test]
+async fn a_rate_limit_keeps_its_retry_after() {
+    let limited = |headers: Vec<(String, String)>| Reply::Headed {
+        status: 429,
+        headers,
+        body: vec![Piece::Data(
+            json!({"error": {"type": "rate_limit_error", "code": "rate_limit_exceeded",
+                             "message": "Rate limit exceeded.", "request_id": "req_1"}})
+            .to_string()
+            .into_bytes(),
+        )],
+    };
+    let (api, _, _) = rig(
+        vec![
+            limited(vec![("Retry-After".into(), "13".into())]),
+            limited(Vec::new()),
+        ],
+        Ok("ak_x"),
+    );
+    let response = viy_http::send(&api, chat_request()).await.unwrap();
+    assert_eq!(
+        (response.status, response.header("retry-after")),
+        (429, Some("13"))
+    );
+    let response = viy_http::send(&api, chat_request()).await.unwrap();
+    assert_eq!(response.header("retry-after"), None);
+}
+
 #[tokio::test]
 async fn a_refused_key_is_read_again_next_time() {
     let (api, _, reads) = rig(

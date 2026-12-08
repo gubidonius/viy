@@ -8,7 +8,7 @@
 //! is taken without a restart.
 //!
 //! An error before the reply is an HTTP status with the route's words as
-//! its body; one in the middle of a streamed reply (abliteration.ai sends
+//! its body (a 429 keeps its Retry-After header); one in the middle of a streamed reply (abliteration.ai sends
 //! it as a `data:` frame with an `error` and no `[DONE]`, kb f224) ends
 //! the body with those words, as a lost connection.
 
@@ -191,7 +191,7 @@ impl Api {
                 || String::from_utf8_lossy(&body).chars().take(300).collect(),
                 str::to_string,
             );
-        Failure::new(
+        let failed = Failure::new(
             status,
             words(
                 Some(status),
@@ -201,7 +201,13 @@ impl Api {
                 &self.inner.fix,
             ),
         )
-        .response()
+        .response();
+        // A rate limit keeps the API's Retry-After: the chat waits it out
+        // and sends the request again (kb d212).
+        match retry.filter(|_| status == 429) {
+            Some(after) => failed.map(|r| r.with_headers([("retry-after", after)])),
+            None => failed,
+        }
     }
 }
 
