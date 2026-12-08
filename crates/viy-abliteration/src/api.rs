@@ -8,9 +8,10 @@
 //! is taken without a restart.
 //!
 //! An error before the reply is an HTTP status with the route's words as
-//! its body (a 429 keeps its Retry-After header); one in the middle of a streamed reply (abliteration.ai sends
-//! it as a `data:` frame with an `error` and no `[DONE]`, kb f224) ends
-//! the body with those words, as a lost connection.
+//! its body (a 429 keeps its Retry-After header); one in the middle of a
+//! streamed reply (abliteration.ai sends it as a `data:` frame with an
+//! `error` and no `[DONE]`, kb f224) ends the body with those words, as a
+//! lost connection.
 
 use std::sync::Arc;
 use std::sync::Mutex;
