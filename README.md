@@ -20,14 +20,40 @@ cargo install viy --locked
 ```
 
 The script installs Rust with rustup when you have no cargo, then runs the
-same `cargo install`. viy runs on Linux. It also needs `ssh` for the tunnel,
-bubblewrap (`bwrap`) for the sandbox and a RunPod API key.
+same `cargo install`. viy runs on Linux. It also needs bubblewrap (`bwrap`)
+for the sandbox, and at least one of the backends below.
+
+To build from a clone instead, run `cargo install --path crates/viy --locked`.
+rustup picks up the Rust version pinned in `rust-toolchain.toml`.
+
+## Backends
+
+A backend is the place where the model runs. viy has five of them:
+
+| Backend | Model | How you pay |
+|---|---|---|
+| RunPod | an open-weights model, on a GPU you rent | by the hour |
+| Nebius | an open-weights model, on a GPU you rent | by the hour |
+| ChatGPT | OpenAI's models, through Codex | your ChatGPT subscription |
+| Claude | Anthropic's models, through Claude Code | your Claude subscription (yes, it still works) |
+| abliteration.ai | abliteration.ai's abliterated models | per token, from a prepaid balance |
+
+RunPod is the default. In viy, `/backend` switches to another one.
+
+On RunPod and Nebius you rent a GPU server, and viy calls it a pod. You
+start the pod with `/up` and stop it with `/stop`, and you pay for the GPU
+while the pod runs. ChatGPT, Claude and abliteration.ai need no pod, only
+an account.
+
+Whatever the backend, the model uses viy's tools, inside viy's sandbox and
+behind viy's approvals. Codex and Claude Code only pass messages between viy
+and the model. Their own tools are not used.
 
 <details>
-<summary>How to get a RunPod API key <sub>(click to expand)</sub></summary>
+<summary>RunPod setup <sub>(click to expand)</sub></summary>
 <br>
 
-viy rents its GPU on RunPod, so it needs a key to your RunPod account.
+viy needs `ssh` and a RunPod API key.
 
 1. Sign up or log in at <https://console.runpod.io>. Add some credit under
    Billing, since a pod is paid for from your balance by the hour.
@@ -47,15 +73,84 @@ viy rents its GPU on RunPod, so it needs a key to your RunPod account.
 The key can spend your RunPod balance, so keep it out of git and out of
 shared folders.
 
-For now RunPod is the only GPU provider viy can rent from. I'm working on
-support for more services like it, and for a GPU you own, so viy runs the
-model on your own card the same way. Until then, a chat can already talk to
-a vLLM you start yourself, with `BACKEND=local`.
+</details>
+
+<details>
+<summary>Nebius setup <sub>(click to expand)</sub></summary>
+<br>
+
+viy needs `ssh` and the [Nebius CLI](https://docs.nebius.com/cli/install),
+signed in to your account. viy gets its access to Nebius from the CLI.
+
+1. Install the CLI and sign in with `nebius profile create`. It asks for a
+   name for this sign-in and opens the browser.
+2. Put that name in `~/.config/viy/nebius.json`:
+
+   ```json
+   {"profile": "<the name>"}
+   ```
+
+3. In viy, switch to Nebius with `/backend nebius`. This rents nothing yet.
+   `/up` starts the pod.
+
+viy finds your Nebius tenant, project and subnet by itself when there is
+only one of each. When there are more, it tells you which one to set in
+`nebius.json`. `viy provider stock` shows which Nebius regions have a free
+RTX PRO 6000 right now.
 
 </details>
 
-To build from a clone instead, run `cargo install --path crates/viy --locked`.
-rustup picks up the Rust version pinned in `rust-toolchain.toml`.
+<details>
+<summary>Your own GPU, not tested yet <sub>(click to expand)</sub></summary>
+<br>
+
+viy can also run the model with vLLM on your own machine, instead of on a
+rented pod. This is not one of the five backends yet, and it has not been
+tested on a real GPU.
+
+1. Install vLLM, so that `vllm` is on your PATH. Or set `LOCAL_VLLM_BIN` to
+   it in `~/.config/viy/config`.
+2. Add the line `BACKEND=local` to `~/.config/viy/config`.
+3. In viy, `/up` starts vLLM on 127.0.0.1, and `/stop` or `/down` ends it.
+
+The default model needs a GPU with 80 GB of memory. `/backend` doesn't know
+about this setting yet, so its list doesn't show your GPU.
+
+</details>
+
+<details>
+<summary>ChatGPT, Claude and abliteration.ai setup <sub>(click to expand)</sub></summary>
+<br>
+
+These three need an account. viy keeps each account as a profile: the
+backend and your email. Add a profile from the shell:
+
+```sh
+viy profile add chatgpt you@example.com
+viy profile add claude you@example.com
+viy profile add abliteration you@example.com
+```
+
+or in viy: switch with `/backend`, then run `/profile add you@example.com`.
+
+- **ChatGPT** needs [Codex](https://github.com/openai/codex) installed
+  (`npm install -g @openai/codex`). Adding the profile signs you in through
+  the browser. With `--device-auth` you get a code instead, to type in a
+  browser on any device.
+- **Claude** needs [Claude Code](https://code.claude.com/docs/en/setup)
+  installed. viy runs Claude Code underneath, so it uses your monthly
+  Claude subscription, not API credits. Adding the profile signs you in
+  through the browser.
+- **abliteration.ai** needs an API key that starts with `ak_`. Make it in
+  the [console](https://abliteration.ai/console) and add some credit. viy
+  asks for the key without showing it, and checks it against your balance
+  before it keeps it.
+
+Each profile has its own folder inside viy's, so the logins of your own
+Codex and Claude Code don't change. If `codex` or `claude` is not on your
+PATH, set `CODEX_BIN` or `CLAUDE_BIN` in `~/.config/viy/config`.
+
+</details>
 
 ## Usage
 
@@ -63,10 +158,18 @@ Run `viy` as you run any other agentic terminal. The interface should feel
 familiar. Everything happens inside it, with commands such as `/resume`,
 `/compact`, `/rewind` and many others. `/help` lists them all.
 
-The core difference from other CLIs is `/up` and `/down`. The GPU is yours,
-you rent it, so you start it and end it. `/up` creates or resumes the pod and
-waits for the model, `/down` terminates it. The weights stay on the volume,
-and a pod is billed by the hour until you end it.
+`/backend` without an argument lists the five backends and marks the ones
+that need a pod. A chat you resume goes back to the backend it was on.
+
+On RunPod and Nebius the GPU is yours, you rent it, so you start it and end
+it. `/up` creates or resumes the pod and waits for the model. `/stop` stops
+it and ends GPU billing, and you can resume it later. `/down` terminates it.
+The weights stay on the volume.
+
+On ChatGPT, Claude and abliteration.ai there is nothing to start. `/profile`
+switches the profile, `/model` the model and `/effort` how hard the model
+thinks. If the backend has no profile yet, viy doesn't send your prompt and
+tells you how to add one.
 
 viy also works without a running pod. You can't send new prompts then, but
 you can still go through your chats and read and search your old messages.
@@ -109,6 +212,15 @@ she was, makes him pray over her body for three nights in a lonely church.
 Each night she rises from her coffin and calls up darker forces to get him,
 and the student must hold out until dawn.
 
+viy borrows the characters of the story, not its plot. Here you are the
+student, and you call Viy yourself, because he sees what others can't see
+and does what other models can't do. That power is also the danger. The
+chalk circle you stand in is viy's sandbox, and the creatures can't cross
+it. The witch is the attacker. She can't reach you inside the circle, so
+she tries to turn Viy against you. That is prompt injection. And the voice
+that warns the student not to look is the approval prompt, which asks you
+before a risky command runs.
+
 <p align="center">
   <img src="images/church.png" alt="The third night in the church: the student in his chalk circle, Viy at the back wall, the witch in her coffin and the creatures around them">
 </p>
@@ -126,15 +238,18 @@ and the student must hold out until dawn.
       <p>By default Viy is
       <a href="https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated">Huihui-Qwen3.8-27B-abliterated</a>,
       Qwen3.8-27B with its refusal directions removed from the weights. It
-      runs at full bf16, 55.6 GB of weights, in vLLM on one rented 80 GB GPU
-      on RunPod. It reasons before it answers and it reads images.</p>
+      runs at full bf16, 55.6 GB of weights, in vLLM on one rented GPU with
+      80 GB or more, on RunPod or Nebius. It reasons before it answers and it
+      reads images.</p>
       <ul>
         <li><b>Waking him.</b> <code>viy up</code> creates or resumes the pod,
-        waits for vLLM and opens the tunnel. GPU types are tried cheapest
-        first: A100 80GB, then RTX PRO 6000, H100, H200 and B200. When the
-        region has no free GPU, viy offers a backup volume in a second region.
-        The weights live on a network volume, so they download once and stay
-        there between pods, and compile caches from earlier boots are reused.
+        waits for vLLM and opens the tunnel. On RunPod, GPU types are tried
+        cheapest first: A100 80GB, then RTX PRO 6000, H100, H200 and B200.
+        When the region has no free GPU, viy offers a backup volume in a
+        second region. On Nebius the pod is a VM with an RTX PRO 6000. The
+        weights live on a network volume (a disk on Nebius), so they download
+        once and stay there between pods, and compile caches from earlier
+        boots are reused.
         <code>viy boots</code> shows how long each stage of a boot took.</li>
         <li><b>Talking to him.</b> vLLM listens only on 127.0.0.1 inside the
         pod, and the pod exposes no HTTP port. viy reaches it through an SSH
@@ -146,11 +261,11 @@ and the student must hold out until dawn.
         <li><b>Putting him back to sleep.</b> <code>/stop</code> stops the pod
         and ends GPU billing, and the pod can be resumed later.
         <code>/down</code> terminates it, and the weights stay on the volume.
-        The pod also ends itself after 60 minutes without generating a token,
-        and after 8 hours in any case. It does that with the key RunPod gives
-        every pod, which can end that pod and nothing else. As a backup, a
-        timer on your machine runs <code>viy down</code> when nothing has
-        streamed for 75 minutes.</li>
+        The pod also stops itself after 60 minutes without generating a token,
+        and after 8 hours in any case. On RunPod it does that with the key
+        RunPod gives every pod, which can act on that pod and nothing else. As
+        a backup, a timer on your machine runs <code>viy stop</code> when
+        nothing has streamed for 75 minutes.</li>
         <li><b>Defaults.</b> 64k tokens of context, up to 16k tokens per reply
         with the reasoning included, and Qwen's sampling for thinking mode
         (temperature 1.0, top-p 0.95, top-k 20). Reasoning effort is medium,
@@ -158,8 +273,11 @@ and the student must hold out until dawn.
         chat only prefills what is new.</li>
         <li><b>Other models.</b> Model profiles swap the weights
         (<code>viy model</code>). The same chat also runs against vLLM on your
-        own machine or any OpenAI-compatible endpoint, with
-        <code>BACKEND=local</code> or <code>BACKEND=openai</code>.</li>
+        own machine (not tested on a real GPU yet) or any OpenAI-compatible
+        endpoint, with <code>BACKEND=local</code> or
+        <code>BACKEND=openai</code>. And
+        <code>/backend</code> switches to ChatGPT, Claude or abliteration.ai,
+        where the model keeps the same tools and safeguards.</li>
       </ul>
     </details></td>
   </tr>
