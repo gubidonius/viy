@@ -98,7 +98,11 @@ esac
 #[test]
 fn tok_missing_failing_or_empty() {
     let tok = Tok::with_env([(OsString::from("PATH"), OsString::from("/nonexistent"))]);
+    assert!(!tok.installed());
+    assert!(!Tok::with_env([]).installed());
     assert_eq!(tok.open_token("a"), Err("tok is not installed".to_string()));
+    let (_dir, tok) = fake_tok(FAKE);
+    assert!(tok.installed());
     let (_dir, tok) = fake_tok("#!/bin/sh\necho 'vault locked' >&2\necho second >&2\nexit 3\n");
     assert_eq!(tok.open_token("a"), Err("tok: vault locked".to_string()));
     let (_dir, tok) = fake_tok("#!/bin/sh\nexit 4\n");
@@ -135,6 +139,7 @@ fn tok_planted_in_the_working_directory_is_not_run() {
         OsString::new(),
     ] {
         let tok = Tok::with_env([(OsString::from("PATH"), path.clone())]);
+        assert!(!tok.installed(), "{path:?}");
         assert_eq!(
             tok.open_token("tavily-dev"),
             Err("tok is not installed".to_string()),

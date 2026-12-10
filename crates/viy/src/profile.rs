@@ -321,7 +321,7 @@ fn read_hidden(prompt: &str) -> std::io::Result<String> {
     Ok(line)
 }
 
-/// Where abliteration.ai keys are checked and kept.
+/// Where abliteration.ai keys are checked and kept (tok, when installed).
 pub(crate) struct Keys<'a> {
     pub tok: &'a Tok,
     pub http: Arc<dyn HttpClient>,
@@ -329,11 +329,12 @@ pub(crate) struct Keys<'a> {
     pub base: &'a str,
 }
 
-/// Gives the abliteration.ai profile in `home` its key (kb d210): the open
-/// tok entry `how.vault` names, else a new key asked for (`ask`), checked
-/// against the API (the balance, not billed) and kept in the vault as
-/// `abliteration-<email>` with the PIN asked for next. The home then names
-/// the entry. A key the API refuses is not kept.
+/// Gives the abliteration.ai profile in `home` its key (kb d210, d213): the
+/// open tok entry `how.vault` names, else a new key asked for (`ask`),
+/// checked against the API (the balance, not billed) and kept in the vault
+/// as `abliteration-<email>` with the PIN asked for next; the home then
+/// names the entry. Where tok is not installed, the home holds the key
+/// itself and no PIN is asked. A key the API refuses is not kept.
 pub(crate) fn take_key(
     home: &Path,
     email: &str,
@@ -378,6 +379,14 @@ pub(crate) fn take_key(
     }
     let left = check(key.clone())?;
     say(&format!("abliteration.ai takes the key: ${left:.2} left"));
+    if !tok.installed() {
+        home.set_key(&key).map_err(noted)?;
+        say(&format!(
+            "kept in {}, which only you can read",
+            home.key_file().display()
+        ));
+        return Ok(());
+    }
     let pin = ask("tok PIN, to keep the key in the vault (not shown): ")?;
     let name = viy_abliteration::vault_name(email);
     tok.add(&name, &key, true, &pin)
@@ -487,13 +496,19 @@ impl Programs for Installed {
             ),
             Backend::Abliteration => {
                 // The key is not viy's to revoke, nor the entry (it may be
-                // another's) to delete: the home only forgets which it was.
+                // another's) to delete: the home only forgets which it was,
+                // or the key it held.
                 let home = viy_abliteration::Home::new(home);
                 if let Ok(Some(name)) = home.vault() {
                     say_now(&format!(
                         "The key stays in the vault as {name} and works until it is revoked in \
                          abliteration.ai's console ({}); tok rm {name} --pin=<PIN> takes it out \
                          of the vault.",
+                        viy_abliteration::CONSOLE
+                    ));
+                } else if home.has_key().unwrap_or(false) {
+                    say_now(&format!(
+                        "The key works until it is revoked in abliteration.ai's console ({}).",
                         viy_abliteration::CONSOLE
                     ));
                 }
@@ -552,7 +567,7 @@ impl Programs for Installed {
             }
             Backend::Abliteration => {
                 let home = viy_abliteration::Home::new(home);
-                if home.vault().map_err(|e| e.to_string())?.is_none() {
+                if !home.has_key().map_err(|e| e.to_string())? {
                     return Ok(None);
                 }
                 let tok = self.tok.clone();

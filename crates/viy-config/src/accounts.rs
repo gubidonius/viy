@@ -6,7 +6,7 @@
 //! home folder is the backend's program's config folder (CODEX_HOME,
 //! CLAUDE_CONFIG_DIR): its sign-in lives there, kept by that program, and
 //! is never read here; an abliteration.ai home names the tok entry that
-//! holds its key. The list is `accounts.json` in viy's state folder; the
+//! holds its key, or holds the key where tok is not installed. The list is `accounts.json` in viy's state folder; the
 //! homes are `accounts/<backend>/<email>/` beside it.
 //!
 //! (Not the model profiles of [`crate::profiles`], which pick the pod's

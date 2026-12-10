@@ -1121,6 +1121,32 @@ async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
     assert_eq!(d.chat.settings.max_tokens, 32_768);
 }
 
+/// kb d213: a profile whose home holds the key itself, as where tok is not
+/// installed, sends its turns with that key and runs no tok.
+#[tokio::test]
+async fn a_key_the_home_holds_needs_no_tok() {
+    let (mut d, state) = rig();
+    abliteration_profile(state.path(), "me@a.com", true);
+    let me = Account {
+        backend: Backend::Abliteration,
+        email: "me@a.com".into(),
+        plan: None,
+    };
+    let home = viy_abliteration::Home::new(Accounts::load(state.path()).unwrap().home(&me));
+    home.set_key("ak_held").unwrap();
+    d.chat.tok = viy_config::vault::Tok::with_env([("PATH".into(), "/nonexistent".into())]);
+    d.chat.places.abliteration = Some(d.mock.uri());
+    d.chat.command(&d.ctx, "/backend abliteration").await;
+    d.send("hi").await;
+    let sent = d
+        .mock
+        .requests()
+        .into_iter()
+        .find(|r| r.path == "/v1/chat/completions")
+        .unwrap();
+    assert_eq!(sent.header("authorization"), Some("Bearer ak_held"));
+}
+
 /// `line` with each secret the chat asks for answered in turn (`None`:
 /// none given); the prompts and the events.
 async fn with_secrets(

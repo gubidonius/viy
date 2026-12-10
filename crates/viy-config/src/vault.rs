@@ -53,6 +53,17 @@ impl Tok {
         }
     }
 
+    /// Whether there is a tok to run: an executable `tok` in an absolute
+    /// directory of the PATH.
+    pub fn installed(&self) -> bool {
+        self.exe().is_some()
+    }
+
+    fn exe(&self) -> Option<PathBuf> {
+        let path = self.env.iter().find(|(name, _)| name == "PATH");
+        find_executable(path.map(|(_, value)| value.as_os_str()), "tok")
+    }
+
     /// The value of the open token `name`, else why there is none.
     pub fn open_token(&self, name: &str) -> Result<String, String> {
         let list = self.run(&["list"])?;
@@ -129,8 +140,7 @@ impl Tok {
         pin: Option<&str>,
         input: Option<&str>,
     ) -> Result<String, TokFailure> {
-        let path = self.env.iter().find(|(name, _)| name == "PATH");
-        let Some(exe) = find_executable(path.map(|(_, value)| value.as_os_str()), "tok") else {
+        let Some(exe) = self.exe() else {
             return Err(TokFailure::Plain("tok is not installed".to_string()));
         };
         let mut cmd = Command::new(exe);

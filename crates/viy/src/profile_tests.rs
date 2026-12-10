@@ -763,6 +763,57 @@ fn a_new_abliteration_key_is_checked_then_kept_in_the_vault() {
     assert!(!file.contains("ak_new"), "{file}");
 }
 
+/// kb d213: where tok is not installed, a new key checked by the API is
+/// kept in the profile's home, which only the user can read, and no PIN
+/// is asked for.
+#[test]
+fn without_tok_a_new_abliteration_key_is_kept_in_the_home() {
+    let mut rig = key_rig();
+    rig.tok = Tok::with_env([("PATH".into(), "/nonexistent".into())]);
+    let (done, asked, said, sent) = rig.take(&How::default(), vec![credits()], &["ak_new"]);
+    done.unwrap();
+    assert_eq!(
+        asked,
+        ["abliteration.ai API key for me@a.com (ak_..., not shown): "]
+    );
+    let file = rig.home.join("key.json");
+    assert_eq!(
+        said,
+        [
+            "abliteration.ai takes the key: $10.50 left".to_string(),
+            format!("kept in {}, which only you can read", file.display()),
+        ]
+    );
+    assert_eq!(sent.len(), 1);
+    assert_eq!(rig.noted(), None);
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        viy_abliteration::Home::new(&rig.home).key(&rig.tok),
+        Ok("ak_new".into())
+    );
+    // A refused key is not kept: the one before stays.
+    let refused = viy_testkit::http::Reply::answer(
+        401,
+        r#"{"error": {"type": "auth_error", "message": "Invalid API key"}}"#,
+    );
+    let (done, _, _, _) = rig.take(&How::default(), vec![refused], &["ak_bad"]);
+    assert!(done.is_err());
+    assert_eq!(
+        viy_abliteration::Home::new(&rig.home).key(&rig.tok),
+        Ok("ak_new".into())
+    );
+    // --vault names an entry, which needs tok.
+    let how = How {
+        vault: Some("abliteration-ai".into()),
+        ..How::default()
+    };
+    let (done, _, _, _) = rig.take(&how, Vec::new(), &[]);
+    assert_eq!(done.unwrap_err().message(), Some("tok is not installed"));
+}
+
 #[test]
 fn a_key_that_is_not_one_or_is_refused_is_not_kept() {
     let rig = key_rig();
