@@ -3,6 +3,8 @@
 A Rust harness for untrusted models, treats them as hostile, but keeps them
 useful.
 
+It rents a GPU for the model from a provider, or runs it on your own GPU.
+
 <p align="center">
   <img src="images/viy-demo.gif" alt="viy starting a RunPod pod with /up, then the model reading a project, checking package versions on PyPI and updating requirements.txt">
 </p>
@@ -175,6 +177,19 @@ viy also works without a running pod. You can't send new prompts then, but
 you can still go through your chats and read and search your old messages.
 
 ## Why
+
+It is an agent harness that **rents a GPU for the model from a provider**, or
+runs it on your own GPU.
+
+It is likely the first one, but please correct me if I missed any. The others
+I know of:
+[Podcode](https://github.com/ElledyneLabs/PodCode),
+[freecad-agent](https://github.com/rutwikg/freecad-agent),
+[FACTORY](https://github.com/flujo-app/FACTORY),
+[Dernity](https://github.com/lgcq-group-org/dernity),
+[grind](https://github.com/mkebiclioglu/grind),
+[opencode-vast-subagents](https://github.com/dudarte/opencode-vast-subagents),
+[xenarch-agents](https://github.com/Oniichan187/xenarch-agents).
 
 The whole purpose of this project is to stop an agent from shooting you in the
 foot. Abliterated models have their refusals removed, and they can do real
