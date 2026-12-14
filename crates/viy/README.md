@@ -14,7 +14,7 @@ viy init      # marks the current folder as a project
 ```
 
 It needs Rust 1.97.1 or newer. viy runs on Linux. It also needs bubblewrap
-(`bwrap`) for the sandbox, and at least one of these backends:
+(`bwrap`) and `python3` for the sandbox, and at least one of these backends:
 
 | Backend | Model | How you pay |
 |---|---|---|
