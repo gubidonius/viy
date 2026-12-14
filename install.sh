@@ -55,6 +55,7 @@ main() {
     missing=""
     have ssh || missing="$missing ssh (the tunnel to the pod)"
     have bwrap || missing="$missing, bubblewrap (the sandbox for the model's commands)"
+    have python3 || missing="$missing, python3 (the sandbox runs the model's network commands with it)"
     if [ -n "$missing" ]; then
         say "viy also needs:${missing#,}"
     fi

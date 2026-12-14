@@ -23,7 +23,7 @@ cargo install viy --locked
 
 The script installs Rust with rustup when you have no cargo, then runs the
 same `cargo install`. viy runs on Linux. It also needs bubblewrap (`bwrap`)
-for the sandbox, and at least one of the backends below.
+and `python3` for the sandbox, and at least one of the backends below.
 
 To build from a clone instead, run `cargo install --path crates/viy --locked`.
 rustup picks up the Rust version pinned in `rust-toolchain.toml`.
@@ -64,7 +64,7 @@ viy needs `ssh` and a RunPod API key.
    and write). viy creates, stops and terminates pods and network volumes,
    and a read-only key can't do that.
 4. Copy the key right away. RunPod shows it only once.
-5. Put it in viy's config, a file that viy doesn't create for you:
+5. Put it in viy's config file:
 
    ```sh
    mkdir -p ~/.config/viy
