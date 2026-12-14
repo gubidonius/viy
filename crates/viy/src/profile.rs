@@ -254,9 +254,19 @@ impl Installed {
         };
         say_now(&format!(
             "abliteration.ai's console {window}: sign in there as {email}, make an API key \
-             (API keys, Create), and paste it here. It has no end date; viy keeps it in the \
-             tok vault, readable without the PIN, which takes the PIN once."
+             (API keys, Create), and paste it here. It has no end date; {}.",
+            where_the_key_is_kept(self.tok.installed())
         ));
+    }
+}
+
+/// Where [`take_key`] keeps a new abliteration.ai key, as the console note
+/// says it before the key is asked for (kb d213).
+fn where_the_key_is_kept(tok_installed: bool) -> &'static str {
+    if tok_installed {
+        "viy keeps it in the tok vault, readable without the PIN, which takes the PIN once"
+    } else {
+        "viy keeps it in the profile's folder, where only you can read it"
     }
 }
 

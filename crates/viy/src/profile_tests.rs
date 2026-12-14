@@ -763,6 +763,23 @@ fn a_new_abliteration_key_is_checked_then_kept_in_the_vault() {
     assert!(!file.contains("ak_new"), "{file}");
 }
 
+/// kb d213: the console note, said before the key is asked for, names the
+/// place the key goes; without tok it says nothing of a vault or a PIN.
+#[test]
+fn the_console_note_says_where_the_key_is_kept() {
+    let with_tok = where_the_key_is_kept(true);
+    assert!(
+        with_tok.contains("tok vault") && with_tok.contains("PIN"),
+        "{with_tok}"
+    );
+    let without = where_the_key_is_kept(false);
+    assert_eq!(
+        without,
+        "viy keeps it in the profile's folder, where only you can read it"
+    );
+    assert!(!without.contains("tok") && !without.contains("PIN"));
+}
+
 /// kb d213: where tok is not installed, a new key checked by the API is
 /// kept in the profile's home, which only the user can read, and no PIN
 /// is asked for.
