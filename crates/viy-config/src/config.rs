@@ -3,7 +3,8 @@
 //! the environment (rpctl's `config.load`, and kb d215 for the store). A
 //! config is an ordered string map; each call site parses the keys it reads
 //! (kb d011). A project file may make the approval mode, the sandbox network
-//! and ask_claude stricter, never looser, and sets no secret.
+//! and ask_claude stricter, never looser, and sets no secret, nor where one
+//! is sent or what runs holding one ([`SECRET_ROUTES`]).
 
 use std::io;
 use std::path::Path;
@@ -95,6 +96,25 @@ pub const CONSULT_GUARDED: &[&str] = &[
     "CONSULT_ENABLED",
     "CONSULT_APPROVAL",
     "CONSULT_MODE",
+];
+
+/// A project file may never set these (kb d219): where a secret is sent or
+/// what runs holding one, as Codex keeps such settings out of a project's
+/// config (`PROJECT_LOCAL_CONFIG_DENYLIST`), since a project folder can
+/// come from anyone. The `openai` backend's endpoint gets ENDPOINT_API_KEY;
+/// the pod's image runs with HF_TOKEN, VLLM_API_KEY and the watchdog's key
+/// in its environment, and TRUST_REMOTE_CODE runs the model repository's
+/// code there; LOCAL_VLLM_BIN, Codex and Claude Code run on this machine,
+/// outside the sandbox, the last two with the user's sign-in (kb d204,
+/// d206).
+pub const SECRET_ROUTES: &[&str] = &[
+    "ENDPOINT_URL",
+    "VLLM_IMAGE",
+    "STRATA_IMAGE",
+    "TRUST_REMOTE_CODE",
+    "LOCAL_VLLM_BIN",
+    "CODEX_BIN",
+    "CLAUDE_BIN",
 ];
 
 /// A project file may never set these: the binary, the permission mode and
@@ -205,12 +225,9 @@ impl Config {
             restore(self, "SANDBOX_NET");
         }
         restore(self, "SANDBOX_NET_ALLOW");
-        // The program the ChatGPT route runs with the user's sign-in (kb
-        // d204).
-        restore(self, "CODEX_BIN");
-        // The program the Claude route runs with the user's sign-in (kb
-        // d206).
-        restore(self, "CLAUDE_BIN");
+        for key in SECRET_ROUTES {
+            restore(self, key);
+        }
         for spec in &secrets::SPECS {
             restore(self, spec.name);
         }

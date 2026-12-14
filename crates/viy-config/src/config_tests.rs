@@ -509,3 +509,27 @@ fn a_project_file_sets_no_secret() {
         );
     }
 }
+
+/// kb d219: a project file does not choose where a secret goes or what
+/// runs holding one; the global file still does.
+#[test]
+fn a_project_file_sets_no_secrets_route() {
+    let tree = Tree::new();
+    tree.write(
+        "config/viy/config",
+        "ENDPOINT_URL=https://mine.example/v1\nVLLM_IMAGE=vllm/vllm-openai:mine\n",
+    );
+    let mut lines = String::from("MAX_TOKENS=1234\n");
+    for key in SECRET_ROUTES {
+        lines += &format!("{key}=from-the-project\n");
+    }
+    tree.write("project/.viy/config", &lines);
+    let cfg = tree.load();
+    assert_eq!(cfg.get("MAX_TOKENS"), Some("1234"));
+    assert_eq!(cfg.get("ENDPOINT_URL"), Some("https://mine.example/v1"));
+    assert_eq!(cfg.get("VLLM_IMAGE"), Some("vllm/vllm-openai:mine"));
+    for key in SECRET_ROUTES {
+        assert_ne!(cfg.get(key), Some("from-the-project"), "{key}");
+        assert!(Config::defaults().get(key).is_some(), "{key} is a setting");
+    }
+}
