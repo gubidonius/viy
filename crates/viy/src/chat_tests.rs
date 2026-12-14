@@ -135,15 +135,37 @@ fn nothing_named_is_a_pick() {
     );
 }
 
-/// rpctl test_features.py BackendTests::test_require_key_per_backend.
+/// rpctl test_features.py BackendTests::test_require_key_per_backend, for
+/// `openai`; on RunPod a key already there is kept as it is.
 #[test]
 fn require_key_per_backend() {
     let paths = Paths::under("/home/u");
     let mut cfg = Config::defaults();
     cfg.set("BACKEND", "openai");
-    let refused = require_key(Backend::Openai, &cfg, &paths).unwrap_err();
+    let refused = endpoint_key(Backend::Openai, &mut cfg, &paths).unwrap_err();
     assert!(refused.message().unwrap().contains("ENDPOINT_API_KEY"));
     let mut cfg = Config::defaults();
     cfg.set("VLLM_API_KEY", "k");
-    assert!(require_key(Backend::Runpod, &cfg, &paths).is_ok());
+    assert!(endpoint_key(Backend::Runpod, &mut cfg, &paths).is_ok());
+    assert_eq!(cfg.get("VLLM_API_KEY"), Some("k"));
+}
+
+/// kb d214: a first chat, before any `viy up`, opens; the pod's key is
+/// made then, kept in viy's config file and used again by the next chat.
+#[test]
+fn a_first_chat_makes_the_pod_key_instead_of_refusing() {
+    let scratch = ScratchDir::new("chat-first-key").unwrap();
+    let paths = Paths::under(scratch.path());
+    let mut cfg = Config::defaults();
+    endpoint_key(Backend::Runpod, &mut cfg, &paths).unwrap();
+    let key = cfg.get("VLLM_API_KEY").unwrap().to_string();
+    assert!(key.starts_with("sk-") && key.len() > 40, "{key}");
+    let file = std::fs::read_to_string(paths.config_file()).unwrap();
+    assert!(file.contains(&format!("VLLM_API_KEY={key}")), "{file}");
+
+    let mut next = Config::defaults();
+    next.set("VLLM_API_KEY", &key);
+    endpoint_key(Backend::Runpod, &mut next, &paths).unwrap();
+    assert_eq!(next.get("VLLM_API_KEY"), Some(key.as_str()));
+    assert!(endpoint_key(Backend::Local, &mut Config::defaults(), &paths).is_ok());
 }

@@ -80,7 +80,8 @@ pub fn cmd_chat(
     };
     // A chat named that is not there is said first, as Codex looks the
     // session up before anything else.
-    require_key(backend, &cfg, paths)?;
+    let mut cfg = cfg;
+    endpoint_key(backend, &mut cfg, paths)?;
     // Where rp's chat makes its `.rpctl/`, after the key; with the
     // `.gitignore` `viy init` writes (kb d118).
     let project = Project::find_or_init(start, &paths.home)
@@ -180,10 +181,20 @@ pub fn cmd_chat(
     Ok(())
 }
 
-/// rpctl's `_require_key`: the chat does not open without the key its
-/// endpoint takes (VLLM_API_KEY, or ENDPOINT_API_KEY for `openai`). The
-/// RunPod key is another matter: the chat opens without it (kb d041).
-fn require_key(backend: Backend, cfg: &Config, paths: &Paths) -> Result<(), Failure> {
+/// The key the chat's endpoint takes. On a backend whose server viy runs
+/// (RunPod, Nebius, local) that is VLLM_API_KEY, made here once when `viy
+/// up` has not made it yet (kb d214): the chat opens before there is any
+/// pod (kb d041), also for a chat on ChatGPT, Claude or abliteration.ai,
+/// and a pod `/up` starts later takes the key the chat already holds. For
+/// `openai`, rpctl's `_require_key`: the chat does not open without
+/// ENDPOINT_API_KEY. The RunPod key is another matter: the chat opens
+/// without it (kb d041).
+fn endpoint_key(backend: Backend, cfg: &mut Config, paths: &Paths) -> Result<(), Failure> {
+    if backend.manages_server() {
+        viy_config::profiles::ensure_vllm_api_key(cfg, paths)
+            .map_err(|e| Failure::from(format!("{}: {e}", paths.config_file().display())))?;
+        return Ok(());
+    }
     if backend.api_key(cfg).is_empty() {
         return Err(Failure::from(backend.missing_key_hint(paths)));
     }
