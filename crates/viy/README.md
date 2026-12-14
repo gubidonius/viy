@@ -13,8 +13,18 @@ cargo install viy --locked
 viy init      # marks the current folder as a project
 ```
 
-It needs Rust 1.97.1 or newer. You also need a RunPod API key in viy's
-config, and `ssh` for the tunnel.
+It needs Rust 1.97.1 or newer. viy runs on Linux. It also needs bubblewrap
+(`bwrap`) for the sandbox, and at least one of these backends:
+
+| Backend | Model | How you pay |
+|---|---|---|
+| RunPod | an open-weights model, on a GPU you rent | by the hour |
+| Nebius | an open-weights model, on a GPU you rent | by the hour |
+| ChatGPT | OpenAI's models, through Codex | your ChatGPT subscription |
+| Claude | Anthropic's models, through Claude Code | your Claude subscription |
+| abliteration.ai | abliteration.ai's abliterated models | per token, from a prepaid balance |
+
+How to set up each one is on the GitHub page.
 
 To build from a clone instead, run `cargo install --path crates/viy --locked`.
 rustup picks up the Rust version pinned in `rust-toolchain.toml`.
@@ -25,10 +35,15 @@ Run `viy` as you run any other agentic terminal. The interface should feel
 familiar. Everything happens inside it, with commands such as `/resume`,
 `/compact`, `/rewind` and many others. `/help` lists them all.
 
-The core difference from other CLIs is `/up` and `/down`. The GPU is yours,
-you rent it, so you start it and end it. `/up` creates or resumes the pod and
-waits for the model, `/down` terminates it. The weights stay on the volume,
-and a pod is billed by the hour until you end it.
+`/backend` switches the backend. On RunPod and Nebius the GPU is yours, you
+rent it, so you start it and end it. `/up` creates or resumes the pod and
+waits for the model. `/stop` stops it and ends GPU billing, and you can
+resume it later. `/down` terminates it. The weights stay on the volume.
+
+On ChatGPT, Claude and abliteration.ai there is nothing to start. Add your
+account once with `viy profile add <backend> <email>`, then `/profile`
+switches the profile, `/model` the model and `/effort` how hard the model
+thinks.
 
 viy also works without a running pod. You can't send new prompts then, but
 you can still go through your chats and read and search your old messages.
