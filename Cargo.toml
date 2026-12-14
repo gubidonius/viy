@@ -24,7 +24,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.97.1"
 # Published to crates.io from the public copy (target/publish/viy), where
@@ -34,25 +34,25 @@ repository = "https://github.com/gubidonius/viy"
 
 [workspace.dependencies]
 # Internal
-viy-abliteration = { path = "crates/viy-abliteration", version = "0.3.0" }
-viy-agent = { path = "crates/viy-agent", version = "0.3.0" }
-viy-claude = { path = "crates/viy-claude", version = "0.3.0" }
-viy-codex = { path = "crates/viy-codex", version = "0.3.0" }
-viy-config = { path = "crates/viy-config", version = "0.3.0" }
-viy-engine = { path = "crates/viy-engine", version = "0.3.0" }
-viy-exec = { path = "crates/viy-exec", version = "0.3.0" }
-viy-http = { path = "crates/viy-http", version = "0.3.0" }
-viy-nebius = { path = "crates/viy-nebius", version = "0.3.0" }
-viy-pod = { path = "crates/viy-pod", version = "0.3.0" }
-viy-provider = { path = "crates/viy-provider", version = "0.3.0" }
-viy-reply = { path = "crates/viy-reply", version = "0.3.0" }
-viy-strata = { path = "crates/viy-strata", version = "0.3.0" }
-viy-protocol = { path = "crates/viy-protocol", version = "0.3.0" }
-viy-term = { path = "crates/viy-term", version = "0.3.0" }
-viy-testkit = { path = "crates/viy-testkit", version = "0.3.0" }
-viy-time = { path = "crates/viy-time", version = "0.3.0" }
-viy-tools = { path = "crates/viy-tools", version = "0.3.0" }
-viy-vllm = { path = "crates/viy-vllm", version = "0.3.0" }
+viy-abliteration = { path = "crates/viy-abliteration", version = "0.3.1" }
+viy-agent = { path = "crates/viy-agent", version = "0.3.1" }
+viy-claude = { path = "crates/viy-claude", version = "0.3.1" }
+viy-codex = { path = "crates/viy-codex", version = "0.3.1" }
+viy-config = { path = "crates/viy-config", version = "0.3.1" }
+viy-engine = { path = "crates/viy-engine", version = "0.3.1" }
+viy-exec = { path = "crates/viy-exec", version = "0.3.1" }
+viy-http = { path = "crates/viy-http", version = "0.3.1" }
+viy-nebius = { path = "crates/viy-nebius", version = "0.3.1" }
+viy-pod = { path = "crates/viy-pod", version = "0.3.1" }
+viy-provider = { path = "crates/viy-provider", version = "0.3.1" }
+viy-reply = { path = "crates/viy-reply", version = "0.3.1" }
+viy-strata = { path = "crates/viy-strata", version = "0.3.1" }
+viy-protocol = { path = "crates/viy-protocol", version = "0.3.1" }
+viy-term = { path = "crates/viy-term", version = "0.3.1" }
+viy-testkit = { path = "crates/viy-testkit", version = "0.3.1" }
+viy-time = { path = "crates/viy-time", version = "0.3.1" }
+viy-tools = { path = "crates/viy-tools", version = "0.3.1" }
+viy-vllm = { path = "crates/viy-vllm", version = "0.3.1" }
 
 # External crates are added when a work package first needs one, each version
 # recorded as a fact (ROADMAP phase 0).
