@@ -2883,7 +2883,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viy"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "chrono",
@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "viy-abliteration"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -2924,7 +2924,7 @@ dependencies = [
 
 [[package]]
 name = "viy-agent"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "chrono",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "viy-claude"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "pretty_assertions",
@@ -2970,7 +2970,7 @@ dependencies = [
 
 [[package]]
 name = "viy-codex"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "viy-config"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "indexmap",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "viy-engine"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "viy-exec"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "libc",
  "pretty_assertions",
@@ -3016,7 +3016,7 @@ dependencies = [
 
 [[package]]
 name = "viy-http"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "reqwest",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "viy-nebius"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "rand 0.9.5",
@@ -3044,7 +3044,7 @@ dependencies = [
 
 [[package]]
 name = "viy-pod"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "indexmap",
@@ -3069,7 +3069,7 @@ dependencies = [
 
 [[package]]
 name = "viy-protocol"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "viy-provider"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "thiserror 2.0.21",
@@ -3086,7 +3086,7 @@ dependencies = [
 
 [[package]]
 name = "viy-reply"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "viy-strata"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "viy-term"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "arboard",
  "base64",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "viy-testkit"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "chrono",
@@ -3152,14 +3152,14 @@ dependencies = [
 
 [[package]]
 name = "viy-time"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "viy-tools"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "encoding_rs",
@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "viy-vllm"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pretty_assertions",
  "serde_json",
