@@ -64,16 +64,18 @@ viy needs `ssh` and a RunPod API key.
    and write). viy creates, stops and terminates pods and network volumes,
    and a read-only key can't do that.
 4. Copy the key right away. RunPod shows it only once.
-5. Put it in viy's config file:
+5. Give it to viy. It asks for the key without showing it:
 
    ```sh
-   mkdir -p ~/.config/viy
-   nano ~/.config/viy/config      # add the line RUNPOD_API_KEY=<your key>
-   chmod 600 ~/.config/viy/config
+   viy secret set RUNPOD_API_KEY
    ```
 
 The key can spend your RunPod balance, so keep it out of git and out of
-shared folders.
+shared folders. viy keeps it in `~/.local/state/viy/secrets.json`, which
+only you can read, and the model's sandbox can't see. `viy secret` lists
+every key viy uses and where each one comes from. A key set in the
+environment wins over the kept one, so a password manager can pass them
+in instead, as in `op run -- viy`.
 
 </details>
 
