@@ -20,6 +20,7 @@ pub mod pod_server;
 pub mod pods;
 mod private_browser;
 pub mod profile;
+pub mod secret;
 pub mod sessions_cli;
 pub mod shutdown;
 pub mod toolbox_cli;
@@ -281,6 +282,7 @@ fn dispatch(
             let paths = paths()?;
             profile::cmd_profile(args, &paths, &config(&paths)?, out)
         }
+        Command::Secret(args) => secret::cmd_secret(args, &paths()?, out),
         Command::Trace(args) => {
             let lines =
                 viy_agent::trace::view(&paths()?.state_dir(), &args.what, args.n, terminal.tty);

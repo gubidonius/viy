@@ -175,6 +175,7 @@ fn persist_writes_to_the_profile_load_layered() {
     let layers = Layers {
         global: paths.config_file(),
         profiles_dir: paths.profiles_dir(),
+        secrets: None,
         project: vec![project],
     };
     let env = |profile: Option<&'static str>| {
@@ -205,7 +206,7 @@ fn persist_writes_to_the_profile_load_layered() {
 }
 
 #[test]
-fn the_endpoint_key_is_made_once_and_kept_in_the_global_file() {
+fn the_endpoint_key_is_made_once_and_kept_in_the_secret_store() {
     let scratch = ScratchDir::new("profiles").unwrap();
     let paths = Paths::under(scratch.path());
     let mut cfg = Config::defaults();
@@ -218,10 +219,16 @@ fn the_endpoint_key_is_made_once_and_kept_in_the_global_file() {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     );
     assert_eq!(cfg.get("VLLM_API_KEY"), Some(key.as_str()));
-    let file = fs::read_to_string(paths.config_file()).unwrap();
-    assert_eq!(file, format!("VLLM_API_KEY={key}\n"));
+    let store = Store::new(&paths);
+    assert_eq!(store.get("VLLM_API_KEY").unwrap(), Some(key.clone()));
+    assert!(!paths.config_file().exists());
+    // A later process loads it from the store, and a fresh config whose
+    // layers missed it still gets the same key, not a second one.
     assert_eq!(ensure_vllm_api_key(&mut cfg, &paths).unwrap(), key);
-    assert_eq!(fs::read_to_string(paths.config_file()).unwrap(), file);
+    assert_eq!(
+        ensure_vllm_api_key(&mut Config::defaults(), &paths).unwrap(),
+        key
+    );
 
     let other = ScratchDir::new("profiles").unwrap();
     let mut fresh = Config::defaults();
@@ -242,4 +249,24 @@ fn a_configured_endpoint_key_is_used_and_nothing_written() {
         "sk-configured"
     );
     assert!(!paths.config_file().exists());
+    assert!(!Store::new(&paths).file().exists());
+}
+
+#[test]
+fn remove_key_drops_every_line_that_sets_it_and_keeps_the_rest() {
+    let scratch = ScratchDir::new("profiles").unwrap();
+    let paths = Paths::under(scratch.path());
+    fs::create_dir_all(paths.config_dir()).unwrap();
+    fs::write(
+        paths.config_file(),
+        "# keys\nRUNPOD_API_KEY=rpa_one\nPOD_NAME=p\n  RUNPOD_API_KEY = rpa_two\n#RUNPOD_API_KEY=old\n",
+    )
+    .unwrap();
+    assert!(remove_key(&paths, "RUNPOD_API_KEY").unwrap());
+    assert_eq!(
+        fs::read_to_string(paths.config_file()).unwrap(),
+        "# keys\nPOD_NAME=p\n#RUNPOD_API_KEY=old\n"
+    );
+    assert!(!remove_key(&paths, "RUNPOD_API_KEY").unwrap());
+    assert!(!remove_key(&Paths::under(scratch.path().join("none")), "X").unwrap());
 }

@@ -111,7 +111,6 @@ fn add(backend: &str, email: &str) -> Option<ProfileAction> {
         backend: backend.into(),
         email: email.into(),
         device_auth: false,
-        vault: None,
         in_chat: false,
     })
 }
@@ -272,7 +271,6 @@ fn list_remove_login_and_default() {
         backend: "chatgpt".into(),
         email: "me@x.com".into(),
         device_auth: true,
-        vault: None,
     });
     act(login, state, &fake).unwrap();
     assert_eq!(fake.calls(), ["login chatgpt me@x.com --device-auth"]);
@@ -591,7 +589,6 @@ fn add_in_a_chat_ends_with_the_sign_in() {
             backend: "chatgpt".into(),
             email: "me@x.com".into(),
             device_auth: false,
-            vault: None,
             in_chat: true,
         }),
         scratch.path(),
@@ -647,44 +644,24 @@ fn an_abliteration_profile_is_a_key_and_its_balance() {
     );
 }
 
-/// A fake tok for [`take_key`]: `list` shows `abliteration-ai` open;
-/// `get` answers its key; `add` writes its argv, TOK_PIN and the value it
-/// read to LOG.
-const TOK: &str = r#"#!/bin/sh
-case "$1" in
-  list) echo "abliteration-ai   $ABLITERATION_AI   open (no PIN to read)" ;;
-  get) echo ak_adopted ;;
-  add) read value; echo "$* pin=$TOK_PIN value=$value" >> LOG ;;
-esac
-"#;
-
 struct KeyRig {
-    scratch: ScratchDir,
-    tok: Tok,
+    _scratch: ScratchDir,
     home: PathBuf,
 }
 
 fn key_rig() -> KeyRig {
     let scratch = ScratchDir::new("profile-take-key").unwrap();
-    let bin = scratch.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let log = scratch.path().join("tok.log");
-    std::fs::write(
-        bin.join("tok"),
-        TOK.replace("LOG", &log.display().to_string()),
-    )
-    .unwrap();
-    std::fs::set_permissions(bin.join("tok"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let tok = Tok::with_env([("PATH".into(), bin.into_os_string())]);
     let home = scratch.path().join("me@a.com");
     make_home(&home).unwrap();
-    KeyRig { scratch, tok, home }
+    KeyRig {
+        _scratch: scratch,
+        home,
+    }
 }
 
 impl KeyRig {
     fn take(
         &self,
-        how: &How,
         replies: Vec<viy_testkit::http::Reply>,
         answers: &[&str],
     ) -> (
@@ -698,14 +675,12 @@ impl KeyRig {
         let mut asked = Vec::new();
         let mut said = Vec::new();
         let keys = Keys {
-            tok: &self.tok,
             http: Arc::clone(&http) as Arc<dyn HttpClient>,
             base: "https://api.example.test",
         };
         let done = take_key(
             &self.home,
             "me@a.com",
-            how,
             &keys,
             &mut |prompt| {
                 asked.push(prompt.to_string());
@@ -716,12 +691,8 @@ impl KeyRig {
         (done, asked, said, http.sent())
     }
 
-    fn tok_log(&self) -> String {
-        std::fs::read_to_string(self.scratch.path().join("tok.log")).unwrap_or_default()
-    }
-
-    fn noted(&self) -> Option<String> {
-        viy_abliteration::Home::new(&self.home).vault().unwrap()
+    fn kept(&self) -> Result<String, String> {
+        viy_abliteration::Home::new(&self.home).key()
     }
 }
 
@@ -729,65 +700,13 @@ fn credits() -> viy_testkit::http::Reply {
     viy_testkit::http::Reply::answer(200, r#"{"data":{"total_credits":11.0,"total_usage":0.5}}"#)
 }
 
+/// kb d213, d215: a new key checked by the API (its balance, not billed)
+/// is kept in the profile's home, which only the user can read; a key the
+/// API refuses is not kept, and the one before stays.
 #[test]
-fn a_new_abliteration_key_is_checked_then_kept_in_the_vault() {
+fn a_new_abliteration_key_is_checked_then_kept_in_the_home() {
     let rig = key_rig();
-    let (done, asked, said, sent) =
-        rig.take(&How::default(), vec![credits()], &["ak_new", "1234567890"]);
-    done.unwrap();
-    assert_eq!(
-        asked,
-        [
-            "abliteration.ai API key for me@a.com (ak_..., not shown): ",
-            "tok PIN, to keep the key in the vault (not shown): ",
-        ]
-    );
-    assert_eq!(
-        said,
-        [
-            "abliteration.ai takes the key: $10.50 left",
-            "kept in the vault as abliteration-me@a.com (open: viy reads it without the PIN)",
-        ]
-    );
-    // Checked with the balance, which is not billed.
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].url, "https://api.example.test/v1/credits");
-    assert_eq!(sent[0].header_value("authorization"), Some("Bearer ak_new"));
-    // The PIN in tok's environment, the key on its stdin: neither in argv.
-    assert_eq!(
-        rig.tok_log(),
-        "add abliteration-me@a.com --open pin=1234567890 value=ak_new\n"
-    );
-    assert_eq!(rig.noted().as_deref(), Some("abliteration-me@a.com"));
-    let file = std::fs::read_to_string(rig.home.join("key.json")).unwrap();
-    assert!(!file.contains("ak_new"), "{file}");
-}
-
-/// kb d213: the console note, said before the key is asked for, names the
-/// place the key goes; without tok it says nothing of a vault or a PIN.
-#[test]
-fn the_console_note_says_where_the_key_is_kept() {
-    let with_tok = where_the_key_is_kept(true);
-    assert!(
-        with_tok.contains("tok vault") && with_tok.contains("PIN"),
-        "{with_tok}"
-    );
-    let without = where_the_key_is_kept(false);
-    assert_eq!(
-        without,
-        "viy keeps it in the profile's folder, where only you can read it"
-    );
-    assert!(!without.contains("tok") && !without.contains("PIN"));
-}
-
-/// kb d213: where tok is not installed, a new key checked by the API is
-/// kept in the profile's home, which only the user can read, and no PIN
-/// is asked for.
-#[test]
-fn without_tok_a_new_abliteration_key_is_kept_in_the_home() {
-    let mut rig = key_rig();
-    rig.tok = Tok::with_env([("PATH".into(), "/nonexistent".into())]);
-    let (done, asked, said, sent) = rig.take(&How::default(), vec![credits()], &["ak_new"]);
+    let (done, asked, said, sent) = rig.take(vec![credits()], &["ak_new"]);
     done.unwrap();
     assert_eq!(
         asked,
@@ -802,39 +721,27 @@ fn without_tok_a_new_abliteration_key_is_kept_in_the_home() {
         ]
     );
     assert_eq!(sent.len(), 1);
-    assert_eq!(rig.noted(), None);
+    assert_eq!(sent[0].url, "https://api.example.test/v1/credits");
+    assert_eq!(sent[0].header_value("authorization"), Some("Bearer ak_new"));
     assert_eq!(
         std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    assert_eq!(
-        viy_abliteration::Home::new(&rig.home).key(&rig.tok),
-        Ok("ak_new".into())
-    );
+    assert_eq!(rig.kept(), Ok("ak_new".into()));
     // A refused key is not kept: the one before stays.
     let refused = viy_testkit::http::Reply::answer(
         401,
         r#"{"error": {"type": "auth_error", "message": "Invalid API key"}}"#,
     );
-    let (done, _, _, _) = rig.take(&How::default(), vec![refused], &["ak_bad"]);
+    let (done, _, _, _) = rig.take(vec![refused], &["ak_bad"]);
     assert!(done.is_err());
-    assert_eq!(
-        viy_abliteration::Home::new(&rig.home).key(&rig.tok),
-        Ok("ak_new".into())
-    );
-    // --vault names an entry, which needs tok.
-    let how = How {
-        vault: Some("abliteration-ai".into()),
-        ..How::default()
-    };
-    let (done, _, _, _) = rig.take(&how, Vec::new(), &[]);
-    assert_eq!(done.unwrap_err().message(), Some("tok is not installed"));
+    assert_eq!(rig.kept(), Ok("ak_new".into()));
 }
 
 #[test]
 fn a_key_that_is_not_one_or_is_refused_is_not_kept() {
     let rig = key_rig();
-    let (done, asked, _, sent) = rig.take(&How::default(), Vec::new(), &["1234567890"]);
+    let (done, asked, _, sent) = rig.take(Vec::new(), &["1234567890"]);
     assert_eq!(
         done.unwrap_err().message(),
         Some(
@@ -847,46 +754,13 @@ fn a_key_that_is_not_one_or_is_refused_is_not_kept() {
         401,
         r#"{"error": {"type": "auth_error", "message": "Invalid API key"}}"#,
     );
-    let (done, asked, _, _) = rig.take(&How::default(), vec![refused], &["ak_bad", "1234567890"]);
+    let (done, asked, _, _) = rig.take(vec![refused], &["ak_bad"]);
     assert!(
         done.unwrap_err()
             .message()
             .unwrap()
             .starts_with("abliteration.ai refused the API key (Invalid API key)"),
     );
-    // The PIN was not asked for, and nothing went to the vault.
     assert_eq!(asked.len(), 1);
-    assert_eq!(rig.tok_log(), "");
-    assert_eq!(rig.noted(), None);
-}
-
-#[test]
-fn vault_takes_an_open_entry_the_vault_holds_already() {
-    let rig = key_rig();
-    let how = How {
-        vault: Some("abliteration-ai".into()),
-        ..How::default()
-    };
-    let (done, asked, said, sent) = rig.take(&how, vec![credits()], &[]);
-    done.unwrap();
-    assert!(asked.is_empty());
-    assert_eq!(
-        said,
-        ["abliteration.ai takes the key in abliteration-ai: $10.50 left"]
-    );
-    assert_eq!(
-        sent[0].header_value("authorization"),
-        Some("Bearer ak_adopted")
-    );
-    assert_eq!(rig.tok_log(), "");
-    assert_eq!(rig.noted().as_deref(), Some("abliteration-ai"));
-    let missing = How {
-        vault: Some("nope".into()),
-        ..How::default()
-    };
-    let (done, _, _, _) = rig.take(&missing, Vec::new(), &[]);
-    assert_eq!(
-        done.unwrap_err().message(),
-        Some("the vault has no token named nope")
-    );
+    assert!(rig.kept().is_err());
 }

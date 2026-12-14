@@ -11,7 +11,7 @@
 //!   starts.
 //! - Empty and relative `PATH` entries removed, for viy and everything it
 //!   starts. They name the working directory, which in a project folder may
-//!   hold files the model wrote: a `tok`, `bwrap` or `ssh` planted there
+//!   hold files the model wrote: a `gocryptfs`, `bwrap` or `ssh` planted there
 //!   would run in place of the real one, with viy's environment. With
 //!   nothing left, `/bin:/usr/bin` (Python's `os.defpath`, as rpctl).
 //!

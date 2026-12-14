@@ -2,8 +2,8 @@
 //! and its errors in words that say what to do.
 //!
 //! The key goes only to the API's own address: a request for anywhere
-//! else is refused, not sent without it. It is read from the vault at the
-//! first request, kept in memory while the chat lives, and read again
+//! else is refused, not sent without it. It is read from the profile's
+//! home at the first request, kept in memory while the chat lives, and read again
 //! after the API refuses it, so a key replaced with `viy profile login`
 //! is taken without a restart.
 //!
@@ -31,7 +31,7 @@ use viy_reply::Failure;
 
 use crate::CONSOLE;
 
-/// Reads the profile's key (from the vault): blocking, run off the
+/// Reads the profile's key (from its home): blocking, run off the
 /// runtime's threads.
 pub type KeySource = Arc<dyn Fn() -> Result<String, String> + Send + Sync>;
 

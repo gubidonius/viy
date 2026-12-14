@@ -150,8 +150,8 @@ fn require_key_per_backend() {
     assert_eq!(cfg.get("VLLM_API_KEY"), Some("k"));
 }
 
-/// kb d214: a first chat, before any `viy up`, opens; the pod's key is
-/// made then, kept in viy's config file and used again by the next chat.
+/// kb d214, d215: a first chat, before any `viy up`, opens; the pod's key
+/// is made then, kept in viy's secrets and used again by the next chat.
 #[test]
 fn a_first_chat_makes_the_pod_key_instead_of_refusing() {
     let scratch = ScratchDir::new("chat-first-key").unwrap();
@@ -160,8 +160,13 @@ fn a_first_chat_makes_the_pod_key_instead_of_refusing() {
     endpoint_key(Backend::Runpod, &mut cfg, &paths).unwrap();
     let key = cfg.get("VLLM_API_KEY").unwrap().to_string();
     assert!(key.starts_with("sk-") && key.len() > 40, "{key}");
-    let file = std::fs::read_to_string(paths.config_file()).unwrap();
-    assert!(file.contains(&format!("VLLM_API_KEY={key}")), "{file}");
+    assert_eq!(
+        viy_config::secrets::Store::new(&paths)
+            .get("VLLM_API_KEY")
+            .unwrap(),
+        Some(key.clone())
+    );
+    assert!(!paths.config_file().exists());
 
     let mut next = Config::defaults();
     next.set("VLLM_API_KEY", &key);

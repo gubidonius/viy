@@ -359,7 +359,7 @@ pub(crate) async fn work(
                     Command::Down => commands::down(env, cfg, false, report).await,
                     Command::Reap { install: true, .. } => {
                         let path = std::env::var_os("PATH");
-                        let viy = viy_config::vault::find_executable(path.as_deref(), "viy");
+                        let viy = viy_config::program::find_executable(path.as_deref(), "viy");
                         idle::install(env.paths, env.exec, viy.as_deref(), report).await
                     }
                     Command::Reap { quiet, .. } => idle::reap(env, cfg, *quiet, report).await,

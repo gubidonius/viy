@@ -4,6 +4,7 @@ mod compute;
 mod guest;
 use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Arc, time::Duration};
 
+pub use client::SERVICE_KEY;
 pub use client::ServiceKey;
 /// Launch with the client's guest code even when cloud-init ran on an older release.
 /// Only fixed program text goes into SSH arguments. Runtime values use stdin.
@@ -87,7 +88,10 @@ pub struct Account {
 }
 impl Account {
     pub fn new(paths: &Paths, http: Arc<dyn HttpClient>) -> Result<Self> {
-        let settings = Settings::load(paths)?;
+        let mut settings = Settings::load(paths)?;
+        if let Some(key) = settings.service_key.as_mut() {
+            key.pem = viy_config::secrets::get(paths, SERVICE_KEY).map_err(error)?;
+        }
         let client = Client::new(http, settings.profile.clone(), settings.service_key.clone());
         Ok(Self { client, settings })
     }

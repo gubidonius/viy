@@ -23,7 +23,6 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 use viy_config::config::Config;
-use viy_config::vault::Tok;
 use viy_http::HttpClient;
 use viy_protocol::Answer;
 use viy_protocol::NoticeEvent;
@@ -185,7 +184,7 @@ impl Web {
         let secrets = viy_config::redact::config_secrets(cfg);
         Self {
             net,
-            search: SearchClient::new(cfg, secrets, Tok::from_env()),
+            search: SearchClient::new(cfg, secrets),
             pages: webfetch::Cache::default(),
             last_sources: Vec::new(),
             sources_turn: None,
@@ -335,9 +334,8 @@ impl Chat {
         }
     }
 
-    /// What fetch_url does with `url` (rp's `_fetch_decision`), once
-    /// [`SearchClient::load_key`] has read the vault's key, which is among
-    /// the secrets the URL must not carry.
+    /// What fetch_url does with `url` (rp's `_fetch_decision`); the
+    /// secrets the URL must not carry include the Tavily key.
     pub(crate) fn fetch_decision(&mut self, url: &str) -> FetchDecision {
         let t = match netguard::parse(url) {
             Ok(t) => t,
@@ -555,9 +553,6 @@ impl Chat {
             IntArg::Missing | IntArg::Bad => 0,
         };
 
-        // The vault's key is among the secrets the URL is checked against
-        // (rpctl 5533dd2).
-        self.web.search.load_key().await;
         let decision = self.fetch_decision(&url);
         let target = match &decision {
             FetchDecision::Go(t) | FetchDecision::Ask(t, _) => Some(t.clone()),
@@ -630,7 +625,6 @@ impl Chat {
         let (doc, cached) = match self.web.pages.get(&t.url) {
             Some(doc) => (doc, true),
             None => {
-                self.web.search.load_key().await;
                 let key = self.web.search.key().to_string();
                 let net = webfetch::Net {
                     resolver: self.web.net.resolver.as_ref(),
@@ -823,7 +817,6 @@ impl Chat {
             }
         }
         if self.search_on {
-            self.web.search.load_key().await;
             let fetch = if self.fetch_on {
                 "fetch_url on"
             } else {

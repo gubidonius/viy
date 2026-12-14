@@ -1,11 +1,8 @@
-//! rpctl's SearchTests and the search client's VaultKeyTests
-//! (test_netaccess.py), with Tavily through a scripted HTTP client and a
-//! fake `tok`; with no DuckDuckGo fallback (kb d119), the cases that fell
-//! back now check the error the model gets.
+//! rpctl's SearchTests (test_netaccess.py), with Tavily through a scripted
+//! HTTP client; with no DuckDuckGo fallback (kb d119), the cases that fell
+//! back now check the error the model gets. The key is TAVILY_API_KEY from
+//! viy's secrets (kb d215), so rpctl's VaultKeyTests became the key's own.
 
-use std::ffi::OsString;
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use pretty_assertions::assert_eq;
@@ -13,7 +10,6 @@ use serde_json::json;
 use viy_http::HttpError;
 use viy_testkit::http::FakeHttp;
 use viy_testkit::http::Reply;
-use viy_testkit::scratch::ScratchDir;
 
 use super::*;
 
@@ -36,20 +32,14 @@ fn ok(body: &Value) -> Reply {
 fn cfg(over: &[(&str, &str)]) -> Config {
     let mut cfg = Config::defaults();
     cfg.set("TAVILY_API_KEY", "tvly-test");
-    cfg.set("TAVILY_VAULT_TOKEN", "");
     for (k, v) in over {
         cfg.set(k, v);
     }
     cfg
 }
 
-/// A client whose `tok` cannot be found: these tests never reach the vault.
 fn client(over: &[(&str, &str)]) -> SearchClient {
-    SearchClient::new(
-        &cfg(over),
-        vec!["literal-secret-value".to_string()],
-        Tok::with_env([]),
-    )
+    SearchClient::new(&cfg(over), vec!["literal-secret-value".to_string()])
 }
 
 async fn search(c: &mut SearchClient, http: &FakeHttp, q: &str) -> Result<Results, SearchError> {
@@ -359,143 +349,38 @@ fn normalise_keeps_k_and_cuts_content() {
     );
 }
 
-/// rpctl's fake `tok` (VaultKeyTests): it fails when the PIN reaches it,
-/// lists an open and a PIN-gated token, and gives only the open one's
-/// value.
-const FAKE_TOK: &str = r#"#!/bin/sh
-[ -n "$TOK_PIN" ] && { echo "pin leaked" >&2; exit 9; }
-case "$1" in
-list) printf '%s\n' "tavily-dev                       $TAVILY_DEV                     open (no PIN to read)" \
-                      "npm-token                        $NPM_TOKEN" ;;
-get) [ "$2" = tavily-dev ] && echo tvly-from-vault-01234 || exit 5 ;;
-esac
-"#;
-
-fn fake_tok() -> (ScratchDir, Tok) {
-    let dir = ScratchDir::new("search-tok").unwrap();
-    let exe = dir.path().join("tok");
-    fs::write(&exe, FAKE_TOK).unwrap();
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
-    // A sibling test can fork while the script is open for writing, and the
-    // child keeps the descriptor until it execs: retry while exec says
-    // ETXTBSY, as vault_tests.rs does.
-    for _ in 0..100 {
-        let run = std::process::Command::new(&exe)
-            .env_clear()
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-        if !run.is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let mut path = dir.path().as_os_str().to_owned();
-    path.push(":/usr/bin:/bin");
-    let tok = Tok::with_env([
-        (OsString::from("PATH"), path),
-        (OsString::from("TOK_PIN"), OsString::from("should-not-pass")),
-    ]);
-    (dir, tok)
-}
-
+/// rpctl's VaultKeyTests.test_search_client_uses_it_and_guards_it and
+/// 5533dd2's first-search check, for the key from viy's secrets: the chat
+/// passes the config's secrets, the key among them, so a query carrying
+/// it never leaves, the first one included.
 #[tokio::test]
-async fn search_client_uses_it_and_guards_it() {
-    let (_dir, tok) = fake_tok();
-    let mut c = SearchClient::new(
-        &cfg(&[("TAVILY_API_KEY", ""), ("TAVILY_VAULT_TOKEN", "tavily-dev")]),
-        vec![],
-        tok,
-    );
-    c.load_key().await;
-    assert_eq!(c.key(), "tvly-from-vault-01234");
+async fn the_key_is_used_and_a_query_carrying_it_is_refused() {
+    let cfg = cfg(&[("TAVILY_API_KEY", "tvly-kept-01234")]);
+    let secrets = viy_config::redact::literal_secrets(cfg.iter());
+    let mut c = SearchClient::new(&cfg, secrets);
+    assert_eq!(c.key(), "tvly-kept-01234");
+    assert_eq!(c.status(), "Tavily");
+    // Not token-shaped: only the key's value itself can refuse it.
     let http = FakeHttp::new([]);
-    let e = search(&mut c, &http, "look up tvly-from-vault-01234")
+    let e = search(&mut c, &http, "look up tvly-kept-01234")
         .await
         .unwrap_err();
     assert!(e.0.starts_with("refused:"), "{e}");
-    assert!(c.secrets().contains(&"tvly-from-vault-01234".to_string()));
-}
-
-// rpctl 5533dd2's VaultKeyTests.test_the_first_search_and_fetch_are_checked_against_it,
-// the search half (the fetch half is in viy-agent's web_tests.rs).
-#[tokio::test]
-async fn the_first_search_is_checked_against_it() {
-    let (_dir, tok) = fake_tok();
-    let mut c = SearchClient::new(
-        &cfg(&[("TAVILY_API_KEY", ""), ("TAVILY_VAULT_TOKEN", "tavily-dev")]),
-        vec![],
-        tok,
-    );
-    // Not token-shaped: only the vault's value itself can refuse it.
-    let http = FakeHttp::new([]);
-    let e = search(&mut c, &http, "look up tvly-from-vault-01234")
-        .await
-        .unwrap_err();
     assert!(e.0.contains("secret settings"), "{e}");
     assert!(http.sent().is_empty());
 }
 
 #[tokio::test]
-async fn config_key_wins_and_empty_name_skips_the_vault() {
-    let (_dir, tok) = fake_tok();
-    let mut c = SearchClient::new(
-        &cfg(&[
-            ("TAVILY_API_KEY", "tvly-config"),
-            ("TAVILY_VAULT_TOKEN", "tavily-dev"),
-        ]),
-        vec![],
-        tok.clone(),
-    );
-    c.load_key().await;
-    assert_eq!(c.key(), "tvly-config");
-    let mut c = SearchClient::new(&cfg(&[("TAVILY_API_KEY", "")]), vec![], tok);
-    c.load_key().await;
-    assert_eq!(c.key(), "");
-    assert_eq!(c.status(), "no Tavily key");
-    assert_eq!(c.take_loud(), Vec::<String>::new());
-}
-
-#[tokio::test]
-async fn gated_key_is_reported_once() {
-    let (_dir, tok) = fake_tok();
-    let mut c = SearchClient::new(
-        &cfg(&[("TAVILY_API_KEY", ""), ("TAVILY_VAULT_TOKEN", "npm-token")]),
-        vec![],
-        tok,
-    );
-    c.load_key().await;
-    assert_eq!(c.key(), "");
-    let loud = c.take_loud();
-    assert_eq!(loud.len(), 1);
-    assert!(loud[0].contains("PIN-gated"), "{loud:?}");
-    assert_eq!(c.take_loud(), Vec::<String>::new());
-    assert_eq!(
-        c.status(),
-        "no Tavily key (npm-token is PIN-gated in the vault; make it readable without \
-         the PIN with: tok open npm-token --pin=<PIN>)"
-    );
-}
-
-#[tokio::test]
-async fn without_a_key_search_fails_and_says_why() {
+async fn without_a_key_search_fails_and_says_how_to_set_one() {
     let http = FakeHttp::new([]);
     let mut c = client(&[("TAVILY_API_KEY", "")]);
+    assert_eq!(c.key(), "");
+    assert_eq!(c.status(), "no Tavily key (viy secret set TAVILY_API_KEY)");
     assert_eq!(
         search(&mut c, &http, "q").await.unwrap_err().0,
-        "no backend returned results (tavily: no TAVILY_API_KEY set)"
+        "no backend returned results (tavily: no Tavily key: viy secret set TAVILY_API_KEY)"
     );
-    let (_dir, tok) = fake_tok();
-    let mut c = SearchClient::new(
-        &cfg(&[("TAVILY_API_KEY", ""), ("TAVILY_VAULT_TOKEN", "nope")]),
-        vec![],
-        tok,
-    );
-    assert_eq!(
-        search(&mut c, &http, "q").await.unwrap_err().0,
-        "no backend returned results (tavily: no Tavily key: the vault has no token named nope)"
-    );
+    assert_eq!(c.take_loud(), Vec::<String>::new());
     assert!(http.sent().is_empty());
 }
 
@@ -662,7 +547,7 @@ async fn search_matches_rpctl() {
 
         let mut cfg = cfg(&[("SEARCH_MAX_CHARS_PER_RESULT", &max_chars.to_string())]);
         cfg.set("TAVILY_API_KEY", "tvly-oracle-key");
-        let mut c = SearchClient::new(&cfg, vec!["literal-secret-value".into()], Tok::with_env([]));
+        let mut c = SearchClient::new(&cfg, vec!["literal-secret-value".into()]);
         let http = FakeHttp::new([Reply::answer(status, body.clone())]);
         let got = c.search(&http, &query, Some(&k), recency, site).await;
         let sent = http.sent();

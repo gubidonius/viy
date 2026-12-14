@@ -297,7 +297,7 @@ fn git(dir: &Path, args: &[&str], secs: u64) -> Option<(bool, String)> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let out = viy_config::vault::wait_with_timeout(child, Duration::from_secs(secs)).ok()?;
+    let out = viy_config::program::wait_with_timeout(child, Duration::from_secs(secs)).ok()?;
     Some((
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -983,7 +983,7 @@ fn which(name: &str, home: &Path) -> Option<PathBuf> {
             std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
         return ok.then_some(p);
     }
-    viy_config::vault::find_executable(std::env::var_os("PATH").as_deref(), name)
+    viy_config::program::find_executable(std::env::var_os("PATH").as_deref(), name)
 }
 
 /// Rows for `/consult`: this chat's consults, newest first.

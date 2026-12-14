@@ -15,6 +15,7 @@ use clap::ValueEnum;
 
 use crate::model::ModelArgs;
 pub use crate::profile::ProfileArgs;
+pub use crate::secret::SecretArgs;
 
 pub const COMPLETION_ENV: &str = "VIY_SHELL_COMPLETE";
 
@@ -152,6 +153,10 @@ pub enum Command {
         about = "the subscription accounts a chat picks with /backend and /profile, each a backend and an email: list, add|login|remove|default <backend> <email>"
     )]
     Profile(ProfileArgs),
+    #[command(
+        about = "the API keys and passwords viy reads, kept in viy's secrets: list, set|remove <NAME>, import"
+    )]
+    Secret(SecretArgs),
     /// Show or switch the machine-wide GPU rental provider.
     Provider {
         #[command(subcommand)]
@@ -206,6 +211,7 @@ impl Command {
             Self::Login(_) => "login",
             Self::Logout => "logout",
             Self::Profile(_) => "profile",
+            Self::Secret(_) => "secret",
             Self::Provider { .. } => "provider",
             Self::Completion { .. } => "completion",
             Self::CaptureBoot { .. } => "capture-boot",

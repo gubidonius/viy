@@ -1014,8 +1014,7 @@ fn abliteration_models() -> Value {
 }
 
 /// Makes `email` an abliteration.ai profile in the registry `state`
-/// holds, its home naming the tok entry `abliteration-<email>` and
-/// keeping a fresh model list.
+/// holds, its home holding the key `ak_test` and a fresh model list.
 fn abliteration_profile(state: &std::path::Path, email: &str, listed: bool) {
     let me = Account {
         backend: Backend::Abliteration,
@@ -1029,20 +1028,12 @@ fn abliteration_profile(state: &std::path::Path, email: &str, listed: bool) {
     }
     let home = viy_abliteration::Home::new(accounts.home(&me));
     std::fs::create_dir_all(&home.dir).unwrap();
-    home.set_vault(&viy_abliteration::vault_name(email))
-        .unwrap();
+    home.set_key("ak_test").unwrap();
     std::fs::write(home.catalog_file(), abliteration_models().to_string()).unwrap();
 }
 
-/// The chat's abliteration.ai is its mock server, and its tok a fake that
-/// holds `ak_test` for anyone.
-fn abliteration_rig(d: &mut Direct, bin: &std::path::Path) {
-    write_script(
-        &bin.join("tok"),
-        "case \"$1\" in\n  list) echo 'abliteration-me@a.com  $X  open (no PIN to read)'\n        \
-         echo 'abliteration-new@a.com  $Y  open (no PIN to read)' ;;\n  get) echo ak_test ;;\nesac\n",
-    );
-    d.chat.tok = viy_config::vault::Tok::with_env([("PATH".into(), bin.as_os_str().to_owned())]);
+/// The chat's abliteration.ai is its mock server.
+fn abliteration_rig(d: &mut Direct) {
     d.chat.places.abliteration = Some(d.mock.uri());
 }
 
@@ -1052,9 +1043,8 @@ fn abliteration_rig(d: &mut Direct, bin: &std::path::Path) {
 #[tokio::test]
 async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
     let (mut d, state) = rig();
-    let bin = ScratchDir::new("route-abliteration").unwrap();
     abliteration_profile(state.path(), "me@a.com", true);
-    abliteration_rig(&mut d, bin.path());
+    abliteration_rig(&mut d);
     let pod = (d.chat.settings.max_tokens, d.chat.settings.max_images);
     d.chat.command(&d.ctx, "/backend abliteration").await;
     let seen = events(&mut d);
@@ -1121,10 +1111,9 @@ async fn backend_abliteration_sends_the_turns_to_its_api_with_the_key() {
     assert_eq!(d.chat.settings.max_tokens, 32_768);
 }
 
-/// kb d213: a profile whose home holds the key itself, as where tok is not
-/// installed, sends its turns with that key and runs no tok.
+/// kb d213, d215: a profile's turns carry the key its home holds.
 #[tokio::test]
-async fn a_key_the_home_holds_needs_no_tok() {
+async fn the_turns_carry_the_key_the_home_holds() {
     let (mut d, state) = rig();
     abliteration_profile(state.path(), "me@a.com", true);
     let me = Account {
@@ -1134,7 +1123,6 @@ async fn a_key_the_home_holds_needs_no_tok() {
     };
     let home = viy_abliteration::Home::new(Accounts::load(state.path()).unwrap().home(&me));
     home.set_key("ak_held").unwrap();
-    d.chat.tok = viy_config::vault::Tok::with_env([("PATH".into(), "/nonexistent".into())]);
     d.chat.places.abliteration = Some(d.mock.uri());
     d.chat.command(&d.ctx, "/backend abliteration").await;
     d.send("hi").await;
@@ -1195,16 +1183,16 @@ async fn with_secrets(
         .unwrap()
 }
 
-/// kb d210: on abliteration.ai, `/profile add` asks for the key and the
-/// vault's PIN in the hidden-input box and hands them to `viy profile
-/// add` on its stdin; one not given stops it, and nothing is added.
+/// kb d210, d215: on abliteration.ai, `/profile add` asks for the key in
+/// the hidden-input box and hands it to `viy profile add` on its stdin;
+/// none given stops it, and nothing is added.
 #[tokio::test]
-async fn profile_add_on_abliteration_takes_the_key_and_pin_hidden() {
+async fn profile_add_on_abliteration_takes_the_key_hidden() {
     let (mut d, state) = rig();
     let bin = ScratchDir::new("route-abliteration-add").unwrap();
     abliteration_profile(state.path(), "me@a.com", true);
     abliteration_profile(state.path(), "new@a.com", false);
-    abliteration_rig(&mut d, bin.path());
+    abliteration_rig(&mut d);
     let mut accounts = Accounts::load(state.path()).unwrap();
     accounts
         .insert(Account {
@@ -1225,8 +1213,8 @@ async fn profile_add_on_abliteration_takes_the_key_and_pin_hidden() {
         &viy,
         &format!(
             "echo \"asked: $*\"\nprintf '\\036secret abliteration.ai API key for new@a.com: \\n'\n\
-             read key || exit 1\nprintf '\\036secret tok PIN: \\n'\nread pin || exit 1\n\
-             echo \"$key $pin\" > '{got}'\ncp '{after}' '{state}'\n\
+             read key || exit 1\n\
+             echo \"$key\" > '{got}'\ncp '{after}' '{state}'\n\
              echo 'abliteration new@a.com: key works'\n",
             got = got.display(),
             after = Accounts::file(after.path()).display(),
@@ -1236,13 +1224,9 @@ async fn profile_add_on_abliteration_takes_the_key_and_pin_hidden() {
     d.chat.places.viy = Some(viy);
     d.chat.command(&d.ctx, "/backend abliteration").await;
     events(&mut d);
-    // Stopped at the PIN: nothing is added.
-    let (prompts, seen) =
-        with_secrets(&mut d, "/profile add new@a.com", vec![Some("ak_new"), None]).await;
-    assert_eq!(
-        prompts,
-        ["abliteration.ai API key for new@a.com:", "tok PIN:"]
-    );
+    // No key given: nothing is added.
+    let (prompts, seen) = with_secrets(&mut d, "/profile add new@a.com", vec![None]).await;
+    assert_eq!(prompts, ["abliteration.ai API key for new@a.com:"]);
     assert_eq!(
         said(&seen),
         [
@@ -1254,17 +1238,9 @@ async fn profile_add_on_abliteration_takes_the_key_and_pin_hidden() {
     );
     assert!(!got.exists());
     assert_eq!(d.chat.route().profile.as_deref(), Some("me@a.com"));
-    // Both given: added, and the turns go there.
-    let (_, seen) = with_secrets(
-        &mut d,
-        "/profile add new@a.com",
-        vec![Some("ak_new"), Some("1234567890")],
-    )
-    .await;
-    assert_eq!(
-        std::fs::read_to_string(&got).unwrap(),
-        "ak_new 1234567890\n"
-    );
+    // Given: added, and the turns go there.
+    let (_, seen) = with_secrets(&mut d, "/profile add new@a.com", vec![Some("ak_new")]).await;
+    assert_eq!(std::fs::read_to_string(&got).unwrap(), "ak_new\n");
     let said = said(&seen);
     assert_eq!(said[2], "abliteration new@a.com: key works");
     assert!(

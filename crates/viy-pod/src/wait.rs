@@ -127,9 +127,11 @@ pub fn redact_log(line: &str, cfg: &Config) -> String {
         LazyLock::new(|| compile_regex(r"\b(?:sk-|hf_|rpa_)[A-Za-z0-9_-]+"));
     let mut line = line.to_string();
     for (key, value) in cfg.iter() {
+        // rpctl's name parts, and every secret viy keeps (kb d215).
         let secret = ["API_KEY", "TOKEN", "PASSWORD", "SECRET"]
             .iter()
-            .any(|part| key.contains(part));
+            .any(|part| key.contains(part))
+            || viy_config::secrets::is_secret(key);
         if secret && value.chars().count() >= 8 {
             line = line.replace(value, "[redacted]");
         }

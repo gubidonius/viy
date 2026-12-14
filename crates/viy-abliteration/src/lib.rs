@@ -13,8 +13,7 @@
 //!
 //! A profile's key is a project API key (`ak_...`) made in the console,
 //! with no end date (kb f223), so there is no sign-in to renew: the
-//! profile's [`Home`] names the tok entry that holds it, or holds it
-//! itself where tok is not installed (kb d213).
+//! profile's [`Home`] holds it (kb d213, d215).
 
 pub mod api;
 pub mod catalog;
@@ -24,7 +23,6 @@ pub use api::Api;
 pub use api::KeySource;
 pub use catalog::parse;
 pub use home::Home;
-pub use home::vault_name;
 
 /// The API, without `/v1`.
 pub const BASE: &str = "https://api.abliteration.ai";

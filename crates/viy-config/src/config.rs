@@ -1,8 +1,9 @@
 //! The layered configuration, lowest to highest: DEFAULTS, the global file,
-//! the selected model profile, the project's files and the environment
-//! (rpctl's `config.load`). A config is an ordered string map; each call site
-//! parses the keys it reads (kb d011). A project file may make the approval
-//! mode, the sandbox network and ask_claude stricter, never looser.
+//! the selected model profile, viy's secret store, the project's files and
+//! the environment (rpctl's `config.load`, and kb d215 for the store). A
+//! config is an ordered string map; each call site parses the keys it reads
+//! (kb d011). A project file may make the approval mode, the sandbox network
+//! and ask_claude stricter, never looser, and sets no secret.
 
 use std::io;
 use std::path::Path;
@@ -13,6 +14,8 @@ use indexmap::IndexMap;
 use crate::Paths;
 use crate::Project;
 use crate::defaults::DEFAULTS;
+use crate::secrets;
+use crate::secrets::Store;
 
 /// The keys a profile clears when it sets them empty: a profile is a whole
 /// model bundle, so its blank NETWORK_VOLUME_ID must not leave the new model
@@ -164,7 +167,8 @@ impl Config {
     /// Overlays one project file, then undoes what it loosened. A project
     /// folder can come from anywhere (a cloned repo, or files the model
     /// wrote), so it must not answer the approver's questions, widen the
-    /// network, or change how ask_claude or the ChatGPT route runs.
+    /// network, change how ask_claude or the ChatGPT route runs, or set a
+    /// secret (kb d215).
     fn apply_project(&mut self, path: &Path) -> io::Result<()> {
         let before = self.clone();
         self.apply(path, &[])?;
@@ -207,16 +211,22 @@ impl Config {
         // The program the Claude route runs with the user's sign-in (kb
         // d206).
         restore(self, "CLAUDE_BIN");
+        for spec in &secrets::SPECS {
+            restore(self, spec.name);
+        }
         Ok(())
     }
 }
 
 /// The files the layers come from. [`Layers::new`] gives viy's; the parity
-/// check (`tools/parity/config_diff.py`) points them at rp's.
+/// check (`tools/parity/config_diff.py`) points them at rp's, which has no
+/// secret store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layers {
     pub global: PathBuf,
     pub profiles_dir: PathBuf,
+    /// viy's secret store: its values for the secrets viy reads.
+    pub secrets: Option<Store>,
     /// In layering order, each guarded on its own (kb d039).
     pub project: Vec<PathBuf>,
 }
@@ -226,6 +236,7 @@ impl Layers {
         Self {
             global: paths.config_file(),
             profiles_dir: paths.profiles_dir(),
+            secrets: Some(Store::new(paths)),
             project: project.config_files().to_vec(),
         }
     }
@@ -245,6 +256,13 @@ impl Layers {
         if !profile.is_empty() {
             let path = self.profiles_dir.join(format!("{profile}.env"));
             cfg.apply(&path, PROFILE_KEYS)?;
+        }
+        if let Some(store) = &self.secrets {
+            for (name, value) in store.values()? {
+                if secrets::is_secret(&name) {
+                    cfg.set(&name, &value);
+                }
+            }
         }
         for path in &self.project {
             cfg.apply_project(path)?;
@@ -351,15 +369,16 @@ pub fn gpu_tiers(cfg: &Config) -> Option<(Vec<&str>, Vec<&str>)> {
     (!preferred.is_empty() && !others.is_empty()).then_some((preferred, others))
 }
 
-/// RUNPOD_API_KEY, or the message to exit with: where to put it and where
+/// RUNPOD_API_KEY, or the message to exit with: how to keep it and where
 /// to get one.
-pub fn require_api_key<'a>(cfg: &'a Config, paths: &Paths) -> Result<&'a str, String> {
+pub fn require_api_key(cfg: &Config) -> Result<&str, String> {
     match cfg.get("RUNPOD_API_KEY") {
         Some(key) if !key.is_empty() => Ok(key),
-        _ => Err(format!(
-            "RUNPOD_API_KEY is not set.\n  Add it to {}\n  Get one at https://console.runpod.io/user/settings -> API Keys",
-            paths.config_file().display()
-        )),
+        _ => Err(
+            "RUNPOD_API_KEY is not set.\n  Keep it in viy's secrets: viy secret set RUNPOD_API_KEY\n  \
+             Get one at https://console.runpod.io/user/settings -> API Keys"
+                .into(),
+        ),
     }
 }
 

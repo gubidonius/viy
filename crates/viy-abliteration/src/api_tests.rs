@@ -94,15 +94,12 @@ async fn the_key_goes_on_each_request_once_read_and_only_to_the_api() {
 
 #[tokio::test]
 async fn no_key_says_how_to_give_one_and_sends_nothing() {
-    let (api, http, _) = rig(
-        Vec::new(),
-        Err("the vault has no token named abliteration-me@x.com"),
-    );
+    let (api, http, _) = rig(Vec::new(), Err("none is kept in the profile's folder"));
     let (status, body) = body_of(&api, chat_request()).await;
     assert_eq!(status, 401);
     assert_eq!(
         body.unwrap(),
-        "abliteration.ai: no API key (the vault has no token named abliteration-me@x.com): viy \
+        "abliteration.ai: no API key (none is kept in the profile's folder): viy \
          profile login abliteration me@x.com gives the profile one"
     );
     assert!(http.sent().is_empty());

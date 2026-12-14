@@ -16,7 +16,8 @@
 //! - local only: its one remote is a local path, and the sandbox has no
 //!   credentials. It lives outside the project;
 //! - encrypted at rest: all of them live in one gocryptfs directory
-//!   ([`Places::cipher`]) whose password is the tok token [`TOKEN`]. The
+//!   ([`Places::cipher`]) whose password is the secret [`PASSWORD`] in
+//!   viy's secrets (kb d215), made by `/git init`. The
 //!   plaintext view ([`Places::plain`]) is mounted when a command first
 //!   needs it and unmounted when the last viy chat using it exits. While
 //!   mounted any process of yours can read it: this protects the disk, not
@@ -26,8 +27,7 @@
 //!   your repository only as a bundle ([`import_branches`]), which is data.
 //!
 //! viy keeps its own encrypted directory and runtime folder (its data and
-//! runtime folders, not rp's) until cutover, under the same tok token
-//! (kb d128).
+//! runtime folders, not rp's; kb d128).
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -46,8 +46,7 @@ use rand::rngs::OsRng;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
-use viy_config::vault::Tok;
-use viy_config::vault::find_executable;
+use viy_config::program::find_executable;
 
 use crate::sandbox;
 pub use crate::sandbox::HOST_GIT;
@@ -56,9 +55,8 @@ use crate::sandbox::Jail;
 use crate::sandbox::Launcher;
 use crate::sandbox::Ran;
 
-/// The tok token whose value opens [`Places::cipher`]; rp's name, shared
-/// with rp's own directory.
-pub const TOKEN: &str = "rpctl-sandbox-git";
+/// The secret whose value opens [`Places::cipher`].
+pub const PASSWORD: &str = "SANDBOX_GIT_PASSWORD";
 /// Where `/git import` puts the model's branches in your repository.
 pub const IMPORT_PREFIX: &str = "refs/remotes/sandbox/";
 pub const AUTHOR_EMAIL: &str = "viy-chat@sandbox.invalid";
@@ -223,14 +221,9 @@ pub fn fusermount() -> Option<PathBuf> {
     which("fusermount3").or_else(|| which("fusermount"))
 }
 
-/// [`TOKEN`]'s tier: `Some(true)` open, `Some(false)` PIN-gated, `None`
-/// when there is no such token (or no tok).
-pub fn token_state(tok: &Tok) -> Option<bool> {
-    tok.clone().timed(Duration::from_secs(30)).state(TOKEN)
-}
-
 /// Why the workspace cannot get its own repository, or `None`.
-pub fn problem(ws: &Path, places: &Places, tok: &Tok) -> Option<String> {
+/// `has_password`: viy's secrets hold [`PASSWORD`].
+pub fn problem(ws: &Path, places: &Places, has_password: bool) -> Option<String> {
     if !applies(ws) {
         return Some("the workspace has no .git directory".into());
     }
@@ -244,19 +237,20 @@ pub fn problem(ws: &Path, places: &Places, tok: &Tok) -> Option<String> {
     if !missing.is_empty() {
         return Some(format!("{} not installed", missing.join(", ")));
     }
-    if !places.initialized() || token_state(tok).is_none() {
+    if !places.initialized() {
         return Some("not set up yet (/git init)".into());
+    }
+    if !has_password {
+        return Some(format!(
+            "its password is not in viy's secrets (viy secret set {PASSWORD})"
+        ));
     }
     None
 }
 
-/// [`TOKEN`]'s value from tok, the PIN in tok's environment for a
-/// PIN-gated one. Never printed; it goes to gocryptfs' stdin.
-pub fn read_password(tok: &Tok, pin: Option<&str>) -> Result<String, Unavailable> {
-    tok.clone()
-        .timed(Duration::from_secs(60))
-        .get(TOKEN, pin)
-        .map_err(|e| unavailable(format!("tok could not read {TOKEN}: {e}")))
+/// A new password for [`init_vault`]: 32 random bytes, as hex.
+pub fn new_password() -> Result<String, Unavailable> {
+    random_hex(32)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -320,17 +314,10 @@ async fn run_input(
     }
 }
 
-/// Creates the encrypted directory. Uses [`TOKEN`] when tok has it
-/// (`have`, from [`token_state`]; read with `pin` when PIN-gated), else adds
-/// a random one (`open`: readable without the PIN), which needs `pin`. tok
-/// runs off the async runtime: each call can take seconds of scrypt.
-pub async fn init_vault(
-    places: &Places,
-    tok: &Tok,
-    have: bool,
-    pin: Option<&str>,
-    open: bool,
-) -> Result<(), Unavailable> {
+/// Creates the encrypted directory with `password`, which the caller
+/// keeps in viy's secrets first: a directory whose password is lost is of
+/// no use.
+pub async fn init_vault(places: &Places, password: &str) -> Result<(), Unavailable> {
     if places.initialized() {
         return Err(unavailable(format!(
             "{} is already set up",
@@ -343,15 +330,6 @@ pub async fn init_vault(
             places.cipher.display()
         )));
     }
-    let pin = pin.map(str::to_string);
-    let pw = if have {
-        let (tok, pin) = (tok.clone(), pin.clone());
-        tokio::task::spawn_blocking(move || read_password(&tok, pin.as_deref()))
-            .await
-            .unwrap_or_else(|e| Err(unavailable(e.to_string())))?
-    } else {
-        random_hex(32)?
-    };
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -364,7 +342,7 @@ pub async fn init_vault(
         "-init".as_ref(),
         places.cipher.as_os_str(),
     ];
-    let ran = run_input(&argv, &pw, Duration::from_secs(120)).await;
+    let ran = run_input(&argv, password, Duration::from_secs(120)).await;
     match ran {
         Ok((Some(0), _)) => {}
         Ok((code, err)) => {
@@ -379,23 +357,7 @@ pub async fn init_vault(
             return Err(unavailable(format!("gocryptfs -init failed: {e}")));
         }
     }
-    if have {
-        return Ok(());
-    }
-    let added = match pin {
-        Some(pin) => {
-            let tok = tok.clone().timed(Duration::from_secs(60));
-            tokio::task::spawn_blocking(move || tok.add(TOKEN, &pw, open, &pin))
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()))
-        }
-        None => Err("adding a token needs the PIN".into()),
-    };
-    added.map_err(|e| {
-        // Without the key the new directory is useless: start over next time.
-        let _ = std::fs::remove_dir_all(&places.cipher);
-        unavailable(format!("tok add failed: {e}"))
-    })
+    Ok(())
 }
 
 /// The mount's lock file, open; `lock_file` or `try_lock` takes the flock.
@@ -436,9 +398,8 @@ async fn lock(places: &Places) -> Result<File, Unavailable> {
 /// Mounts the plaintext view unless it is, and counts this process as its
 /// user. `password` is asked only when a mount is needed.
 ///
-/// The password is asked without the lock held (a person may take a while
-/// to type a PIN, and another chat would wait for them); the lock is taken
-/// again to mount, unless another chat has mounted it meanwhile.
+/// The password is got without the lock held; the lock is taken again to
+/// mount, unless another chat has mounted it meanwhile.
 pub async fn mount<F, Fut>(places: &Places, password: F) -> Result<(), Unavailable>
 where
     F: FnOnce() -> Fut,
@@ -475,7 +436,7 @@ where
             Ok((Some(0), _)) => {}
             Ok((Some(WRONG_PASSWORD), _)) => {
                 return Err(unavailable(format!(
-                    "{TOKEN} does not open {}",
+                    "{PASSWORD} does not open {}",
                     places.cipher.display()
                 )));
             }
@@ -558,7 +519,7 @@ pub fn release(places: &Places) {
             .stderr(Stdio::null())
             .spawn();
         if let Ok(child) = child {
-            let _ = viy_config::vault::wait_with_timeout(child, Duration::from_secs(30));
+            let _ = viy_config::program::wait_with_timeout(child, Duration::from_secs(30));
         }
     }
 }
@@ -745,7 +706,7 @@ async fn fetch_bundle(ws: &Path, bundle: &Path) -> (Option<i32>, String) {
         .stderr(Stdio::piped());
     let ran = tokio::task::spawn_blocking(move || {
         let child = cmd.spawn()?;
-        viy_config::vault::wait_with_timeout(child, Duration::from_secs(300))
+        viy_config::program::wait_with_timeout(child, Duration::from_secs(300))
     })
     .await;
     match ran {

@@ -329,3 +329,58 @@ fn deployed_guest_programs() {
         .unwrap();
     assert!(status.success());
 }
+
+/// kb d215: nebius.json names the service account and its public key; the
+/// private key is the secret NEBIUS_SERVICE_KEY, read from viy's secrets,
+/// and nebius.json can no longer name a tok entry for it.
+#[tokio::test]
+async fn the_service_keys_private_key_comes_from_viys_secrets() {
+    let scratch = ScratchDir::new("nebius-key").unwrap();
+    let paths = Paths::under(scratch.path());
+    std::fs::create_dir_all(paths.config_dir()).unwrap();
+    let file = paths.config_dir().join("nebius.json");
+    std::fs::write(
+        &file,
+        r#"{"service_key": {"account_id": "serviceaccount-test", "public_key_id": "publickey-test"}}"#,
+    )
+    .unwrap();
+    let http: Arc<dyn HttpClient> = Arc::new(FakeHttp::new([]));
+
+    let account = Account::new(&paths, http.clone()).unwrap();
+    let key = account.settings.service_key.as_ref().unwrap();
+    assert!(key.pem.is_none());
+    let err = account.client.token(None).await.unwrap_err();
+    assert_eq!(
+        err.message,
+        "NEBIUS_SERVICE_KEY is not set: keep the service account's private key with viy secret \
+         set NEBIUS_SERVICE_KEY < key.pem"
+    );
+
+    // Spelled in two pieces, so the repository's secret scan does not take
+    // it for a real key.
+    let begin = concat!("-----BEGIN ", "PRIVATE KEY-----");
+    let pem = format!(
+        "{begin}\nnot base64!\n{}\n",
+        concat!("-----END ", "PRIVATE KEY-----")
+    );
+    viy_config::secrets::Store::new(&paths)
+        .set(SERVICE_KEY, &pem)
+        .unwrap();
+    let account = Account::new(&paths, http.clone()).unwrap();
+    let key = account.settings.service_key.as_ref().unwrap();
+    assert!(key.pem.as_deref().unwrap().starts_with(begin));
+    let err = account.client.token(None).await.unwrap_err();
+    assert_eq!(err.message, "invalid RSA PEM in NEBIUS_SERVICE_KEY");
+
+    std::fs::write(
+        &file,
+        r#"{"service_key": {"vault": "nebius-gpu-lifecycle", "account_id": "a", "public_key_id": "p"}}"#,
+    )
+    .unwrap();
+    let err = Account::new(&paths, http).err().unwrap();
+    assert!(
+        err.message.contains("unknown field `vault`"),
+        "{}",
+        err.message
+    );
+}

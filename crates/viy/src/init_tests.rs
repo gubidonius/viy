@@ -110,6 +110,15 @@ fn viy_init_does_what_rp_init_does() {
                 .replace(
                     "this project's transcripts and history",
                     "this project's history",
+                )
+                // viy keeps the key in its secrets, not the config file
+                // (kb d215).
+                .replace(
+                    &format!(
+                        "next: put RUNPOD_API_KEY in {}/config/viy/config",
+                        root.display()
+                    ),
+                    "next: viy secret set RUNPOD_API_KEY",
                 );
             assert_eq!(String::from_utf8(out).unwrap(), expected, "{name}");
         } else {

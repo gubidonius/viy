@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use std::process::Stdio;
 use std::sync::Mutex;
 use tokio::sync::Semaphore;
-use viy_config::vault::Tok;
 use viy_http::{HttpClient, Method, Request, user_agent};
 use viy_provider::{ProviderError, Result};
 
@@ -34,12 +33,20 @@ pub(crate) fn number(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str()?.parse().ok())
 }
 
+/// The secret that holds a service account's private key, a PEM (kb
+/// d215).
+pub const SERVICE_KEY: &str = "NEBIUS_SERVICE_KEY";
+
+/// A service account's key: nebius.json names the account and the public
+/// key registered for it; the private key is the secret [`SERVICE_KEY`],
+/// read when the account is opened, never from nebius.json.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceKey {
-    pub vault: String,
     pub account_id: String,
     pub public_key_id: String,
+    #[serde(skip)]
+    pub pem: Option<String>,
 }
 
 pub(crate) struct Client {
@@ -340,17 +347,22 @@ pub(crate) fn api_error(data: &Value, status: u16) -> ProviderError {
 
 fn assertion(key: &ServiceKey) -> Result<String> {
     use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
-    let pem = Tok::from_env().open_token(&key.vault).map_err(error)?;
+    let pem = key.pem.as_deref().ok_or_else(|| {
+        error(format!(
+            "{SERVICE_KEY} is not set: keep the service account's private key with \
+             viy secret set {SERVICE_KEY} < key.pem"
+        ))
+    })?;
     let der = STANDARD
         .decode(
             pem.lines()
                 .filter(|s| !s.starts_with("-----"))
                 .collect::<String>(),
         )
-        .map_err(|_| error("invalid RSA PEM in vault"))?;
+        .map_err(|_| error(format!("invalid RSA PEM in {SERVICE_KEY}")))?;
     let pair = RsaKeyPair::from_pkcs8(&der)
         .or_else(|_| RsaKeyPair::from_der(&der))
-        .map_err(|_| error("unsupported RSA key in vault"))?;
+        .map_err(|_| error(format!("unsupported RSA key in {SERVICE_KEY}")))?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(error)?

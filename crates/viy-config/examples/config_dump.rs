@@ -15,9 +15,11 @@ fn main() -> ExitCode {
         eprintln!("usage: config_dump GLOBAL PROFILES_DIR [PROJECT_CONFIG ...]");
         return ExitCode::from(2);
     };
+    // rp has no secret store.
     let layers = Layers {
         global,
         profiles_dir,
+        secrets: None,
         project: args.collect(),
     };
     let cfg = match layers.load(|key| std::env::var(key).ok()) {

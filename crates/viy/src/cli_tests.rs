@@ -132,7 +132,7 @@ fn subcommands_and_flags_are_rps() {
     // rp's, the saved chats' commands as Codex's (kb d083): `chats` is
     // resume, fork, archive, unarchive and delete, `ask` is exec; and
     // viy's own after cutover: `skills` (kb d183), `login` and `logout`
-    // (kb d204), `profile` (kb d205).
+    // (kb d204), `profile` (kb d205), `secret` (kb d215).
     let rp_names: Vec<&str> = subcommands
         .iter()
         .flat_map(|s| match s["name"].as_str().unwrap() {
@@ -143,6 +143,7 @@ fn subcommands_and_flags_are_rps() {
                 "login",
                 "logout",
                 "profile",
+                "secret",
                 "provider",
                 "completion",
             ],
@@ -151,7 +152,7 @@ fn subcommands_and_flags_are_rps() {
         })
         .collect();
     assert_eq!(names, rp_names);
-    assert_eq!(names.len(), 29);
+    assert_eq!(names.len(), 30);
     for rp in subcommands {
         let name = rp["name"].as_str().unwrap();
         let Some(sub) = cmd.find_subcommand(name) else {
@@ -271,7 +272,8 @@ fn namespace(cli: &Cli) -> Value {
         | Command::Completion { .. }
         | Command::Login(_)
         | Command::Logout
-        | Command::Profile(_) => json!({}),
+        | Command::Profile(_)
+        | Command::Secret(_) => json!({}),
     };
     ns["cmd"] = json!(cli.command.name());
     ns

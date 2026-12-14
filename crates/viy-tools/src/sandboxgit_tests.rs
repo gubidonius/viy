@@ -565,7 +565,7 @@ fn hooks_path_outside_the_workspace_is_not_ours() {
 }
 
 // From the WP 8.1 review: the lock is not held while the password is asked
-// (a person typing a PIN must not freeze another chat waiting for it).
+// (a slow password source must not freeze another chat waiting for it).
 #[tokio::test]
 async fn the_lock_is_free_while_the_password_is_asked() {
     let Some(v) = vault().await else { return };

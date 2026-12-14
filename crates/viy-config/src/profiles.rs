@@ -24,6 +24,7 @@ use crate::Paths;
 use crate::atomic::write_atomically;
 use crate::config::assignment;
 use crate::config::parse_env_file;
+use crate::secrets::Store;
 
 /// `profiles/<name>.env`.
 pub fn profile_path(paths: &Paths, name: &str) -> PathBuf {
@@ -103,8 +104,32 @@ pub fn persist(cfg: &mut Config, paths: &Paths, key: &str, value: &str) -> io::R
     Ok(())
 }
 
+/// Removes every line of the global config file that sets `key`; whether
+/// there was one. Comments and the other lines stay.
+pub fn remove_key(paths: &Paths, key: &str) -> io::Result<bool> {
+    let path = paths.config_file();
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))),
+    };
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|raw| !assignment(raw).is_some_and(|(k, _)| k == key))
+        .collect();
+    if kept.len() == text.lines().count() {
+        return Ok(false);
+    }
+    let mut out = kept.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    write_atomically(&path, &out)?;
+    Ok(true)
+}
+
 /// The endpoint's bearer token, VLLM_API_KEY: viy's own, never rp's (kb
-/// d048), made once and kept in viy's global config file. `sk-` and 32
+/// d048), made once and kept in viy's secret store (kb d215). `sk-` and 32
 /// random bytes in unpadded URL-safe base64, the shape of rpctl's
 /// `secrets.token_urlsafe(32)`, from the system's random source as Codex
 /// mints its secrets.
@@ -112,10 +137,11 @@ pub fn ensure_vllm_api_key(cfg: &mut Config, paths: &Paths) -> io::Result<String
     if let Some(key) = cfg.get("VLLM_API_KEY").filter(|k| !k.is_empty()) {
         return Ok(key.to_string());
     }
-    let mut bytes = [0_u8; 32];
-    OsRng.try_fill_bytes(&mut bytes).map_err(io::Error::other)?;
-    let key = format!("sk-{}", URL_SAFE_NO_PAD.encode(bytes));
-    set_key(paths, "VLLM_API_KEY", &key)?;
+    let key = Store::new(paths).get_or_make("VLLM_API_KEY", || {
+        let mut bytes = [0_u8; 32];
+        OsRng.try_fill_bytes(&mut bytes).map_err(io::Error::other)?;
+        Ok(format!("sk-{}", URL_SAFE_NO_PAD.encode(bytes)))
+    })?;
     cfg.set("VLLM_API_KEY", &key);
     Ok(key)
 }

@@ -29,10 +29,7 @@ pub fn cmd_init(paths: &Paths, cwd: &Path, out: &mut dyn Write) -> Result<(), St
                 paths.config_dir().display()
             );
         } else {
-            text += &format!(
-                "  next: put RUNPOD_API_KEY in {}\n",
-                paths.config_file().display()
-            );
+            text += "  next: viy secret set RUNPOD_API_KEY\n";
         }
     }
     out.write_all(text.as_bytes()).map_err(|e| e.to_string())

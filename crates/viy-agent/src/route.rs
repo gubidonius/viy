@@ -322,7 +322,7 @@ impl Chat {
             }
             Backend::Abliteration => {
                 let home = viy_abliteration::Home::new(dir);
-                let (keys, tok) = (home.clone(), self.tok.clone());
+                let keys = home.clone();
                 let base = self
                     .places
                     .abliteration
@@ -331,7 +331,7 @@ impl Chat {
                 let api = viy_abliteration::Api::new(
                     self.network(),
                     base,
-                    Arc::new(move || keys.key(&tok)),
+                    Arc::new(move || keys.key()),
                     format!("viy profile login {id}"),
                 );
                 Sub::Abliteration(Arc::new(api), home)
@@ -814,8 +814,8 @@ impl Chat {
 
     /// `/profile add <email>` (kb d208, d210): `viy profile add <backend>
     /// <email>` as at the terminal, what it says shown as it says it, what
-    /// it asks for hidden (abliteration.ai's API key and the vault's PIN)
-    /// asked in the chat's hidden-input box; once the account is signed
+    /// it asks for hidden (abliteration.ai's API key) asked in the chat's
+    /// hidden-input box; once the account is signed
     /// in, the turns go to it. Esc stops it.
     async fn add_profile(&mut self, ctx: &TurnContext, backend: Backend, email: &str) {
         let warn = |text: String| notice(ctx, NoticeLevel::Warn, "profile", text);

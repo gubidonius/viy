@@ -17,6 +17,7 @@ use viy_testkit::time::FakeTime;
 
 use super::*;
 use crate::notice::Report;
+use viy_config::Paths;
 use viy_vllm::build_vllm_args;
 
 fn cfg_with(pairs: &[(&str, &str)]) -> Config {
@@ -100,14 +101,13 @@ fn vllm_args_host_override() {
 
 #[test]
 fn hints_name_the_key_to_set() {
-    let paths = Paths::under("/h");
     assert_eq!(
-        Backend::Openai.missing_key_hint(&paths),
-        "ENDPOINT_API_KEY is not set. Add it to /h/.config/viy/config (or the active model \
-         profile); for an endpoint without auth, any placeholder value works."
+        Backend::Openai.missing_key_hint(),
+        "ENDPOINT_API_KEY is not set. Keep it in viy's secrets: viy secret set \
+         ENDPOINT_API_KEY; for an endpoint without auth, any placeholder value works."
     );
     assert_eq!(
-        Backend::Local.missing_key_hint(&paths),
+        Backend::Local.missing_key_hint(),
         "VLLM_API_KEY is missing. Run viy up first."
     );
     assert_eq!(

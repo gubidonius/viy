@@ -59,7 +59,7 @@ pub fn cmd_finish(
         .map_err(|e| e.to_string())?;
     let me = std::env::current_exe().map_err(|e| format!("viy itself: {e}"))?;
     let path = std::env::var_os("PATH");
-    let on_path = viy_config::vault::find_executable(path.as_deref(), "viy");
+    let on_path = viy_config::program::find_executable(path.as_deref(), "viy");
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());

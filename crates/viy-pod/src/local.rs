@@ -108,7 +108,7 @@ fn find_program(exe: &str) -> Option<PathBuf> {
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
             .then(|| path.to_path_buf());
     }
-    viy_config::vault::find_executable(std::env::var_os("PATH").as_deref(), exe)
+    viy_config::program::find_executable(std::env::var_os("PATH").as_deref(), exe)
 }
 
 /// How the started vLLM's wait ended.

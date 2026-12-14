@@ -196,7 +196,7 @@ fn endpoint_key(backend: Backend, cfg: &mut Config, paths: &Paths) -> Result<(),
         return Ok(());
     }
     if backend.api_key(cfg).is_empty() {
-        return Err(Failure::from(backend.missing_key_hint(paths)));
+        return Err(Failure::from(backend.missing_key_hint()));
     }
     Ok(())
 }

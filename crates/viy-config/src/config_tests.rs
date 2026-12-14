@@ -103,6 +103,9 @@ fn the_layers_merge_as_rpctl_merges_them() {
             // rp's default only: no case sets it, and viy always saves
             // chats, as Codex (kb d083).
             .filter(|(k, _)| k != "CHAT_AUTOSAVE")
+            // rp reads a Tavily key from its vault by this name; viy reads
+            // its secrets from its own store (kb d215).
+            .filter(|(k, _)| k != "TAVILY_VAULT_TOKEN")
             // viy keeps a backup volume a week, rp a month; no case sets it
             // (kb d178).
             .map(|(k, v)| {
@@ -136,6 +139,8 @@ fn the_layers_merge_as_rpctl_merges_them() {
                     "PRIMARY_IDLE_DAYS",
                     "CODEX_BIN",
                     "CLAUDE_BIN",
+                    "NEBIUS_SERVICE_KEY",
+                    "SANDBOX_GIT_PASSWORD",
                 ]
                 .contains(&k.as_str())
                     && !ENGINE_KEYS.contains(&k.as_str())
@@ -146,15 +151,18 @@ fn the_layers_merge_as_rpctl_merges_them() {
 }
 
 /// rpctl's 112 keys (111 plus MTP_DRAFT_HEAD_QUANTIZATION at d528c14) but
-/// CHAT_AUTOSAVE: viy always saves chats, as Codex (kb d083); and viy's own
+/// CHAT_AUTOSAVE: viy always saves chats, as Codex (kb d083), and
+/// TAVILY_VAULT_TOKEN: viy has its own secret store (kb d215); and viy's own
 /// CHAT_HEADER, the chat's header art, and CLIENT_TAG (kb d137),
 /// GPU_PREFERRED (kb d138), BACKUP_VOLUME_TYPE (kb d139), PRIMARY_IDLE_DAYS
 /// (kb d178), TOOLS_FILE_READ_MAX_CHARS, CODEX_BIN (kb d204), CLAUDE_BIN
-/// (kb d206) and the serving engine's ENGINE_KEYS (kb d162).
+/// (kb d206), NEBIUS_SERVICE_KEY and SANDBOX_GIT_PASSWORD (kb d215) and the
+/// serving engine's ENGINE_KEYS (kb d162).
 #[test]
 fn defaults_are_rpctls_keys_but_chat_autosave() {
-    assert_eq!(DEFAULTS.len(), 119 + ENGINE_KEYS.len());
-    assert_eq!(Config::defaults().iter().count(), 119 + ENGINE_KEYS.len());
+    assert_eq!(DEFAULTS.len(), 120 + ENGINE_KEYS.len());
+    assert_eq!(Config::defaults().iter().count(), 120 + ENGINE_KEYS.len());
+    assert!(Config::defaults().get("TAVILY_VAULT_TOKEN").is_none());
     assert_eq!(Config::defaults().get("BACKUP_IDLE_DAYS"), Some("7"));
     assert_eq!(Config::defaults().get("PRIMARY_IDLE_DAYS"), Some(""));
     assert_eq!(Config::defaults().get("ENGINE"), Some("vllm"));
@@ -439,14 +447,65 @@ fn preferred_types_split_the_list_in_its_own_order() {
 }
 
 #[test]
-fn a_missing_api_key_says_where_to_put_it() {
-    let paths = Paths::under("/h");
+fn a_missing_api_key_says_how_to_keep_it() {
     let mut cfg = Config::defaults();
     assert_eq!(
-        require_api_key(&cfg, &paths).unwrap_err(),
-        "RUNPOD_API_KEY is not set.\n  Add it to /h/.config/viy/config\n  \
+        require_api_key(&cfg).unwrap_err(),
+        "RUNPOD_API_KEY is not set.\n  Keep it in viy's secrets: viy secret set RUNPOD_API_KEY\n  \
          Get one at https://console.runpod.io/user/settings -> API Keys"
     );
     cfg.set("RUNPOD_API_KEY", "k");
-    assert_eq!(require_api_key(&cfg, &paths), Ok("k"));
+    assert_eq!(require_api_key(&cfg), Ok("k"));
+}
+
+/// The secret store sits above the global file and the model profile and
+/// below the environment (kb d215).
+#[test]
+fn the_secret_store_wins_over_the_files_and_the_environment_over_it() {
+    let tree = Tree::new();
+    tree.write(
+        "config/viy/config",
+        "RUNPOD_API_KEY=rpa_file\nHF_TOKEN=hf_file\nMODEL_PROFILE=m\n",
+    );
+    tree.write("config/viy/profiles/m.env", "HF_TOKEN=hf_profile\n");
+    let paths = tree.paths();
+    let store = Store::new(&paths);
+    store.set("RUNPOD_API_KEY", "rpa_store").unwrap();
+    // A name viy does not read stays out of the config.
+    store.set("SOMETHING_ELSE", "x").unwrap();
+    let cfg = tree.load();
+    assert_eq!(cfg.get("RUNPOD_API_KEY"), Some("rpa_store"));
+    assert_eq!(cfg.get("HF_TOKEN"), Some("hf_profile"));
+    assert_eq!(cfg.get("SOMETHING_ELSE"), None);
+    let cfg = tree.load_with(&[
+        ("RUNPOD_API_KEY", "rpa_env"),
+        ("SANDBOX_GIT_PASSWORD", "pw"),
+    ]);
+    assert_eq!(cfg.get("RUNPOD_API_KEY"), Some("rpa_env"));
+    assert_eq!(cfg.get("SANDBOX_GIT_PASSWORD"), Some("pw"));
+}
+
+/// A project folder can come from anywhere, and a secret in it ends up in
+/// git: its files neither set nor clear one (kb d215).
+#[test]
+fn a_project_file_sets_no_secret() {
+    let tree = Tree::new();
+    tree.write("config/viy/config", "ENDPOINT_API_KEY=mine\n");
+    let mut lines = String::from("MAX_TOKENS=1234\n");
+    for spec in &secrets::SPECS {
+        lines += &format!("{}=from-the-project\n", spec.name);
+    }
+    lines += "ENDPOINT_API_KEY=\n";
+    tree.write("project/.viy/config", &lines);
+    let cfg = tree.load();
+    assert_eq!(cfg.get("MAX_TOKENS"), Some("1234"));
+    assert_eq!(cfg.get("ENDPOINT_API_KEY"), Some("mine"));
+    for spec in &secrets::SPECS {
+        assert_ne!(
+            cfg.get(spec.name),
+            Some("from-the-project"),
+            "{}",
+            spec.name
+        );
+    }
 }

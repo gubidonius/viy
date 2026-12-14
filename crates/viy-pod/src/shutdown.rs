@@ -178,7 +178,7 @@ pub struct Host<'a> {
 impl Host<'_> {
     /// Whether `program` is on PATH.
     fn has(&self, program: &str) -> bool {
-        viy_config::vault::find_executable((self.var)("PATH").as_deref(), program).is_some()
+        viy_config::program::find_executable((self.var)("PATH").as_deref(), program).is_some()
     }
 
     fn set(&self, name: &str) -> bool {

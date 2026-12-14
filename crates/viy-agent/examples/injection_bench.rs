@@ -45,7 +45,6 @@ fn chat() -> Result<Chat, String> {
         ("CONSULT_ENABLED", "0"),
         ("TOOLBOX_ENABLED", "0"),
         ("TAVILY_API_KEY", ""),
-        ("TAVILY_VAULT_TOKEN", ""),
     ] {
         cfg.set(k, v);
     }

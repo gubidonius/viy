@@ -7,7 +7,8 @@
 //!   listing sidecars are left for viy to rebuild.
 //! - rp's global toolbox, tool by tool, a tool viy has kept.
 //! - rp's encrypted folder of the model's own repositories (kb d128), when
-//!   viy has none: the same tok key opens it, and the repositories are
+//!   viy has none: the same password opens it (SANDBOX_GIT_PASSWORD in
+//!   viy's secrets, kb d215), and the repositories are
 //!   named by workspace as viy names them, so the model's branches from rp
 //!   chats are there in viy's. Copied as ciphertext; nothing is decrypted.
 //! - Per project, rp's input history, put before viy's in `.viy/history`,

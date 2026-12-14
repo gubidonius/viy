@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use serde_json::Value;
 use viy_config::Config;
-use viy_config::Paths;
 use viy_http::Method;
 use viy_http::Request;
 use viy_http::user_agent;
@@ -109,13 +108,12 @@ impl Backend {
     }
 
     /// Why there is no API key yet, and how to get one.
-    pub fn missing_key_hint(self, paths: &Paths) -> String {
+    pub fn missing_key_hint(self) -> String {
         match self {
-            Self::Openai => format!(
-                "ENDPOINT_API_KEY is not set. Add it to {} (or the active model profile); for \
-                 an endpoint without auth, any placeholder value works.",
-                paths.config_file().display()
-            ),
+            Self::Openai => "ENDPOINT_API_KEY is not set. Keep it in viy's secrets: viy secret \
+                             set ENDPOINT_API_KEY; for an endpoint without auth, any placeholder \
+                             value works."
+                .into(),
             _ => "VLLM_API_KEY is missing. Run viy up first.".into(),
         }
     }

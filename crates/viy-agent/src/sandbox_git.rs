@@ -3,27 +3,25 @@
 //! d026): whether the chat offers it, preparing it on the first sandboxed
 //! command, and `/git`.
 //!
-//! The tok PIN, when the key is PIN-gated or `/git init` must add it, is
-//! asked as a secret ([`TurnContext::ask_secret`]): the UI shows none of
-//! it, and it goes only into tok's environment (kb d128).
+//! Its password is the secret SANDBOX_GIT_PASSWORD (kb d215): `/git init`
+//! makes it and keeps it in viy's secrets, and a chat reads it from there
+//! without asking anything.
 
 use std::path::PathBuf;
 
+use viy_config::secrets::Store;
 use viy_protocol::Answer;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Question;
 use viy_tools::sandboxgit;
+use viy_tools::sandboxgit::PASSWORD;
 use viy_tools::sandboxgit::Runner;
-use viy_tools::sandboxgit::TOKEN;
 use viy_tools::sandboxgit::Unavailable;
 use viy_tools::untrusted;
 
 use super::Chat;
 use super::notice;
 use crate::engine::TurnContext;
-
-/// The PIN question for opening the repository.
-pub const PIN_TO_OPEN: &str = "  tok PIN to open the model's git repository (Enter skips):";
 
 impl Chat {
     /// Decides once whether this chat offers the model its own .git (rp's
@@ -42,16 +40,35 @@ impl Chat {
         offer
     }
 
-    /// [`sandboxgit::problem`] off the async runtime (it asks tok).
-    async fn git_problem(&self) -> Option<String> {
-        let (ws, places, tok) = (
+    /// [`sandboxgit::problem`] off the async runtime (it looks for
+    /// programs).
+    async fn git_problem(&mut self) -> Option<String> {
+        let has_password = self.git_password().is_ok();
+        let (ws, places) = (
             self.places.workspace.clone(),
             self.places.sandbox_git.clone(),
-            self.tok.clone(),
         );
-        tokio::task::spawn_blocking(move || sandboxgit::problem(&ws, &places, &tok))
+        tokio::task::spawn_blocking(move || sandboxgit::problem(&ws, &places, has_password))
             .await
             .unwrap_or_else(|e| Some(e.to_string()))
+    }
+
+    /// The repositories' password: the chat's config had it, else the
+    /// store has it now (set in another terminal since).
+    fn git_password(&mut self) -> Result<String, Unavailable> {
+        if let Some(pw) = &self.sbgit_password {
+            return Ok(pw.clone());
+        }
+        let stored = Store::at(&self.places.state_dir)
+            .get(PASSWORD)
+            .map_err(|e| Unavailable(e.to_string()))?;
+        let pw = stored.ok_or_else(|| {
+            Unavailable(format!(
+                "its password is not in viy's secrets (viy secret set {PASSWORD})"
+            ))
+        })?;
+        self.sbgit_password = Some(pw.clone());
+        Ok(pw)
     }
 
     /// The model's repository for the sandbox's `git_dir`, prepared on the
@@ -68,7 +85,7 @@ impl Chat {
         let project = self.places.project_dir.clone();
         let places = self.places.sandbox_git.clone();
         let ws = self.places.workspace.clone();
-        let tok = self.tok.clone();
+        let password = self.git_password();
         let model = self.settings.model.clone();
         let author = format!(
             "{} (viy chat)",
@@ -81,7 +98,14 @@ impl Chat {
             launcher: self.sandbox_launcher,
             project_dir: &project,
         };
-        let got = sandboxgit::prepare(&runner, &places, &ws, || password(ctx, &tok), &author).await;
+        let got = sandboxgit::prepare(
+            &runner,
+            &places,
+            &ws,
+            move || async move { password },
+            &author,
+        )
+        .await;
         self.sbgit_used = self.sbgit_used || places.mounted();
         match got {
             Ok(repo) => {
@@ -249,8 +273,8 @@ impl Chat {
         }
     }
 
-    /// `/git init`: the encrypted directory and its tok key (rp's
-    /// `_git_init`).
+    /// `/git init`: the encrypted directory and its password, kept in
+    /// viy's secrets first (rp's `_git_init`; kb d215).
     async fn git_init(&mut self, ctx: &TurnContext) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "git", text);
         let places = self.places.sandbox_git.clone();
@@ -261,47 +285,23 @@ impl Chat {
             );
             return;
         }
-        let tok = self.tok.clone();
-        let state = {
-            let tok = tok.clone();
-            tokio::task::spawn_blocking(move || sandboxgit::token_state(&tok))
-                .await
-                .unwrap_or(None)
+        // One the store or the environment has already is used, so a
+        // directory set up again keeps the password the user knows.
+        let password = match self.git_password() {
+            Ok(pw) => Ok(pw),
+            Err(_) => Store::at(&self.places.state_dir)
+                .get_or_make(PASSWORD, || {
+                    sandboxgit::new_password().map_err(|e| std::io::Error::other(e.0))
+                })
+                .map_err(|e| Unavailable(e.to_string())),
         };
-        let mut pin = None;
-        if state != Some(true) {
-            let what = if state.is_some() { "to read" } else { "to add" };
-            match ctx
-                .ask_secret(&format!("  tok PIN ({what} {TOKEN}):"))
-                .await
-            {
-                Some(p) => pin = Some(p),
-                None => {
-                    say(NoticeLevel::Info, "  [cancelled]".into());
-                    return;
-                }
+        let made = match password {
+            Ok(pw) => {
+                self.sbgit_password = Some(pw.clone());
+                sandboxgit::init_vault(&places, &pw).await
             }
-        }
-        let mut open = false;
-        if state.is_none() {
-            let q = Question::yes_no(
-                None,
-                format!(
-                    "  let tok read {TOKEN} without the PIN (open tier), so chats open the \
-                     repository without asking?"
-                ),
-            );
-            open = ctx.ask(&q).await == Answer::Yes;
-        }
-        let made = sandboxgit::init_vault(
-            &places,
-            &tok,
-            state.is_some(),
-            pin.as_ref().map(viy_protocol::Secret::expose),
-            open,
-        )
-        .await;
-        drop(pin);
+            Err(e) => Err(e),
+        };
         if let Err(e) = made {
             say(NoticeLevel::Error, format!("  [git] {e}"));
             return;
@@ -309,15 +309,10 @@ impl Chat {
         let was = self.sbgit_offer;
         self.sbgit_offer = None;
         self.sbgit_failed = None;
-        let tier = if open || state == Some(true) {
-            "open"
-        } else {
-            "PIN-gated"
-        };
         say(
             NoticeLevel::Info,
             format!(
-                "  set up: {}, key {TOKEN} ({tier})",
+                "  set up: {}, its password {PASSWORD} in viy's secrets",
                 places.cipher.display()
             ),
         );
@@ -330,30 +325,4 @@ impl Chat {
             );
         }
     }
-}
-
-/// The repository's key (rp's `_sbgit_password`): read without a PIN when
-/// the token is open, else with the PIN the user gives; none given, none
-/// read.
-async fn password(ctx: &TurnContext, tok: &viy_config::vault::Tok) -> Result<String, Unavailable> {
-    let state = {
-        let tok = tok.clone();
-        tokio::task::spawn_blocking(move || sandboxgit::token_state(&tok))
-            .await
-            .unwrap_or(None)
-    };
-    let pin = if state == Some(true) {
-        None
-    } else {
-        match ctx.ask_secret(PIN_TO_OPEN).await {
-            Some(pin) => Some(pin),
-            None => return Err(Unavailable("no PIN given".into())),
-        }
-    };
-    let tok = tok.clone();
-    tokio::task::spawn_blocking(move || {
-        sandboxgit::read_password(&tok, pin.as_ref().map(viy_protocol::Secret::expose))
-    })
-    .await
-    .unwrap_or_else(|e| Err(Unavailable(e.to_string())))
 }

@@ -33,8 +33,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
-use viy_config::vault::find_executable;
-use viy_config::vault::wait_with_timeout;
+use viy_config::program::find_executable;
+use viy_config::program::wait_with_timeout;
 
 use crate::secrets;
 

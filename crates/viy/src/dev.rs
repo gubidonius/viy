@@ -212,7 +212,7 @@ fn with_model(
     let paths = &selected;
     let url = runtime.block_on(crate::exec::base_url(cfg, None, paths, &http, out))?;
     if backend.api_key(cfg).is_empty() {
-        return Err(Failure::from(backend.missing_key_hint(paths)));
+        return Err(Failure::from(backend.missing_key_hint()));
     }
     let (program, args) = command.split_first().ok_or("no command given")?;
     let mut child = std::process::Command::new(program)

@@ -110,7 +110,7 @@ fn replay(case: &Value) -> Value {
         .unwrap_or("claude");
     let consult = tools_on
         && on("CONSULT_ENABLED")
-        && viy_config::vault::find_executable(Some("/usr/bin:/bin".as_ref()), claude).is_some();
+        && viy_config::program::find_executable(Some("/usr/bin:/bin".as_ref()), claude).is_some();
 
     let system = SystemPrompt {
         user: case["user_system"].as_str(),

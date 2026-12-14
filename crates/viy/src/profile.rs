@@ -8,11 +8,9 @@
 //!
 //! abliteration.ai has no sign-in: a profile there is a project API key,
 //! made in its console, which has no end date. `add` takes one, typed
-//! hidden, checks it with the (unbilled) balance, and keeps it in the tok
-//! vault as an open entry, which takes the vault's PIN once; or takes an
-//! open entry the vault holds already (`--vault`). The home names the
-//! entry; the key is in no file. abliteration.ai does not say whose a key
-//! is, so the email is the profile's name as given.
+//! hidden, checks it with the (unbilled) balance, and keeps it in the
+//! profile's home, mode 0600 (kb d213, d215). abliteration.ai does not say
+//! whose a key is, so the email is the profile's name as given.
 
 use std::io::Write;
 use std::path::Path;
@@ -29,7 +27,6 @@ use viy_config::Paths;
 use viy_config::accounts::Account;
 use viy_config::accounts::Accounts;
 use viy_config::accounts::Backend;
-use viy_config::vault::Tok;
 use viy_http::HttpClient;
 use viy_http::ReqwestHttp;
 
@@ -59,12 +56,6 @@ pub enum ProfileAction {
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
         )]
         device_auth: bool,
-        #[arg(
-            long,
-            value_name = "TOK_ENTRY",
-            help = "abliteration.ai: take the API key from this open tok entry instead of a new one"
-        )]
-        vault: Option<String>,
         /// A chat's `/profile add` runs it, and goes to the profile itself.
         #[arg(long, hide = true)]
         in_chat: bool,
@@ -80,12 +71,6 @@ pub enum ProfileAction {
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
         )]
         device_auth: bool,
-        #[arg(
-            long,
-            value_name = "TOK_ENTRY",
-            help = "abliteration.ai: take the API key from this open tok entry instead of a new one"
-        )]
-        vault: Option<String>,
     },
     /// Sign out of a profile and delete it.
     Remove {
@@ -143,8 +128,6 @@ pub(crate) struct Whoami {
 pub(crate) struct How {
     /// ChatGPT: a code shown at the terminal.
     pub device_auth: bool,
-    /// abliteration.ai: the open tok entry that holds the key.
-    pub vault: Option<String>,
     /// A chat's `/profile add` runs it: what it asks for hidden comes on
     /// stdin ([`viy_agent::chat::route::SECRET_ASK`]).
     pub in_chat: bool,
@@ -185,7 +168,7 @@ pub(crate) trait Programs {
 }
 
 /// Codex and Claude Code, as CODEX_BIN and CLAUDE_BIN name them, and
-/// abliteration.ai's API with the tok vault.
+/// abliteration.ai's API.
 pub(crate) struct Installed {
     codex: PathBuf,
     claude: PathBuf,
@@ -194,7 +177,6 @@ pub(crate) struct Installed {
     claude_run: Option<PathBuf>,
     /// The default browser's private window, once looked up (kb d207).
     private: OnceLock<Option<PrivateBrowser>>,
-    tok: Tok,
 }
 
 impl Installed {
@@ -212,7 +194,6 @@ impl Installed {
             claude: bin("CLAUDE_BIN", "claude"),
             claude_run: None,
             private: OnceLock::new(),
-            tok: Tok::from_env(),
         }
     }
 
@@ -254,19 +235,9 @@ impl Installed {
         };
         say_now(&format!(
             "abliteration.ai's console {window}: sign in there as {email}, make an API key \
-             (API keys, Create), and paste it here. It has no end date; {}.",
-            where_the_key_is_kept(self.tok.installed())
+             (API keys, Create), and paste it here. It has no end date; viy keeps it in the \
+             profile's folder, where only you can read it."
         ));
-    }
-}
-
-/// Where [`take_key`] keeps a new abliteration.ai key, as the console note
-/// says it before the key is asked for (kb d213).
-fn where_the_key_is_kept(tok_installed: bool) -> &'static str {
-    if tok_installed {
-        "viy keeps it in the tok vault, readable without the PIN, which takes the PIN once"
-    } else {
-        "viy keeps it in the profile's folder, where only you can read it"
     }
 }
 
@@ -299,7 +270,7 @@ fn ask_hidden(prompt: &str, in_chat: bool) -> Result<String, Failure> {
 }
 
 /// A line typed at the terminal with echo off.
-fn read_hidden(prompt: &str) -> std::io::Result<String> {
+pub(crate) fn read_hidden(prompt: &str) -> std::io::Result<String> {
     use std::io::BufRead as _;
     use std::os::fd::AsRawFd as _;
     let tty = std::fs::OpenOptions::new()
@@ -331,30 +302,25 @@ fn read_hidden(prompt: &str) -> std::io::Result<String> {
     Ok(line)
 }
 
-/// Where abliteration.ai keys are checked and kept (tok, when installed).
+/// Where abliteration.ai keys are checked.
 pub(crate) struct Keys<'a> {
-    pub tok: &'a Tok,
     pub http: Arc<dyn HttpClient>,
     /// The API, without `/v1`.
     pub base: &'a str,
 }
 
-/// Gives the abliteration.ai profile in `home` its key (kb d210, d213): the
-/// open tok entry `how.vault` names, else a new key asked for (`ask`),
-/// checked against the API (the balance, not billed) and kept in the vault
-/// as `abliteration-<email>` with the PIN asked for next; the home then
-/// names the entry. Where tok is not installed, the home holds the key
-/// itself and no PIN is asked. A key the API refuses is not kept.
+/// Gives the abliteration.ai profile in `home` its key (kb d210, d213,
+/// d215): a new key asked for (`ask`), checked against the API (the
+/// balance, not billed) and kept in the home, mode 0600. A key the API
+/// refuses is not kept.
 pub(crate) fn take_key(
     home: &Path,
     email: &str,
-    how: &How,
     keys: &Keys<'_>,
     ask: &mut dyn FnMut(&str) -> Result<String, Failure>,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), Failure> {
     let home = viy_abliteration::Home::new(home);
-    let tok = keys.tok;
     let check = |key: String| -> Result<f64, Failure> {
         let api = viy_abliteration::Api::new(
             Arc::clone(&keys.http),
@@ -367,15 +333,6 @@ pub(crate) fn take_key(
             .map_err(|f| Failure::from(format!("{}: nothing was kept", f.message)))
     };
     let noted = |e: std::io::Error| Failure::from(format!("{}: {e}", home.key_file().display()));
-    if let Some(name) = &how.vault {
-        let key = tok.open_token(name)?;
-        let left = check(key)?;
-        home.set_vault(name).map_err(noted)?;
-        say(&format!(
-            "abliteration.ai takes the key in {name}: ${left:.2} left"
-        ));
-        return Ok(());
-    }
     let key = ask(&format!(
         "abliteration.ai API key for {email} (ak_..., not shown): "
     ))?;
@@ -389,21 +346,10 @@ pub(crate) fn take_key(
     }
     let left = check(key.clone())?;
     say(&format!("abliteration.ai takes the key: ${left:.2} left"));
-    if !tok.installed() {
-        home.set_key(&key).map_err(noted)?;
-        say(&format!(
-            "kept in {}, which only you can read",
-            home.key_file().display()
-        ));
-        return Ok(());
-    }
-    let pin = ask("tok PIN, to keep the key in the vault (not shown): ")?;
-    let name = viy_abliteration::vault_name(email);
-    tok.add(&name, &key, true, &pin)
-        .map_err(|why| Failure::from(format!("tok: {why}: nothing was kept")))?;
-    home.set_vault(&name).map_err(noted)?;
+    home.set_key(&key).map_err(noted)?;
     say(&format!(
-        "kept in the vault as {name} (open: viy reads it without the PIN)"
+        "kept in {}, which only you can read",
+        home.key_file().display()
     ));
     Ok(())
 }
@@ -437,18 +383,14 @@ impl Programs for Installed {
     fn login(&self, backend: Backend, home: &Path, email: &str, how: &How) -> Result<(), Failure> {
         match backend {
             Backend::Abliteration => {
-                if how.vault.is_none() {
-                    self.open_console(email);
-                }
+                self.open_console(email);
                 let keys = Keys {
-                    tok: &self.tok,
                     http: Self::network()?,
                     base: viy_abliteration::BASE,
                 };
                 take_key(
                     home,
                     email,
-                    how,
                     &keys,
                     &mut |prompt| ask_hidden(prompt, how.in_chat),
                     &mut |line| say_now(line),
@@ -505,18 +447,9 @@ impl Programs for Installed {
                 &["auth".to_string(), "logout".into()],
             ),
             Backend::Abliteration => {
-                // The key is not viy's to revoke, nor the entry (it may be
-                // another's) to delete: the home only forgets which it was,
-                // or the key it held.
+                // The key is not viy's to revoke: the home only forgets it.
                 let home = viy_abliteration::Home::new(home);
-                if let Ok(Some(name)) = home.vault() {
-                    say_now(&format!(
-                        "The key stays in the vault as {name} and works until it is revoked in \
-                         abliteration.ai's console ({}); tok rm {name} --pin=<PIN> takes it out \
-                         of the vault.",
-                        viy_abliteration::CONSOLE
-                    ));
-                } else if home.has_key().unwrap_or(false) {
+                if home.has_key().unwrap_or(false) {
                     say_now(&format!(
                         "The key works until it is revoked in abliteration.ai's console ({}).",
                         viy_abliteration::CONSOLE
@@ -580,11 +513,10 @@ impl Programs for Installed {
                 if !home.has_key().map_err(|e| e.to_string())? {
                     return Ok(None);
                 }
-                let tok = self.tok.clone();
                 let api = viy_abliteration::Api::new(
                     Self::network()?,
                     viy_abliteration::BASE,
-                    Arc::new(move || home.key(&tok)),
+                    Arc::new(move || home.key()),
                     "viy profile login abliteration",
                 );
                 match runtime()?.block_on(api.balance()) {
@@ -592,7 +524,7 @@ impl Programs for Installed {
                         balance: Some(left),
                         ..Whoami::default()
                     })),
-                    // No key in the vault, or one the API refuses.
+                    // One the API refuses.
                     Err(f) if f.status == 401 => Ok(None),
                     Err(f) => Err(f.message),
                 }
@@ -679,12 +611,10 @@ pub(crate) fn run(
             backend: b,
             email,
             device_auth,
-            vault,
             in_chat,
         }) => {
             let how = How {
                 device_auth: *device_auth,
-                vault: vault.clone(),
                 in_chat: *in_chat,
             };
             add(&mut accounts, programs, backend(b)?, email, &how, out)
@@ -693,12 +623,10 @@ pub(crate) fn run(
             backend: b,
             email,
             device_auth,
-            vault,
         }) => {
             let account = accounts.find(backend(b)?, email)?.clone();
             let how = How {
                 device_auth: *device_auth,
-                vault: vault.clone(),
                 in_chat: false,
             };
             sign_in(&mut accounts, programs, &account, &how, out)

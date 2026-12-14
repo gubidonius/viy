@@ -25,7 +25,6 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time::Instant;
 use viy_config::config::Config;
-use viy_config::vault::Tok;
 use viy_http::HttpClient;
 use viy_http::HttpError;
 use viy_http::Method;
@@ -37,6 +36,8 @@ use crate::untrusted;
 use crate::webfetch::class_name;
 
 pub const TAVILY_URL: &str = "https://api.tavily.com/search";
+/// How to give web_search a key.
+pub const NO_KEY: &str = "viy secret set TAVILY_API_KEY";
 /// Who answered and what its results are, as the model is told.
 pub const BACKEND: &str = "tavily";
 pub const QUALITY: &str = "page excerpts";
@@ -120,28 +121,21 @@ type CacheKey = (String, usize, Option<&'static str>, Option<String>);
 #[derive(Debug)]
 pub struct SearchClient {
     api_key: String,
-    vault_token: String,
     depth: String,
     /// SEARCH_MAX_RESULTS, `None` when it is not a number.
     max_results: Option<i64>,
     max_chars: usize,
     secrets: Vec<String>,
-    tok: Tok,
-    /// The open vault token's value, once looked up ("" when there is none).
-    vault_key: Option<String>,
-    /// Why the vault gave no key.
-    key_problem: Option<String>,
     tavily: Health,
     cache: IndexMap<CacheKey, (Instant, Results)>,
-    told_vault: bool,
     told_tavily: bool,
 }
 
 impl SearchClient {
     /// `secrets` are the values a query must not carry out (rp's
-    /// `literal_secrets`); `tok` reads the open vault token named by
-    /// TAVILY_VAULT_TOKEN when TAVILY_API_KEY is empty.
-    pub fn new(cfg: &Config, secrets: Vec<String>, tok: Tok) -> Self {
+    /// `literal_secrets`). The key is TAVILY_API_KEY, from viy's secrets
+    /// like any other (kb d215).
+    pub fn new(cfg: &Config, secrets: Vec<String>) -> Self {
         let get = |key: &str| cfg.get(key).unwrap_or_default().trim().to_string();
         let depth = cfg
             .get("TAVILY_SEARCH_DEPTH")
@@ -149,77 +143,32 @@ impl SearchClient {
             .to_string();
         Self {
             api_key: get("TAVILY_API_KEY"),
-            vault_token: get("TAVILY_VAULT_TOKEN"),
             depth,
             max_results: get("SEARCH_MAX_RESULTS").parse().ok(),
             max_chars: get("SEARCH_MAX_CHARS_PER_RESULT")
                 .parse()
                 .unwrap_or(DEFAULT_CHARS),
             secrets,
-            tok,
-            vault_key: None,
-            key_problem: None,
             tavily: Health::default(),
             cache: IndexMap::new(),
-            told_vault: false,
             told_tavily: false,
         }
     }
 
-    /// Reads the open vault token TAVILY_VAULT_TOKEN names, when
-    /// TAVILY_API_KEY is empty and it was not read yet: once per chat, off
-    /// the runtime's thread, as `tok` takes about a second.
-    pub async fn load_key(&mut self) {
-        if !self.api_key.is_empty() || self.vault_key.is_some() {
-            return;
-        }
-        let found = if self.vault_token.is_empty() {
-            Err(None)
-        } else {
-            let (tok, name) = (self.tok.clone(), self.vault_token.clone());
-            tokio::task::spawn_blocking(move || tok.open_token(&name))
-                .await
-                .unwrap_or_else(|e| Err(format!("tok failed: {e}")))
-                .map_err(Some)
-        };
-        match found {
-            Ok(value) => {
-                // Outbound URLs and queries are checked against it like any key.
-                if !self.secrets.contains(&value) {
-                    self.secrets.push(value.clone());
-                }
-                self.vault_key = Some(value);
-            }
-            Err(why) => {
-                self.key_problem = why;
-                self.vault_key = Some(String::new());
-            }
-        }
-    }
-
-    /// TAVILY_API_KEY, else the vault's key once [`Self::load_key`] read
-    /// it, else "".
+    /// TAVILY_API_KEY, "" when there is none.
     pub fn key(&self) -> &str {
-        if self.api_key.is_empty() {
-            self.vault_key.as_deref().unwrap_or_default()
-        } else {
-            &self.api_key
-        }
+        &self.api_key
     }
 
-    /// The values outbound URLs and queries must not carry, the vault's
-    /// key among them once it was read.
+    /// The values outbound URLs and queries must not carry.
     pub fn secrets(&self) -> &[String] {
         &self.secrets
     }
 
-    /// One line for `/search`, once [`Self::load_key`] ran.
+    /// One line for `/search`.
     pub fn status(&self) -> String {
         if self.key().is_empty() {
-            match &self.key_problem {
-                Some(why) => format!("no Tavily key ({why})"),
-                None => "no Tavily key".to_string(),
-            }
+            format!("no Tavily key ({NO_KEY})")
         } else if let Some(why) = &self.tavily.disabled {
             format!("Tavily off: {why}")
         } else if !self.tavily.usable() {
@@ -233,17 +182,10 @@ impl SearchClient {
         }
     }
 
-    /// Messages the user should see once per chat: no key from the vault,
-    /// a dead key, a used-up plan.
+    /// Messages the user should see once per chat: a dead key, a used-up
+    /// plan.
     pub fn take_loud(&mut self) -> Vec<String> {
         let mut out = Vec::new();
-        if !self.told_vault && self.key_problem.is_some() && self.key().is_empty() {
-            self.told_vault = true;
-            let why = self.key_problem.as_deref().unwrap_or_default();
-            out.push(format!(
-                "web search: no Tavily key ({why}); searches fail in this chat."
-            ));
-        }
         if let Some(why) = self.tavily.disabled.as_ref().filter(|_| !self.told_tavily) {
             self.told_tavily = true;
             out.push(format!(
@@ -273,9 +215,6 @@ impl SearchClient {
                 "the query is longer than {MAX_QUERY} characters"
             )));
         }
-        // The vault's key first: a chat's first query is checked against it
-        // too (rpctl 5533dd2).
-        self.load_key().await;
         if let Some(why) = netguard::outbound_secret(&query, &self.secrets) {
             return Err(err(format!(
                 "refused: the query would leave this machine and {why}"
@@ -296,10 +235,7 @@ impl SearchClient {
 
         let key = self.key().to_string();
         let why = if key.is_empty() {
-            match &self.key_problem {
-                Some(why) => format!("no Tavily key: {why}"),
-                None => "no TAVILY_API_KEY set".to_string(),
-            }
+            format!("no Tavily key: {NO_KEY}")
         } else if let Some(why) = &self.tavily.disabled {
             format!("Tavily is off for this chat ({why})")
         } else if !self.tavily.usable() {

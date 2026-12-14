@@ -1,9 +1,8 @@
-//! rpctl tests/test_sandboxgit.py ChatTests, and the PIN asked as a secret:
-//! a chat over a workspace with a real .git, a real gocryptfs vault in a
-//! scratch folder, and a fake `tok` that records how it was called.
-//! Skipped where bwrap, gocryptfs or FUSE are missing, as rpctl's are.
+//! rpctl tests/test_sandboxgit.py ChatTests, with the password from viy's
+//! secrets (kb d215): a chat over a workspace with a real .git and a real
+//! gocryptfs vault in a scratch folder whose password is "pw". Skipped
+//! where bwrap, gocryptfs or FUSE are missing, as rpctl's are.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -11,8 +10,8 @@ use pretty_assertions::assert_eq;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
+use viy_config::secrets::Store;
 use viy_protocol::EventMsg;
-use viy_protocol::Secret;
 use viy_testkit::scratch::ScratchDir;
 use viy_tools::sandboxgit;
 
@@ -34,21 +33,10 @@ fn git(ws: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// A fake tok: `list` shows the key open or PIN-gated; `get` answers "pw"
-/// when it is open or TOK_PIN is 1234; every call's argv goes to LOG.
-const TOK: &str = r#"#!/bin/sh
-echo "$@" >> LOG
-case "$1" in
-  list) echo "rpctl-sandbox-git            TIER" ;;
-  get) if [ "TIER" = "open (no PIN to read)" ] || [ "$TOK_PIN" = 1234 ]; then echo pw;
-       else echo "DENIED" >&2; exit 1; fi ;;
-esac
-"#;
-
 struct Fx {
     d: Direct,
     _ws: ScratchDir,
-    root: ScratchDir,
+    _root: ScratchDir,
     places: sandboxgit::Places,
 }
 
@@ -63,9 +51,11 @@ impl Drop for Fx {
     }
 }
 
-/// A chat with the build tools over a git workspace, its key `open` or
-/// PIN-gated, or `None` where the tools are missing.
-async fn chat(open: bool, over: &[(&str, &str)]) -> Option<Fx> {
+/// A chat with the build tools over a git workspace and a vault whose
+/// password is "pw"; the chat's config gives it `password` (`None`: no
+/// SANDBOX_GIT_PASSWORD), and its secret store is empty. `None` where the
+/// tools are missing.
+async fn chat(password: Option<&str>, over: &[(&str, &str)]) -> Option<Fx> {
     if sandboxgit::fusermount().is_none() || !Path::new("/dev/fuse").exists() {
         eprintln!("skipped: FUSE unavailable");
         return None;
@@ -101,25 +91,13 @@ async fn chat(open: bool, over: &[(&str, &str)]) -> Option<Fx> {
         init.stdin.take().unwrap().write_all(b"pw").unwrap();
     }
     assert!(init.wait().unwrap().success());
-    let bin = root.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    let tier = if open {
-        "open (no PIN to read)"
-    } else {
-        "PIN-gated"
-    };
-    let script = TOK
-        .replace("TIER", tier)
-        .replace("LOG", &root.path().join("tok.log").display().to_string());
-    std::fs::write(bin.join("tok"), script).unwrap();
-    std::fs::set_permissions(bin.join("tok"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:/usr/bin:/bin", bin.display());
-    d.chat.tok = viy_config::vault::Tok::with_env([("PATH".into(), path.into())]);
+    d.chat.sbgit_password = password.map(str::to_string);
     d.chat.places.sandbox_git = places.clone();
+    d.chat.places.state_dir = root.path().join("state");
     Some(Fx {
         d,
         _ws: ws,
-        root,
+        _root: root,
         places,
     })
 }
@@ -134,14 +112,14 @@ impl Fx {
         self.d.chat.run_shell(&ctx, "c1", &args(command)).await.0
     }
 
-    fn tok_calls(&self) -> String {
-        std::fs::read_to_string(self.root.path().join("tok.log")).unwrap_or_default()
+    fn store(&self) -> Store {
+        Store::at(&self.d.chat.places.state_dir)
     }
 }
 
 #[tokio::test]
 async fn offered_only_when_set_up() {
-    let Some(mut f) = chat(true, &[]).await else {
+    let Some(mut f) = chat(Some("pw"), &[]).await else {
         return;
     };
     assert!(f.d.chat.decide_private_git().await);
@@ -154,7 +132,7 @@ async fn offered_only_when_set_up() {
         f.d.chat.tool_specs()[..4],
         viy_tools::build::tools_for(false, true)[..]
     );
-    let Some(mut h) = chat(true, &[("SANDBOX_NET", "host")]).await else {
+    let Some(mut h) = chat(Some("pw"), &[("SANDBOX_NET", "host")]).await else {
         return;
     };
     assert!(h.d.chat.decide_private_git().await);
@@ -162,7 +140,7 @@ async fn offered_only_when_set_up() {
         h.d.chat.tool_specs()[..4],
         viy_tools::build::tools_for(true, true)[..]
     );
-    let Some(mut off) = chat(true, &[("SANDBOX_GIT", "0")]).await else {
+    let Some(mut off) = chat(Some("pw"), &[("SANDBOX_GIT", "0")]).await else {
         return;
     };
     assert!(!off.d.chat.decide_private_git().await);
@@ -171,7 +149,7 @@ async fn offered_only_when_set_up() {
         viy_tools::build::tools(false)[..]
     );
     // not set up yet: no gocryptfs.conf
-    let Some(mut fresh) = chat(true, &[]).await else {
+    let Some(mut fresh) = chat(Some("pw"), &[]).await else {
         return;
     };
     std::fs::remove_dir_all(&fresh.places.cipher).unwrap();
@@ -180,11 +158,26 @@ async fn offered_only_when_set_up() {
         fresh.d.chat.tool_specs()[..4],
         viy_tools::build::tools(false)[..]
     );
+    // set up, but its password is in no secret: not offered, and /git
+    // says how to give it
+    let Some(mut lost) = chat(None, &[]).await else {
+        return;
+    };
+    assert!(!lost.d.chat.decide_private_git().await);
+    let ctx = lost.d.ctx.clone();
+    lost.d.chat.command(&ctx, "/git").await;
+    assert!(
+        lost.d.said().iter().any(|s| s.contains(
+            "its password is not in viy's secrets (viy secret set SANDBOX_GIT_PASSWORD)"
+        )),
+        "{:?}",
+        lost.d.said()
+    );
 }
 
 #[tokio::test]
 async fn run_shell_gets_the_repo() {
-    let Some(mut f) = chat(true, &[]).await else {
+    let Some(mut f) = chat(Some("pw"), &[]).await else {
         return;
     };
     let r = f
@@ -216,8 +209,8 @@ async fn run_shell_gets_the_repo() {
 
 #[tokio::test]
 async fn failure_falls_back_to_read_only_and_says_so() {
-    // PIN-gated, and nobody there to give the PIN
-    let Some(mut f) = chat(false, &[]).await else {
+    // a password that does not open it
+    let Some(mut f) = chat(Some("wrong"), &[]).await else {
         return;
     };
     let r = f.run("git commit -q --allow-empty -m x").await;
@@ -226,7 +219,7 @@ async fn failure_falls_back_to_read_only_and_says_so() {
     assert!(
         r["git_note"]
             .as_str()
-            .is_some_and(|n| n.contains("no PIN given")),
+            .is_some_and(|n| n.contains("SANDBOX_GIT_PASSWORD does not open")),
         "{r}"
     );
     assert!(r2.get("git_note").is_none(), "{r2}");
@@ -236,34 +229,24 @@ async fn failure_falls_back_to_read_only_and_says_so() {
         said.iter().filter(|s| s.contains("unavailable")).count(),
         1,
         "{said:?}"
-    ); // no PIN question per command
+    ); // tried once, not per command
     assert!(!f.places.mounted());
     // `/git` retries, and says why it cannot
     let ctx = f.d.ctx.clone();
     f.d.chat.command(&ctx, "/git").await;
-    assert!(f.d.said().iter().any(|s| s.contains("no PIN given")));
+    assert!(f.d.said().iter().any(|s| s.contains("does not open")));
 }
 
+/// kb d215: a password set in the store after the chat started (`viy
+/// secret set` in another terminal) opens the repository, and nothing is
+/// asked.
 #[tokio::test]
-async fn the_pin_is_asked_as_a_secret_and_goes_to_tok_unseen() {
-    let Some(mut f) = chat(false, &[]).await else {
+async fn the_password_comes_from_the_store_and_nothing_is_asked() {
+    let Some(mut f) = chat(None, &[]).await else {
         return;
     };
+    f.store().set(sandboxgit::PASSWORD, "pw").unwrap();
     let (ctx, mut rx) = TurnContext::attended_detached();
-    let answering = {
-        let ctx = ctx.clone();
-        tokio::spawn(async move {
-            let mut seen = Vec::new();
-            while let Some(e) = rx.recv().await {
-                seen.push(format!("{:?}", e.msg));
-                if let EventMsg::SecretRequest(q) = &e.msg {
-                    ctx.answer_secret(&q.question_id, Some(Secret::new("1234")));
-                    break;
-                }
-            }
-            (seen, rx)
-        })
-    };
     let r =
         f.d.chat
             .run_shell(&ctx, "c1", &args("git log -1 --format=%s"))
@@ -271,24 +254,55 @@ async fn the_pin_is_asked_as_a_secret_and_goes_to_tok_unseen() {
             .0;
     assert_eq!(r["stdout"], "first\n", "{r}");
     assert!(f.places.mounted());
-    let (mut seen, mut rx) = answering.await.unwrap();
     while let Ok(e) = rx.try_recv() {
-        seen.push(format!("{:?}", e.msg));
+        assert!(!matches!(e.msg, EventMsg::SecretRequest(_)), "{:?}", e.msg);
     }
-    assert!(
-        seen.iter()
-            .any(|e| e.contains(super::sandbox_git::PIN_TO_OPEN)),
-        "{seen:?}"
-    );
-    assert!(!seen.iter().any(|e| e.contains("1234")), "{seen:?}");
-    // tok got it in its environment, never in argv
-    let calls = f.tok_calls();
-    assert!(calls.contains("get rpctl-sandbox-git"), "{calls}");
-    assert!(!calls.contains("1234"), "{calls}");
     // and nothing the chat wrote down has it
     let trace = std::fs::read_to_string(f.d.chat.tracer().trace_path()).unwrap_or_default();
-    assert!(!trace.contains("1234"));
-    assert_eq!(format!("{:?}", Secret::new("1234")), "Secret(..)");
+    assert!(!trace.contains("\"pw\""));
+}
+
+/// kb d215: `/git init` makes the password, keeps it in viy's secrets
+/// first, and sets up the encrypted directory with it; one the store has
+/// already is used.
+#[tokio::test]
+async fn git_init_keeps_a_new_password_in_the_store() {
+    let Some(mut f) = chat(None, &[]).await else {
+        return;
+    };
+    std::fs::remove_dir_all(&f.places.cipher).unwrap();
+    let ctx = f.d.ctx.clone();
+    f.d.chat.command(&ctx, "/git init").await;
+    assert!(f.places.initialized(), "{:?}", f.d.said());
+    let made = f.store().get(sandboxgit::PASSWORD).unwrap().unwrap();
+    assert_eq!(made.len(), 64);
+    assert!(
+        f.d.said()
+            .iter()
+            .any(|s| s.contains("its password SANDBOX_GIT_PASSWORD in viy's secrets")),
+        "{:?}",
+        f.d.said()
+    );
+    assert!(!f.d.said().iter().any(|s| s.contains(&made)));
+    // the new directory opens with it
+    let r = f.run("git log -1 --format=%s").await;
+    assert_eq!(r["stdout"], "first\n", "{r}");
+
+    let Some(mut again) = chat(None, &[]).await else {
+        return;
+    };
+    std::fs::remove_dir_all(&again.places.cipher).unwrap();
+    again
+        .store()
+        .set(sandboxgit::PASSWORD, "kept-before")
+        .unwrap();
+    let ctx = again.d.ctx.clone();
+    again.d.chat.command(&ctx, "/git init").await;
+    assert!(again.places.initialized());
+    assert_eq!(
+        again.store().get(sandboxgit::PASSWORD).unwrap().as_deref(),
+        Some("kept-before")
+    );
 }
 
 #[tokio::test]

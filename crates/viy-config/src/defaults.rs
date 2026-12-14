@@ -256,9 +256,22 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("IDLE_TTL_MIN", "60"),
     ("MAX_POD_HOURS", "8"),
     ("REAP_GRACE_MIN", "15"),
+    // --- secrets ----------------------------------------------------------
+    // HF_TOKEN, VLLM_API_KEY, RUNPOD_API_KEY and the other secrets (kb d215):
+    // keep them in viy's secret store, not in this file. `viy secret set
+    // NAME` asks for one without showing it, `viy secret list` shows which
+    // are set and from where, `viy secret import` moves lines from this file
+    // into the store. The environment wins over the store, the store over
+    // this file; a project's files set none. viy makes VLLM_API_KEY and
+    // SANDBOX_GIT_PASSWORD itself.
     ("HF_TOKEN", ""),
     ("VLLM_API_KEY", ""),
     ("RUNPOD_API_KEY", ""),
+    // The PEM private key of the Nebius service account nebius.json's
+    // service_key names (viy secret set NEBIUS_SERVICE_KEY < key.pem).
+    ("NEBIUS_SERVICE_KEY", ""),
+    // The password of the model's encrypted git repositories (SANDBOX_GIT).
+    ("SANDBOX_GIT_PASSWORD", ""),
     // Name of the active model profile in profiles/<name>.env, when you keep
     // more than one model around. Empty = just use the keys above. This is the
     // seam a future model swap hangs off (see `rp` docs).
@@ -282,8 +295,6 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("TOOL_CALL_PARSER", "qwen3_xml"),
     ("SEARCH_ENABLED", "1"),
     ("TAVILY_API_KEY", ""),
-    // Empty TAVILY_API_KEY: read this open (no-PIN) token from the tok vault.
-    ("TAVILY_VAULT_TOKEN", "tavily-dev"),
     ("TAVILY_SEARCH_DEPTH", "basic"),
     ("SEARCH_MAX_RESULTS", "5"),
     ("SEARCH_MAX_CHARS_PER_RESULT", "1200"),
@@ -346,9 +357,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("SANDBOX_NET", "proxy"),
     // 1: in a workspace with a .git directory, the sandbox's .git is the
     // model's own repository (rpctl/sandboxgit.py): writable, local only,
-    // encrypted with gocryptfs under ~/.local/share/rpctl/sandbox-git, its
-    // key the tok token rpctl-sandbox-git (/git init). Yours stays read-only;
-    // /git import brings its branches in as sandbox/*. 0: .git read-only.
+    // encrypted with gocryptfs in viy's data folder, its password
+    // SANDBOX_GIT_PASSWORD in viy's secrets (/git init makes both). Yours
+    // stays read-only; /git import brings its branches in as sandbox/*.
+    // 0: .git read-only.
     ("SANDBOX_GIT", "1"),
     // Extra hosts every network command may reach, comma-separated (a private
     // registry). *.example.com allows its subdomains; nothing else is a pattern.

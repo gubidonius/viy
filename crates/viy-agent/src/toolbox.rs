@@ -487,7 +487,7 @@ pub fn validate(tool: &Tool, system_path: &OsStr) -> Vec<String> {
     } else if !executable(&exe) {
         out.push(format!("{} is not executable (chmod +x)", tool.name));
     }
-    if named && viy_config::vault::find_executable(Some(system_path), &tool.name).is_some() {
+    if named && viy_config::program::find_executable(Some(system_path), &tool.name).is_some() {
         out.push(format!(
             "{} is already a command on this machine; pick another name",
             tool.name

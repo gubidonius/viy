@@ -321,8 +321,9 @@ pub struct Chat {
     sbgit_failed: Option<String>,
     /// This process counts as a user of the mount.
     sbgit_used: bool,
-    /// tok, which keeps the repositories' key.
-    tok: viy_config::vault::Tok,
+    /// SANDBOX_GIT_PASSWORD, the repositories' password, once known (kb
+    /// d215).
+    sbgit_password: Option<String>,
     /// Servers the user lent with `/ssh` ([`viy_tools::remote`]); only
     /// `/ssh` adds one, and nothing in config or the chat can.
     pub(crate) ssh_hosts: Vec<viy_tools::remote::Host>,
@@ -523,7 +524,10 @@ impl Chat {
             sbgit: None,
             sbgit_failed: None,
             sbgit_used: false,
-            tok: viy_config::vault::Tok::from_env(),
+            sbgit_password: cfg
+                .get(viy_tools::sandboxgit::PASSWORD)
+                .filter(|pw| !pw.is_empty())
+                .map(str::to_string),
             ssh_hosts: Vec::new(),
             ssh_note: None,
             ssh_machine: Arc::new(viy_tools::remote::SshTools { home: ssh_home }),

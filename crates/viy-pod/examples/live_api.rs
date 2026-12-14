@@ -4,10 +4,10 @@
 //! twin `tools/live_api.py` makes the same calls through rpctl's api.py;
 //! `tools/live_api.sh` runs both and compares them.
 //!
-//!     tok run --pin=<PIN> -- cargo run -p viy-pod --example live_api
+//!     RUNPOD_READ_TOKEN=... cargo run -p viy-pod --example live_api
 //!
-//! Reads the key from `RUNPOD_READ_TOKEN` (the vault's read-only key, so a
-//! mistake here cannot stop or delete anything) and prints one JSON line
+//! Reads the key from `RUNPOD_READ_TOKEN`, a read-only RunPod key, so a
+//! mistake here cannot stop or delete anything, and prints one JSON line
 //! per call: never a key, a pod's env, or a log line's text, which may hold
 //! a request's prompt.
 
@@ -52,7 +52,7 @@ fn identity(row: &Value) -> Value {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let Some(key) = std::env::var_os("RUNPOD_READ_TOKEN") else {
-        eprintln!("RUNPOD_READ_TOKEN is not set: run under `tok run`");
+        eprintln!("RUNPOD_READ_TOKEN is not set: give it a read-only RunPod key");
         std::process::exit(2);
     };
     let http = match ReqwestHttp::new() {
