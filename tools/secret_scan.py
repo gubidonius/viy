@@ -6,7 +6,8 @@ Checks the staged diff (or, with --all, every tracked file) for:
   - files that should never be committed (.env, private keys, the token vault),
   - token-shaped strings (HuggingFace, RunPod, Tavily, npm, Apify, GitHub, AWS,
     private key blocks),
-  - the literal values of the real keys in viy's and rpctl's config files, so
+  - the literal values of the real keys in viy's and rpctl's config files,
+    viy's secret store and its abliteration.ai profiles, so
     a token with no recognisable shape is still caught.
 
 Never prints a secret: findings name the file, the line and the rule only.
@@ -20,6 +21,7 @@ Stdlib only. Python 3.9+.
 
 import argparse
 import fnmatch
+import json
 import os
 import pathlib
 import re
@@ -71,7 +73,39 @@ def known_secrets():
             value = value.strip().strip("'\"")
             if sep and SECRET_KEY_RX.search(key) and len(value) >= 12:
                 found[value] = key
+    for name, value in viy_store_secrets():
+        # A PEM's lines are matched one by one, as a diff shows them.
+        parts = value.splitlines() if "\n" in value else [value]
+        for part in parts:
+            part = part.strip()
+            if len(part) >= (32 if len(parts) > 1 else 12) and "-----" not in part:
+                found[part] = name
     return found
+
+
+_XDG_STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME")
+                          or pathlib.Path.home() / ".local" / "state")
+_VIY_STATE = _XDG_STATE / "viy"
+
+
+def viy_store_secrets():
+    """(name, value) for every key viy keeps outside the config files: its
+    secret store and the abliteration.ai profiles' keys (kb d215, d216).
+    Read only to compare; never printed."""
+    try:
+        store = json.loads((_VIY_STATE / "secrets.json").read_text())
+        for name, value in (store.get("secrets") or {}).items():
+            if isinstance(value, str):
+                yield name, value
+    except (OSError, ValueError, AttributeError):
+        pass
+    for path in sorted(_VIY_STATE.glob("accounts/abliteration/*/key.json")):
+        try:
+            value = json.loads(path.read_text()).get("key")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(value, str):
+            yield "the abliteration.ai profile key", value
 
 
 def git(*args):
@@ -131,7 +165,7 @@ def main():
                 findings.append(f"{path}:{lineno}: looks like a {name}")
         for value, key in secrets.items():
             if value in text:
-                findings.append(f"{path}:{lineno}: contains the value of {key} from your viy/rpctl config")
+                findings.append(f"{path}:{lineno}: contains the value of {key} from your viy/rpctl config or viy's secrets")
 
     for f in findings:
         print(f"secret_scan: {f}", file=sys.stderr)
