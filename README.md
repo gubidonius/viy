@@ -212,12 +212,16 @@ Let's make viy better! Issues and pull requests are welcome, small ones too.
 Some things that you could try to improve:
 
 - Security. If you find a way past the sandbox, the egress proxy or the
-  fences around web text, tell me.
+  fences around web text, tell me privately, as [SECURITY.md](SECURITY.md)
+  says.
 - Bugs. Anything that crashes, hangs or works differently from what this
   page says.
 - Boot speed, the time from `/up` until you can send a prompt.
 - The reviewer that rates the model's network commands. It should ask less
   about safe commands and miss fewer bad ones.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test viy and what
+a pull request needs.
 
 <details>
 <summary><h2>Lore</h2> <sub>(click to expand)</sub></summary>
