@@ -74,8 +74,8 @@ viy treats the model as hostile, and its tests say what it does.
 ## Pull requests
 
 - One topic per pull request.
-- CI runs on every pull request. For a first-time contributor, the run waits
-  until I approve it.
+- CI runs on every pull request. If you are not a collaborator, each run
+  waits until I approve it.
 - A pull request that touches the build configuration, CI, agent
   instructions, the recordings or the dependencies fails the "sensitive
   paths" check until I have read those changes and labelled it. That is
