@@ -80,7 +80,7 @@ pub static MODES: [Mode; 3] = [
         ],
         answers_waiting: false,
     },
-    // Gregory, 2026-08-17: "an actual auto-yes mode that will actually say
+    // The owner asked for "an actual auto-yes mode that will actually say
     // yes to any escalation", untrusted text in the chat or not, and in the
     // Shift+Tab carousel after auto (kb d200).
     Mode {

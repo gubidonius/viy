@@ -82,7 +82,7 @@ async fn run_user_command(
 
 /// Names kept in an escalated command's environment although a part of
 /// them looks secret. `SSH_AUTH_SOCK` is the ssh agent's socket (kb d201,
-/// Gregory's choice): with it ssh, scp, rsync and git over SSH sign with
+/// the owner's choice): with it ssh, scp, rsync and git over SSH sign with
 /// the keys the user unlocked, as in the user's own `!`. Its value is a
 /// path, but the socket is power: the command can sign as the user, forward
 /// the agent (`ssh -A`), add, remove or lock its keys (`ssh-add -D`, `-x`),

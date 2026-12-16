@@ -17,7 +17,7 @@
 //!
 //! A safeguard's question takes its unattended answer (no for every
 //! approval), as in `viy exec --json`, unless the chat was started with
-//! `--answer-questions` (Gregory, 2026-08-08: "Only with a flag"): then
+//! `--answer-questions` (the owner: "Only with a flag"): then
 //! the chat mode (CHAT_MODE) answers first, as for the person at the
 //! terminal (in yolo every question with a kind, kb d200, so the caller
 //! sees none of those), and a question the reviewer and the mode leave to

@@ -465,7 +465,7 @@ async fn the_workspace_is_made_and_a_failed_start_taints_nothing() {
     assert!(f.d.chat.web_taint.is_some());
 }
 
-/// kb d196, as Gregory chose on 2026-08-13: with untrusted text in the chat,
+/// kb d196, the owner's choice: with untrusted text in the chat,
 /// auto answers a command on a server lent with full (it has the
 /// server's own internet) only when the reviewer rated it low; a medium,
 /// high or failed review leaves it to the user, who is told why. A

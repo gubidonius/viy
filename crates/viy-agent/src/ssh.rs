@@ -339,7 +339,7 @@ impl Chat {
             card.detail = Some("denied".into());
             return (refusal, card);
         }
-        // kb d196, as Gregory chose on 2026-08-13: lent with full, the command
+        // kb d196, the owner's choice: lent with full, the command
         // has the server's internet, so with untrusted text in the chat auto
         // answers it only when the reviewer rated it low (yolo always, kb
         // d200).
