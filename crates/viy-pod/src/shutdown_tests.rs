@@ -1094,14 +1094,12 @@ async fn the_runner_is_started_detached_and_recorded() {
 // --------------------------------------------------------------- the oracle
 
 /// rpctl's `parse_when`, `_is_chat` and `_fmt` against viy's on generated
-/// inputs (`cargo test -p viy-pod --features oracle`).
-#[cfg(feature = "oracle")]
+/// inputs (its answers recorded, kb d226).
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -1115,16 +1113,16 @@ mod oracle {
     /// (only ASCII digits are digits to viy: `only_ascii_digits_count`).
     #[test]
     fn parse_when_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded("viy-pod/shutdown.parse_when_matches_rpctl").unwrap();
+        let mut g = Gen::default();
         let pieces = [
             "1", "9", "0", "12", "90", "23", "59", "60", "24", "007", ".", ".5", "1.5", ":", "s",
             "m", "h", "d", "H", "M", " ", "\t", "x", "-", "+", "e",
         ];
         let nows = [
-            "2026-06-28T22:00:00",
-            "2026-07-17T23:59:30",
-            "2025-12-31T00:00:00",
+            "2026-12-13T22:00:00",
+            "2026-12-30T23:59:30",
+            "2027-12-31T00:00:00",
             "2026-02-28T12:34:56",
         ];
         for case in 0..4000 {
@@ -1141,12 +1139,7 @@ mod oracle {
                 Outcome::Raised { kind, message } if kind == "ValueError" => Err(message),
                 other => panic!("{text:?}: {other:?}"),
             };
-            assert_eq!(
-                ours,
-                theirs,
-                "case {case}, seed {:#x}: {text:?} at {now_text}",
-                seed()
-            );
+            assert_eq!(ours, theirs, "case {case}: {text:?} at {now_text}");
         }
     }
 
@@ -1168,8 +1161,8 @@ mod oracle {
     /// The same answer as rpctl's `_is_chat` for every command line.
     #[test]
     fn is_chat_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded("viy-pod/shutdown.is_chat_matches_rpctl").unwrap();
+        let mut g = Gen::default();
         let pieces = [
             "rp",
             "/x/rp",
@@ -1205,14 +1198,14 @@ mod oracle {
             let Outcome::Returned(Value::Bool(theirs)) = theirs else {
                 panic!("{args:?}: {theirs:?}")
             };
-            assert_eq!(ours, theirs, "case {case}, seed {:#x}: {args:?}", seed());
+            assert_eq!(ours, theirs, "case {case}: {args:?}");
         }
     }
 
     #[test]
     fn fmt_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded("viy-pod/shutdown.fmt_matches_rpctl").unwrap();
+        let mut g = Gen::default();
         for _ in 0..2000 {
             let seconds = (g.below(400_000) as f64 - 1000.0) / [1.0, 7.0, 0.5][g.below(3)];
             let theirs = oracle

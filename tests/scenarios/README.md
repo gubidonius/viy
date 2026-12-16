@@ -1,32 +1,32 @@
 # Scenarios
 
-Scripted chats for the request-parity harness (implementation plan 3.4).
-**All synthetic**: none is built from a real chat. If a scenario needs a real
-chat's shape, the author provides a mock one.
+Scripted chats, and the requests rp (the Python tool viy replaced) sent for
+each, recorded once and kept: viy must send the same. **All synthetic**:
+none is built from a real chat. If a scenario needs a real chat's shape,
+the author provides a mock one.
 
 Per scenario `<name>`:
 
 - `<name>.json`: the script, read by `tools/fakellm.py` (the model side),
-  `tools/drive_rp.py` (rp's side), `viy_testkit::mock_llm` and, from phase 3,
-  `viy dev drive`.
-- `<name>.rp.jsonl`: rp's requests for it at the rpctl pin, normalized
-  (`python3 -I tools/drive_rp.py tests/scenarios/<name>.json --record`). The
-  pre-commit hook re-runs rp and fails if they changed (`--check`).
-- `<name>.rp.session.jsonl`: rp's session log for the same run (written by
-  `--record` too; viy saves every chat, kb d083): one
-  event per line, without times, the session's id as `{ID}`, the run's
-  paths and date as placeholders. `--check` compares it, keys in order.
+  `viy_testkit::mock_llm` and `viy dev drive`.
+- `<name>.rp.jsonl`: rp's requests for it, normalized.
+- `<name>.rp.session.jsonl`: rp's session log for the same run: one event
+  per line, without times, the session's id as `{ID}`, the run's paths and
+  date as placeholders.
 - `<name>.rp.context.txt`: the same requests as a readable model-context
   snapshot (`viy_testkit::context_snapshot`; rewrite with
   `UPDATE_SNAPSHOTS=1 cargo test -p viy-testkit`).
 
-Compare two logs with `python3 -I tools/parity/compare_requests.py A B`
-(content, not bytes: kb d031). `python3 -I tools/drive_rp.py <name>.json
---client viy --check` runs the same scenario through `viy dev drive` (build
-`target/debug/viy` first) and compares viy's requests and session log with
-rp's recordings; `cargo test -p viy` does the same against `viy_testkit::mock_llm` for every
-scenario with build tools off. Keep stream text ASCII: fakellm's
-`text/event-stream` names no charset, so rp decodes it as ISO-8859-1.
+`python3 -I tools/drive_rp.py tests/scenarios/<name>.json --check` runs a
+scenario through `viy dev drive` (build `target/debug/viy` first) against
+fakellm and compares viy's requests and session log with rp's: the
+requests by content, not bytes (kb d031), the session's events with their
+keys in order. The pre-commit hook does this for every scenario, and
+`cargo test -p viy` does the same against `viy_testkit::mock_llm` for every
+scenario with build tools off. Compare two request logs by hand with
+`python3 -I tools/parity/compare_requests.py A B`. Keep stream text ASCII:
+fakellm's `text/event-stream` names no charset, so rp decoded it as
+ISO-8859-1.
 
 ## Format
 

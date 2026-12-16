@@ -13,7 +13,7 @@ use crate::api::RunPod;
 use crate::provider::pod_of;
 use crate::provider::test_seam;
 
-/// The fixture's synthetic key (tools/fixtures.py API_KEY).
+/// The fixtures' synthetic key.
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 
 fn config(case: &Value) -> Config {

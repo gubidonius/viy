@@ -240,21 +240,18 @@ fn tidy_keeps_code_and_one_blank_line() {
 /// long references and bad links included: the same title, text and
 /// links on every page. Words written inside a hidden element that rpctl
 /// shows anyway are counted (its bugs, kept until fixed there).
-#[cfg(feature = "oracle")]
 #[test]
 fn extract_matches_rpctl() {
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/webfetch.html.extract_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut leaks = 0;
-    let total = cases(3000);
+    let total = 3000;
     for case in 0..total {
         let soup = case % 2 == 1;
         let base = *g.pick(&[
@@ -266,7 +263,7 @@ fn extract_matches_rpctl() {
         page.body(3);
         let (html, hidden) = (page.html.clone(), page.hidden_words.clone());
         let mine = extract(&html, base).unwrap();
-        let at = format!("seed {} case {case}: {html:?}", seed());
+        let at = format!("case {case}: {html:?}");
         let theirs = match oracle
             .call("webfetch.extract_html", json!([html, base]), json!({}))
             .unwrap()
@@ -296,7 +293,6 @@ fn extract_matches_rpctl() {
 /// stray and unclosed markup, markup inside attribute values, comments and
 /// declarations Python and browsers end differently, raw-text elements and
 /// references without `;`.
-#[cfg(feature = "oracle")]
 struct Page<'g> {
     g: &'g mut viy_testkit::fuzz::Gen,
     soup: bool,
@@ -305,7 +301,6 @@ struct Page<'g> {
     hidden_words: Vec<String>,
 }
 
-#[cfg(feature = "oracle")]
 impl<'g> Page<'g> {
     fn new(g: &'g mut viy_testkit::fuzz::Gen, soup: bool) -> Self {
         let mut page = Self {
@@ -574,14 +569,11 @@ impl<'g> Page<'g> {
 /// A link's URL against rpctl's `_link` (`urljoin`, `urldefrag`, the
 /// http(s) and length rules) over generated hrefs; where Python raises,
 /// both stop reading the page.
-#[cfg(feature = "oracle")]
 #[test]
 fn links_match_rpctl() {
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -632,15 +624,15 @@ fn links_match_rpctl() {
     // Past MAX_URL once joined.
     let long = "a".repeat(700);
     let pieces: Vec<&str> = PIECES.iter().copied().chain([long.as_str()]).collect();
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/webfetch.html.links_match_rpctl").unwrap();
+    let mut g = Gen::default();
     let (mut kept, mut raised) = (0, 0);
-    for case in 0..cases(20000) {
+    for case in 0..20000 {
         let base = *g.pick(BASES);
         let href = g.string(&pieces, 8);
         let mut ex = Extractor::new(base);
         let mine = ex.link(&href).map(|n| n.map(|n| ex.links[n - 1].clone()));
-        let at = format!("seed {} case {case}: {base:?} {href:?}", seed());
+        let at = format!("case {case}: {base:?} {href:?}");
         match oracle
             .call("webfetch.link", json!([base, href]), json!({}))
             .unwrap()
@@ -659,19 +651,16 @@ fn links_match_rpctl() {
         }
     }
     eprintln!("links_match_rpctl: {kept} kept, {raised} raised in rpctl");
-    assert!(kept * 5 > cases(20000), "too few links kept: {kept}");
+    assert!(kept * 5 > 20000, "too few links kept: {kept}");
 }
 
 /// Character references against Python's `html.unescape` (through
 /// rpctl's `extract_html`, as page text and as a hiding class) over
 /// generated text.
-#[cfg(feature = "oracle")]
 #[test]
 fn references_match_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -709,13 +698,13 @@ fn references_match_rpctl() {
         "<",
         "hidden",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
-    for case in 0..cases(20000) {
+    let mut oracle = Oracle::recorded("viy-tools/webfetch.html.references_match_rpctl").unwrap();
+    let mut g = Gen::default();
+    for case in 0..20000 {
         let text = g.string(PIECES, 10).replace('<', "&lt;");
         let html = format!("<p>[{text}]</p><p class=\"{text}\">C</p>");
         let mine = extract(&html, "https://s.test/").unwrap();
-        let at = format!("seed {} case {case}: {html:?}", seed());
+        let at = format!("case {case}: {html:?}");
         let theirs = match oracle
             .call(
                 "webfetch.extract_html",

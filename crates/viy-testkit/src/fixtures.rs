@@ -1,17 +1,12 @@
-//! The fixture loader: rpctl's outputs at the pinned commit, written by
-//! `tools/fixtures.py` to `tests/fixtures/<area>/<name>.json`, read back
-//! with no Python present (implementation plan 3.3).
-//!
-//! A fixture generated from another rpctl commit than the one in
-//! `tests/rpctl-ref.txt` is refused: after a re-pin, the fixtures are
-//! regenerated before any test may trust them.
+//! The fixture loader: rpctl's outputs, written once by the Python tool viy
+//! replaced to `tests/fixtures/<area>/<name>.json` and kept (kb d226), read
+//! back with no Python present.
 
 use std::io;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::repo::pinned_commit;
 use crate::repo::repo_root;
 
 /// One fixture file.
@@ -36,8 +31,7 @@ impl Fixture {
     }
 }
 
-/// Loads `tests/fixtures/<name>.json`, refusing one generated from a commit
-/// other than the pinned one; its cases with viy's names for rp's
+/// Loads `tests/fixtures/<name>.json`, its cases with viy's names for rp's
 /// ([`crate::rp_names`]).
 pub fn load(name: &str) -> io::Result<Fixture> {
     let text = std::fs::read_to_string(path(name))?;
@@ -49,14 +43,6 @@ pub fn load(name: &str) -> io::Result<Fixture> {
             .ok_or_else(|| io::Error::other(format!("fixture {name}: no {key:?}")))
     };
     let rpctl_commit = field(&doc, "rpctl_commit")?;
-    let pinned = pinned_commit()
-        .ok_or_else(|| io::Error::other("tests/rpctl-ref.txt has no commit line"))?;
-    if rpctl_commit != pinned {
-        return Err(io::Error::other(format!(
-            "fixture {name} is from rpctl {rpctl_commit}, the pin is {pinned}: \
-             run python3 tools/fixtures.py write {name}"
-        )));
-    }
     let about = field(&doc, "about")?;
     let cases = match doc.get_mut("cases").map(Value::take) {
         // rpctl's names read as viy's (flags F21, kb d131)

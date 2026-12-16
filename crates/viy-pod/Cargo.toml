@@ -15,10 +15,6 @@ doctest = false
 [lints]
 workspace = true
 
-[features]
-# The interop tests need python3 and the rpctl checkout; off in the pre-commit hook.
-oracle = ["viy-testkit/oracle"]
-
 [dependencies]
 chrono = { workspace = true }
 indexmap = { workspace = true }

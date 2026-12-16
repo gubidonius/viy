@@ -234,7 +234,6 @@ fn models_reports_the_scenario_context_length() {
 }
 
 /// fakellm and this mock send the same bytes for every recorded request.
-#[cfg(feature = "oracle")]
 #[test]
 fn same_bytes_as_fakellm() {
     use std::io::BufRead;

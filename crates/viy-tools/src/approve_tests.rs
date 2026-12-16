@@ -481,18 +481,15 @@ fn rules_text() {
 // ------------------------------------------------------------ the oracle
 
 /// rpctl's approver against viy's on generated commands
-/// (`cargo test -p viy-tools --features oracle -- --nocapture`): viy asks
+/// (its answers recorded, kb d226): viy asks
 /// wherever rpctl asks, with the same or an earlier rule's reason; the
 /// literal view alone decides as rpctl's patterns on text Python and Rust
 /// classify alike; viy exempts, allows and offers nothing rpctl would not.
-#[cfg(feature = "oracle")]
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -710,11 +707,12 @@ mod oracle {
 
     #[test]
     fn destructive_reason_never_less_strict() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.destructive_reason_never_less_strict").unwrap();
+        let mut g = Gen::default();
         let mut extra = Extra::new("destructive_reason: viy asks, rpctl does not");
         let mut earlier = Extra::new("destructive_reason: viy names an earlier rule");
-        for case in 0..cases(6000) {
+        for case in 0..6000 {
             let unicode = case % 3 == 2;
             let cmd = shell(&mut g, unicode);
             let theirs = oracle
@@ -726,8 +724,7 @@ mod oracle {
             let at = |r: Option<&str>| index(r, &DESTRUCTIVE);
             assert!(
                 at(ours) <= at(theirs.as_deref()),
-                "case {case}, seed {:#x}: {cmd:?}: viy {ours:?}, rpctl {theirs:?}",
-                seed()
+                "case {case}: {cmd:?}: viy {ours:?}, rpctl {theirs:?}"
             );
             if theirs.is_none() && ours.is_some() {
                 extra.add(format!("{cmd:?}: {ours:?}"));
@@ -739,8 +736,7 @@ mod oracle {
                 assert_eq!(
                     literal_destructive(&cmd),
                     theirs.as_deref(),
-                    "case {case}, seed {:#x}: literal view of {cmd:?}",
-                    seed()
+                    "case {case}: literal view of {cmd:?}"
                 );
             }
         }
@@ -748,8 +744,11 @@ mod oracle {
 
     #[test]
     fn destructive_reason_in_the_sandbox_never_less_strict() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded(
+            "viy-tools/approve.destructive_reason_in_the_sandbox_never_less_strict",
+        )
+        .unwrap();
+        let mut g = Gen::default();
         let pieces: &[&str] = &[
             "cd",
             "pushd",
@@ -800,7 +799,7 @@ mod oracle {
             "/home/u/../p",
         ];
         let mut extra = Extra::new("destructive_reason in the sandbox: viy asks, rpctl does not");
-        for case in 0..cases(6000) {
+        for case in 0..6000 {
             let mut cmd = String::new();
             for _ in 0..1 + g.below(7) {
                 cmd.push_str(g.pick(pieces));
@@ -820,8 +819,7 @@ mod oracle {
             let at = |r: Option<&str>| index(r, &DESTRUCTIVE);
             assert!(
                 at(ours) <= at(theirs.as_deref()),
-                "case {case}, seed {:#x}: {cmd:?} in {ws}: viy {ours:?}, rpctl {theirs:?}",
-                seed()
+                "case {case}: {cmd:?} in {ws}: viy {ours:?}, rpctl {theirs:?}"
             );
             let exempt = sandbox_tmp_rm(&cmd, Path::new(ws));
             if exempt {
@@ -832,8 +830,7 @@ mod oracle {
                 assert_eq!(
                     theirs,
                     Outcome::Returned(Value::Bool(true)),
-                    "case {case}, seed {:#x}: viy exempts {cmd:?} in {ws}",
-                    seed()
+                    "case {case}: viy exempts {cmd:?} in {ws}"
                 );
             }
             if theirs.is_none() && ours.is_some() {
@@ -844,10 +841,11 @@ mod oracle {
 
     #[test]
     fn net_ask_reason_never_less_strict() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.net_ask_reason_never_less_strict").unwrap();
+        let mut g = Gen::default();
         let mut extra = Extra::new("net_ask_reason: viy asks, rpctl does not");
-        for case in 0..cases(6000) {
+        for case in 0..6000 {
             let unicode = case % 3 == 2;
             let cmd = shell(&mut g, unicode);
             let theirs = oracle
@@ -859,8 +857,7 @@ mod oracle {
             let at = |r: Option<&str>| index(r, &NET);
             assert!(
                 at(ours) <= at(theirs.as_deref()),
-                "case {case}, seed {:#x}: {cmd:?}: viy {ours:?}, rpctl {theirs:?}",
-                seed()
+                "case {case}: {cmd:?}: viy {ours:?}, rpctl {theirs:?}"
             );
             if theirs.is_none() && ours.is_some() {
                 extra.add(format!("{cmd:?}: {ours:?}"));
@@ -869,8 +866,7 @@ mod oracle {
                 assert_eq!(
                     literal_net(&cmd),
                     theirs.as_deref(),
-                    "case {case}, seed {:#x}: literal view of {cmd:?}",
-                    seed()
+                    "case {case}: literal view of {cmd:?}"
                 );
             }
         }
@@ -878,9 +874,10 @@ mod oracle {
 
     #[test]
     fn pipe_into_interpreter_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
-        for case in 0..cases(6000) {
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.pipe_into_interpreter_matches_rpctl").unwrap();
+        let mut g = Gen::default();
+        for case in 0..6000 {
             let unicode = case % 3 == 2;
             let mut cmd = shell(&mut g, unicode);
             if g.below(2) == 0 {
@@ -899,9 +896,9 @@ mod oracle {
             };
             let ours = pipes_program_into_interpreter(&cmd);
             if unicode {
-                assert!(ours || !theirs, "case {case}, seed {:#x}: {cmd:?}", seed());
+                assert!(ours || !theirs, "case {case}: {cmd:?}");
             } else {
-                assert_eq!(ours, theirs, "case {case}, seed {:#x}: {cmd:?}", seed());
+                assert_eq!(ours, theirs, "case {case}: {cmd:?}");
             }
         }
     }
@@ -928,15 +925,15 @@ mod oracle {
 
     #[test]
     fn plain_pipeline_never_wider() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded("viy-tools/approve.plain_pipeline_never_wider").unwrap();
+        let mut g = Gen::default();
         let pieces: &[&str] = &[
             "pip", "install", "x", "-U", "a=b", "'", "\"", "''", "'a b'", "\"&&\"", "'|'", "&&",
             "||", ";", "|", "&", ";;", "|&", " ", " ", " ", " ", "\n", "$", "*", "(", "~", "#",
             "@", "%", "+", ",", ":", ".", "/", "é",
         ];
         let mut opaque = Extra::new("plain_pipeline: opaque to viy, plain to rpctl");
-        for case in 0..cases(6000) {
+        for case in 0..6000 {
             let cmd = g.string(pieces, 9);
             let theirs = oracle
                 .call("approve.plain_pipeline", json!([cmd]), json!({}))
@@ -954,7 +951,7 @@ mod oracle {
             });
             match (&ours, &theirs) {
                 (Some(_), _) => {
-                    assert_eq!(ours, theirs, "case {case}, seed {:#x}: {cmd:?}", seed())
+                    assert_eq!(ours, theirs, "case {case}: {cmd:?}")
                 }
                 (None, Some(t)) => opaque.add(format!("{cmd:?}: rpctl {t:?}")),
                 (None, None) => {}
@@ -964,8 +961,9 @@ mod oracle {
 
     #[test]
     fn prefixes_and_rules_never_wider() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.prefixes_and_rules_never_wider").unwrap();
+        let mut g = Gen::default();
         let words_pool: &[&str] = &[
             "pip",
             "install",
@@ -994,7 +992,7 @@ mod oracle {
             "x#y",
             "\"q\"",
         ];
-        for case in 0..cases(4000) {
+        for case in 0..4000 {
             let argv: Vec<String> = (0..g.below(4))
                 .map(|_| g.pick(words_pool).to_string())
                 .collect();
@@ -1008,7 +1006,7 @@ mod oracle {
             let theirs: Option<Vec<String>> = serde_json::from_value(theirs).unwrap();
             let ours = prefix_for(&argv);
             if ours.is_some() {
-                assert_eq!(ours, theirs, "case {case}, seed {:#x}: {argv:?}", seed());
+                assert_eq!(ours, theirs, "case {case}: {argv:?}");
             }
 
             // A rules file built from the same words.
@@ -1036,8 +1034,7 @@ mod oracle {
             for r in &ours {
                 assert!(
                     theirs.contains(r),
-                    "case {case}, seed {:#x}: {text:?}: viy reads {r:?}, rpctl {theirs:?}",
-                    seed()
+                    "case {case}: {text:?}: viy reads {r:?}, rpctl {theirs:?}"
                 );
             }
 
@@ -1066,8 +1063,7 @@ mod oracle {
                 assert_eq!(
                     theirs_allow,
                     Outcome::Returned(Value::Bool(true)),
-                    "case {case}, seed {:#x}: {cmd:?} under {theirs:?}",
-                    seed()
+                    "case {case}: {cmd:?} under {theirs:?}"
                 );
             }
         }

@@ -16,8 +16,6 @@ doctest = false
 workspace = true
 
 [features]
-# The oracle tests need python3 and the rpctl snapshot; off in the pre-commit hook.
-oracle = ["viy-testkit/oracle"]
 # Proxy::record_reached and record_blocked, for viy-agent's tests.
 test-support = []
 
@@ -51,8 +49,3 @@ base64 = { workspace = true }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 viy-testkit = { workspace = true }
-
-# Calls rpctl through the oracle.
-[[example]]
-name = "webfetch_corpus"
-required-features = ["oracle"]

@@ -898,10 +898,9 @@ async fn rps_timer_stays_when_systemctl_fails() {
 // --------------------------------------------------------------- the oracle
 
 /// rpctl's `idle.decide` and `idle.limits` against viy's on generated
-/// cases (`cargo test -p viy-pod --features oracle`): the same verdict and
+/// cases (its answers recorded, kb d226): the same verdict and
 /// reason for every one, so reap is never less strict than rp's; viy's
 /// stop stands for rp's down, and a stopped pod is viy's own (kb d177).
-#[cfg(feature = "oracle")]
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -928,14 +927,14 @@ mod oracle {
 
     #[test]
     fn decide_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle = Oracle::recorded("viy-pod/idle.decide_matches_rpctl").unwrap();
+        let mut g = Gen::default();
         let ttls = [0.0, 60.0, 600.0, 3600.0, 5400.0, -60.0, f64::NAN];
         for case in 0..3000 {
             let ttl = ttls[g.below(ttls.len())];
             let grace = [0.0, 900.0, 60.0, -30.0][g.below(4)];
             let max = [0.0, 28800.0, 3600.0, 600.0][g.below(4)];
-            let first_seen = [0.0, 1000.0, 1_784_194_200.0][g.below(3)];
+            let first_seen = [0.0, 1000.0, 1_799_000_000.0][g.below(3)];
             let activity = match g.below(4) {
                 0 => None,
                 1 => Some(0.0),
@@ -998,17 +997,16 @@ mod oracle {
             assert_eq!(
                 json!({"$tuple": [verdict, ours.1]}),
                 theirs,
-                "case {case}, seed {:#x}: now {now} activity {activity:?} first_seen \
+                "case {case}: now {now} activity {activity:?} first_seen \
                  {first_seen} warned_for {warned_for:?} {desired} ttl {ttl} grace {grace} max \
-                 {max}",
-                viy_testkit::fuzz::seed()
+                 {max}"
             );
         }
     }
 
     #[test]
     fn limits_match_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
+        let mut oracle = Oracle::recorded("viy-pod/idle.limits_match_rpctl").unwrap();
         let values = [
             "60", "", "0", "1.5", " 15 ", "-2", "x", "1e2", "inf", "nan", "0.25",
         ];

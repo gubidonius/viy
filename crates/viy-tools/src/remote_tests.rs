@@ -605,26 +605,22 @@ fn notes_are_told_apart() {
 
 // ---- the oracle ---------------------------------------------------------------------
 
-#[cfg(feature = "oracle")]
 fn host_json(h: &Host) -> serde_json::Value {
     serde_json::json!({"alias": h.alias, "hostname": h.hostname, "user": h.user,
                        "port": h.port, "key": h.key, "known_hosts": h.known_hosts,
                        "agent": h.agent, "boxed": h.boxed})
 }
 
-#[cfg(feature = "oracle")]
 #[test]
 fn remote_matches_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::oracle::tuple;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/remote.remote_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut call =
         |f: &str, args: serde_json::Value| oracle.call(f, args, json!({})).unwrap().outcome;
     let box_host = Host {
@@ -722,8 +718,8 @@ fn remote_matches_rpctl() {
     ];
     // match's outcomes: not about a lent host, run there, refused
     let mut seen = [0usize; 3];
-    for case in 0..cases(20000) {
-        let at = format!("case {case}, seed {:#x}", seed());
+    for case in 0..20000 {
+        let at = format!("case {case}");
         let hosts = g.pick(&hosts_sets).clone();
         let wire: Vec<serde_json::Value> = hosts.iter().map(host_json).collect();
         let mut cmd = g.string(&pieces, 12);

@@ -215,21 +215,18 @@ fn a_scan_finds_the_secret_files() {
 }
 
 /// rpctl's note (model-visible) and parse_arg against viy's
-/// (`cargo test -p viy-tools --features oracle`).
-#[cfg(feature = "oracle")]
+/// (its answers recorded, kb d226).
 #[test]
 fn note_and_parse_arg_match_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/mounts.note_and_parse_arg_match_rpctl").unwrap();
+    let mut g = Gen::default();
     let paths = ["/media/me/USB", "/mnt/disk one", "/srv/data", "/media/me/é"];
-    for case in 0..cases(500) {
+    for case in 0..500 {
         let ms: Vec<(String, bool)> = (0..g.below(3))
             .map(|_| (g.pick(&paths).to_string(), g.below(2) == 0))
             .collect();
@@ -246,8 +243,7 @@ fn note_and_parse_arg_match_rpctl() {
         assert_eq!(
             theirs,
             Outcome::Returned(json!(note(&mounts, &gone))),
-            "case {case}, seed {:#x}",
-            seed()
+            "case {case}"
         );
     }
     let pieces = [
@@ -262,7 +258,7 @@ fn note_and_parse_arg_match_rpctl() {
         "\t",
         "rwx",
     ];
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let arg = g.string(&pieces, 5);
         let theirs = oracle
             .call("mounts.parse_arg", json!([arg]), json!({}))
@@ -272,8 +268,7 @@ fn note_and_parse_arg_match_rpctl() {
         assert_eq!(
             theirs,
             Outcome::Returned(json!([a, rw])),
-            "case {case}, seed {:#x}: {arg:?}",
-            seed()
+            "case {case}: {arg:?}"
         );
     }
 }

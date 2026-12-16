@@ -2,8 +2,7 @@
 //! sent: viy's config as `viy up` loads it in the working directory, its
 //! endpoint key as configured (none is made), the SSH key `viy up` finds,
 //! the region and volume given, as `failover::Creation::attempt` sets them.
-//! For comparing with rpctl's body for the same inputs (kb f116); the file
-//! holds the endpoint key, so it is written 0600.
+//! The file holds the endpoint key, so it is written 0600.
 //!
 //!   cargo run -q -p viy-pod --example pod_body -- OUT REGION VOLUME_ID
 

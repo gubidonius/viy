@@ -411,12 +411,9 @@ fn the_cache_keeps_both_urls_recent_first_for_a_while() {
 
 /// `window`, `passages`, `links_in` and `_tidy` against rpctl's over
 /// generated text: what the model is sent of a page.
-#[cfg(feature = "oracle")]
 #[test]
 fn parts_match_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::oracle::tuple;
@@ -426,17 +423,17 @@ fn parts_match_rpctl() {
         "LIMIT", "5/s", "é", "ß", "İ", "[1]", "[2]", "[10]", "[0]", "[x]", "- ", "|", "```", "-",
         "a.b", "x_y", "\u{200b}", "\r\n", "\u{a0}", "\u{1c}", "word", "words ", "#",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/webfetch.parts_match_rpctl").unwrap();
+    let mut g = Gen::default();
     let call = |oracle: &mut Oracle, f: &str, args: Value| -> Value {
         match oracle.call(f, args, json!({})).unwrap().outcome {
             Outcome::Returned(v) => v,
             other => panic!("{f}: {other:?}"),
         }
     };
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let text = g.string(PIECES, 60);
-        let at = format!("seed {} case {case}: {text:?}", seed());
+        let at = format!("case {case}: {text:?}");
         let max = *g.pick(&[1usize, 5, 10, 40, 100, 1000]);
         let start = *g.pick(&[-3i64, 0, 0, 7, 30, 200]);
         let (part, end) = window(&text, start, max);

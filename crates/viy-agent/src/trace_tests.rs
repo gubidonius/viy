@@ -301,12 +301,9 @@ fn files_and_rows() {
 /// model reads, the alarms and what they said. Spacing is ASCII and the
 /// usual Unicode: Python's `str.split` also splits at U+001C-U+001F, which
 /// Rust's does not (a command differing only there is a repeat in rp).
-#[cfg(feature = "oracle")]
 #[test]
 fn monitor_matches_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -336,8 +333,8 @@ fn monitor_matches_rpctl() {
         "[1, 2]",
         "7",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-agent/trace.monitor_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let big = |c: &str| json!({"content": c.repeat(250)}).to_string();
     let payloads: Vec<String> = vec![
         "{}".into(),
@@ -370,7 +367,7 @@ fn monitor_matches_rpctl() {
         "é",
         "\t",
     ];
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let calls: Vec<(String, String, String)> = (0..g.below(14))
             .map(|_| {
                 (
@@ -424,8 +421,7 @@ fn monitor_matches_rpctl() {
         assert_eq!(
             theirs,
             Outcome::Returned(mine),
-            "case {case}, seed {:#x}: {calls:?} {rounds:?}",
-            seed()
+            "case {case}: {calls:?} {rounds:?}"
         );
     }
 }

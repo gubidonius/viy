@@ -1,8 +1,6 @@
 //! Read-only calls against the live RunPod API through `viy_pod::api` and
 //! the real reqwest client: what RunPod answers viy's requests (TLS, the
-//! User-Agent, the response shapes), with nothing on any pod changed. Its
-//! twin `tools/live_api.py` makes the same calls through rpctl's api.py;
-//! `tools/live_api.sh` runs both and compares them.
+//! User-Agent, the response shapes), with nothing on any pod changed.
 //!
 //!     RUNPOD_READ_TOKEN=... cargo run -p viy-pod --example live_api
 //!

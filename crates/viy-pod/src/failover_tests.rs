@@ -39,7 +39,7 @@ use crate::notice::Report;
 use crate::provider::error_of;
 use crate::regions::Snapshot;
 
-/// tools/fixtures.py FO_NOW and API_KEY.
+/// The `pod/failover` fixture's time and the fixtures' synthetic key.
 const NOW: i64 = 1_784_194_200;
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 

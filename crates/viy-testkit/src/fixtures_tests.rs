@@ -3,14 +3,20 @@ use serde_json::json;
 
 use super::*;
 
+/// Every fixture has cases, and all were written by one rpctl commit.
 #[test]
-fn every_fixture_is_from_the_pinned_commit() {
+fn every_fixture_has_cases_from_one_rpctl_commit() {
     let names = all().unwrap();
     assert!(names.contains(&"config/layering".to_string()), "{names:?}");
-    for name in names {
-        let fixture = load(&name).unwrap();
-        assert!(!fixture.cases.is_empty(), "{name}: no cases");
-    }
+    let commits: std::collections::BTreeSet<String> = names
+        .iter()
+        .map(|name| {
+            let fixture = load(name).unwrap();
+            assert!(!fixture.cases.is_empty(), "{name}: no cases");
+            fixture.rpctl_commit
+        })
+        .collect();
+    assert_eq!(commits.len(), 1, "{commits:?}");
 }
 
 #[test]

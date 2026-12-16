@@ -1,14 +1,14 @@
-//! Generated inputs for the oracle tests: a seeded splitmix64 generator and
-//! strings built from pieces chosen to hit the edges of what is tested
-//! (quotes, operators and wrappers in shell commands).
+//! Generated inputs for the recorded tests ([`crate::oracle`]): a seeded
+//! splitmix64 generator and strings built from pieces chosen to hit the
+//! edges of what is tested (quotes, operators and wrappers in shell
+//! commands).
 //!
-//! Runs are reproducible: the seed is fixed unless `VIY_FUZZ_SEED` is set, and
-//! every failure message should print it. `VIY_FUZZ_CASES` scales the number
-//! of cases per property (implementation plan 3.2; proptest is not used: it
-//! is not in the cargo cache, and Codex does without it).
+//! The seed is fixed: rpctl's answers were recorded for the inputs it
+//! gives, so another seed or case count would have none (kb d226).
+//! proptest is not used: Codex does without it.
 
-/// The seed when `VIY_FUZZ_SEED` is not set.
-pub const DEFAULT_SEED: u64 = 0x0005_eed0_f797;
+/// The seed the recordings were made with.
+pub const SEED: u64 = 0x0005_eed0_f797;
 
 /// A splitmix64 generator.
 #[derive(Debug, Clone)]
@@ -16,14 +16,16 @@ pub struct Gen {
     state: u64,
 }
 
+impl Default for Gen {
+    /// Seeded with [`SEED`].
+    fn default() -> Self {
+        Self::new(SEED)
+    }
+}
+
 impl Gen {
     pub fn new(seed: u64) -> Self {
         Self { state: seed }
-    }
-
-    /// Seeded from `VIY_FUZZ_SEED` (decimal or 0x-hex), else [`DEFAULT_SEED`].
-    pub fn from_env() -> Self {
-        Self::new(seed())
     }
 
     pub fn next_u64(&mut self) -> u64 {
@@ -50,25 +52,6 @@ impl Gen {
         let n = self.below(max_pieces + 1);
         (0..n).map(|_| *self.pick(pieces)).collect()
     }
-}
-
-/// The seed in use: `VIY_FUZZ_SEED` or [`DEFAULT_SEED`].
-pub fn seed() -> u64 {
-    std::env::var("VIY_FUZZ_SEED")
-        .ok()
-        .and_then(|s| match s.strip_prefix("0x") {
-            Some(hex) => u64::from_str_radix(hex, 16).ok(),
-            None => s.parse().ok(),
-        })
-        .unwrap_or(DEFAULT_SEED)
-}
-
-/// Cases per property: `VIY_FUZZ_CASES` or `default`.
-pub fn cases(default: usize) -> usize {
-    std::env::var("VIY_FUZZ_CASES")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(default)
 }
 
 /// Pieces for shell-ish commands: quotes, escapes, every punctuation and

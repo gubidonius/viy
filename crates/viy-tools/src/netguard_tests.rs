@@ -100,7 +100,6 @@ fn a_scoped_literal_is_a_name_and_refused() {
 
 /// Addresses at the edges and inside every range of Python 3.10.12's
 /// tables, as IPv4 and in each IPv6 wrapping rp unwraps.
-#[cfg(feature = "oracle")]
 fn edge_addresses(g: &mut viy_testkit::fuzz::Gen) -> Vec<String> {
     let mut v4: Vec<u32> = vec![0, 1, u32::MAX, 0x6440_0000, 0x6480_0000, 0x643f_ffff];
     let ranges4 = PRIVATE4.iter().chain(&PRIVATE4_EXCEPTIONS).copied().chain([
@@ -158,13 +157,10 @@ fn edge_addresses(g: &mut viy_testkit::fuzz::Gen) -> Vec<String> {
 /// `address_problem` and `check_host` against rpctl's, over the edges of
 /// every range and over generated spellings (ASCII: non-ASCII names are
 /// UTS 46 here, flags F53).
-#[cfg(feature = "oracle")]
 #[test]
 fn host_rules_match_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -209,14 +205,14 @@ fn host_rules_match_rpctl() {
         " ",
         "1.2.3.4",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/netguard.host_rules_match_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut inputs = edge_addresses(&mut g);
-    for _ in 0..cases(20000) {
+    for _ in 0..20000 {
         inputs.push(g.string(PIECES, 8));
     }
     for (case, text) in inputs.iter().enumerate() {
-        let at = format!("case {case}, seed {:#x}: {text:?}", seed());
+        let at = format!("case {case}: {text:?}");
         assert_eq!(
             oracle
                 .call("netguard.address_problem", json!([text]), json!({}))
@@ -371,13 +367,10 @@ fn redirects_join_as_rpctl() {
 /// the end, against rpctl's `check_host` and the proxy's `canonical_host`:
 /// UTS 46 and rpctl's IDNA 2003 map these stops alike, so the answers are
 /// equal (flags F54).
-#[cfg(feature = "oracle")]
 #[test]
 fn full_stops_match_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -400,11 +393,11 @@ fn full_stops_match_rpctl() {
         "-",
         "x",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
-    for case in 0..cases(5000) {
+    let mut oracle = Oracle::recorded("viy-tools/netguard.full_stops_match_rpctl").unwrap();
+    let mut g = Gen::default();
+    for case in 0..5000 {
         let host = g.string(PIECES, 6);
-        let at = format!("case {case}, seed {:#x}: {host:?}", seed());
+        let at = format!("case {case}: {host:?}");
         let mine = match check_host(&host) {
             Ok(h) => Outcome::Returned(json!(h)),
             Err(Refused(m)) => Outcome::Raised {
@@ -433,7 +426,6 @@ fn full_stops_match_rpctl() {
 }
 
 /// rpctl's answer, or the refusal it raised.
-#[cfg(feature = "oracle")]
 fn as_outcome(
     r: Result<impl Into<serde_json::Value>, String>,
     kind: &str,
@@ -453,7 +445,6 @@ fn as_outcome(
 /// characters rpctl refuses, and NFKC and full-stop spellings. Host
 /// names are ASCII, as UTS 46 and rpctl's IDNA 2003 differ on others
 /// (flags F53).
-#[cfg(feature = "oracle")]
 const URL_PIECES: &[&str] = &[
     "http",
     "https",
@@ -521,18 +512,15 @@ const URL_PIECES: &[&str] = &[
 ];
 
 /// `parse` against rpctl's over generated URLs.
-#[cfg(feature = "oracle")]
 #[test]
 fn parse_matches_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::tuple;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/netguard.parse_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     const SCHEMES: &[&str] = &["http", "https", "HTTPS", "ftp", "", " http", "h1+x"];
     const SEPS: &[&str] = &["://", "://", "://", ":/", ":", "//", ":\\\\"];
     const HOSTS: &[&str] = &[
@@ -570,7 +558,7 @@ fn parse_matches_rpctl() {
         "", "/", "/a", "/a/../b", "?q=1", "#f", ";p", "%2e", " ", "\t", "/\x7f", "\\", "/é",
     ];
     let mut ok = 0;
-    for case in 0..cases(20000) {
+    for case in 0..20000 {
         let url = if case % 4 == 3 {
             g.string(URL_PIECES, 10)
         } else if case % 4 == 0 {
@@ -613,7 +601,7 @@ fn parse_matches_rpctl() {
                 g.string(PATHS, 3)
             )
         };
-        let at = format!("case {case}, seed {:#x}: {url:?}", seed());
+        let at = format!("case {case}: {url:?}");
         let mine = parse(&url).map_err(|r| r.0).map(|t| {
             tuple(vec![
                 json!(t.scheme),
@@ -642,18 +630,15 @@ fn parse_matches_rpctl() {
         }
     }
     eprintln!("parse_matches_rpctl: {ok} accepted");
-    assert!(ok * 20 > cases(20000), "too few URLs accepted: {ok}");
+    assert!(ok * 20 > 20000, "too few URLs accepted: {ok}");
 }
 
 /// The next URL of a redirect against rpctl's, from parsed URLs and
 /// Location values.
-#[cfg(feature = "oracle")]
 #[test]
 fn redirects_match_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
 
     const BASES: &[&str] = &[
@@ -690,12 +675,12 @@ fn redirects_match_rpctl() {
         "\\",
         "@",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
-    for case in 0..cases(20000) {
+    let mut oracle = Oracle::recorded("viy-tools/netguard.redirects_match_rpctl").unwrap();
+    let mut g = Gen::default();
+    for case in 0..20000 {
         let base = *g.pick(BASES);
         let loc = g.string(LOCATION, 7);
-        let at = format!("case {case}, seed {:#x}: {base:?} + {loc:?}", seed());
+        let at = format!("case {case}: {base:?} + {loc:?}");
         let stripped = loc.trim_matches(crate::approve::chars::is_py_space);
         let mine = as_outcome(url::join(base, stripped), "ValueError");
         let theirs = oracle
@@ -708,13 +693,10 @@ fn redirects_match_rpctl() {
 
 /// `outbound_secret` against rpctl's: the same answer, or viy refusing
 /// where an ASCII word boundary meets a non-ASCII character (kb d042).
-#[cfg(feature = "oracle")]
 #[test]
 fn outbound_secret_matches_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -749,11 +731,11 @@ fn outbound_secret_matches_rpctl() {
         "s3cret-value-123456",
     ];
     let literals = vec!["s3cret-value-123456".to_string()];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
-    for case in 0..cases(20000) {
+    let mut oracle = Oracle::recorded("viy-tools/netguard.outbound_secret_matches_rpctl").unwrap();
+    let mut g = Gen::default();
+    for case in 0..20000 {
         let text = g.string(PIECES, 9);
-        let at = format!("case {case}, seed {:#x}: {text:?}", seed());
+        let at = format!("case {case}: {text:?}");
         let mine = outbound_secret(&text, &literals).map(|m| m.replace("viy's", "rp's"));
         let theirs = oracle
             .call(

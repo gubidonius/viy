@@ -1,6 +1,0 @@
-# The rpctl commit viy ports from. Change it only together with regenerated
-# fixtures (docs/implementation-plan.md 3.1); tools/refsnap.sh extracts it.
-commit: 559507dee2d298db0016e3abf637d3e8dab1cf3e
-branch: leak-protection
-pinned: 2026-08-08
-subject: startup.py: the idle watchdog stops the pod, terminating only if the stop is refused (viy kb d177)

@@ -154,7 +154,6 @@ fn the_lexer_reads_comments_and_operators_as_rpctl_shlex() {
 
 // ------------------------------------------------------------------- oracle
 
-#[cfg(feature = "oracle")]
 const HOST_PIECES: &[&str] = &[
     "a",
     "test",
@@ -209,16 +208,13 @@ const HOST_PIECES: &[&str] = &[
 
 /// The policy against rpctl's: canonical hosts and their refusals, the
 /// hosts a command names, SANDBOX_NET_ALLOW, `why_not` and `describe`
-/// (`cargo test -p viy-tools --features oracle`). ASCII only where IDNA
+/// (its answers recorded, kb d226). ASCII only where IDNA
 /// decides: non-ASCII names are UTS 46 here (flags F53).
-#[cfg(feature = "oracle")]
 #[test]
 fn policy_matches_rpctl() {
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -278,12 +274,12 @@ fn policy_matches_rpctl() {
         "api.example.io:8443/v1",
         "*",
     ];
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/egress.policy_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut call = |f: &str, args: Value| oracle.call(f, args, json!({})).unwrap().outcome;
-    for case in 0..cases(5000) {
+    for case in 0..5000 {
         let raw = g.string(HOST_PIECES, 6);
-        let at = |what: &str| format!("{what} case {case}, seed {:#x}", seed());
+        let at = |what: &str| format!("{what} case {case}");
         let mine = match canonical_host(&raw) {
             Ok(h) => Outcome::Returned(json!(h)),
             Err(e) => Outcome::Raised {
@@ -388,14 +384,13 @@ fn policy_matches_rpctl() {
 
 /// The proxy's answers as rpctl writes them, for every status and odd
 /// reasons.
-#[cfg(feature = "oracle")]
 #[test]
 fn responses_match_rpctl() {
     use serde_json::json;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
-    let mut oracle = Oracle::spawn().unwrap();
+    let mut oracle = Oracle::recorded("viy-tools/egress.responses_match_rpctl").unwrap();
     for status in [400, 403, 502, 503, 200, 500] {
         for reason in ["why", "", "é\x00\n", &"x".repeat(300)] {
             let got = oracle
@@ -419,7 +414,6 @@ fn responses_match_rpctl() {
     }
 }
 
-#[cfg(feature = "oracle")]
 fn decode64(s: &str) -> Vec<u8> {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let vals: Vec<u32> = s

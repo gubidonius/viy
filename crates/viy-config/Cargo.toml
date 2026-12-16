@@ -15,10 +15,6 @@ doctest = false
 [lints]
 workspace = true
 
-[features]
-# The oracle tests need python3 and the rpctl checkout; off in the pre-commit hook.
-oracle = ["viy-testkit/oracle"]
-
 [dependencies]
 base64 = { workspace = true }
 indexmap = { workspace = true }

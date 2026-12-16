@@ -458,19 +458,19 @@ fn a_claude_sign_in_ends_between_two_days() {
             .unwrap()
             .with_timezone(&chrono::Utc)
     };
-    let now = at("2026-12-05T12:00:00Z");
+    let now = at("2026-12-15T12:00:00Z");
     assert_eq!(
-        claude_ends(at("2027-01-04T00:00:00Z"), now),
-        ("ends between 2027-01-01 and 2027-01-04".into(), false)
+        claude_ends(at("2027-01-14T00:00:00Z"), now),
+        ("ends between 2027-01-11 and 2027-01-14".into(), false)
     );
     assert_eq!(
-        claude_ends(at("2026-12-14T00:00:00Z"), now),
-        ("ends between 2026-12-11 and 2026-12-14".into(), true)
+        claude_ends(at("2026-12-24T00:00:00Z"), now),
+        ("ends between 2026-12-21 and 2026-12-24".into(), true)
     );
     assert_eq!(
-        claude_ends(at("2026-12-01T00:00:00Z"), now),
+        claude_ends(at("2026-12-11T00:00:00Z"), now),
         (
-            "may have ended between 2026-08-15 and 2026-12-01".into(),
+            "may have ended between 2026-12-08 and 2026-12-11".into(),
             true
         )
     );

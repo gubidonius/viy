@@ -235,9 +235,7 @@ impl Config {
     }
 }
 
-/// The files the layers come from. [`Layers::new`] gives viy's; the parity
-/// check (`tools/parity/config_diff.py`) points them at rp's, which has no
-/// secret store.
+/// The files the layers come from. [`Layers::new`] gives viy's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layers {
     pub global: PathBuf,

@@ -13,7 +13,7 @@ use viy_testkit::runpod_v1::V1;
 
 use super::*;
 
-/// The fixture's synthetic key (tools/fixtures.py API_KEY).
+/// The fixtures' synthetic key.
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 
 /// Headers rp's `requests` sends that viy drops (kb d046): no

@@ -387,7 +387,6 @@ fn rm_asks_first() {
 // ---- the oracle ---------------------------------------------------------------------
 
 /// A tool as the oracle's helpers take it: `[name, scope, TOOL.md]`.
-#[cfg(feature = "oracle")]
 fn tools_of(manifests: &[(String, &str, String)]) -> Vec<Tool> {
     manifests
         .iter()
@@ -410,7 +409,6 @@ fn tools_of(manifests: &[(String, &str, String)]) -> Vec<Tool> {
 }
 
 /// The manifest checks of [`validate`] that a tool in the index passed.
-#[cfg(feature = "oracle")]
 fn fields_valid(meta: &Meta) -> bool {
     let text_or_none = |k: &str| matches!(meta.get(k), None | Some(Field::Text(_)));
     let one_of = |k: &str, allowed: &[&str]| match meta.get(k) {
@@ -425,7 +423,6 @@ fn fields_valid(meta: &Meta) -> bool {
         && one_of("status", &STATUSES)
 }
 
-#[cfg(feature = "oracle")]
 fn meta_json(meta: &Meta) -> Value {
     Value::Object(
         meta.iter()
@@ -439,7 +436,6 @@ fn meta_json(meta: &Meta) -> Value {
 // \x1c-\x1e, \x85,  ,  ), \x1f (whitespace to Python, not to
 // Rust), Unicode digits, and characters whose category differs between
 // Unicode versions.
-#[cfg(feature = "oracle")]
 const VALUE: &[&str] = &[
     "a", "pdf", "tables", "parse", "parser", "parsing", "csv", " ", "  ", "\t", ":", ", ", "'",
     "\"", "[", "]", "-", "#", "x-y", "é", "Ж", "😀", "\u{200b}", "\u{ad}", "\x1b[31m", "\x07",
@@ -447,7 +443,6 @@ const VALUE: &[&str] = &[
     "\u{212a}",
 ];
 
-#[cfg(feature = "oracle")]
 fn tool_md(g: &mut viy_testkit::fuzz::Gen, name: &str) -> String {
     let keys = [
         "name", "summary", "use_when", "usage", "examples", "tags", "deps", "author", "status",
@@ -480,18 +475,15 @@ fn tool_md(g: &mut viy_testkit::fuzz::Gen, name: &str) -> String {
     lines.join("\n")
 }
 
-#[cfg(feature = "oracle")]
 #[test]
 fn toolbox_matches_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::oracle::tuple;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-agent/toolbox.toolbox_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut call = |f: &str, args: Value| oracle.call(f, args, json!({})).unwrap().outcome;
     let names = [
         "pdf-tables",
@@ -504,11 +496,11 @@ fn toolbox_matches_rpctl() {
     ];
     // parsed, indexed with tools, searched with hits, used_in and suggest with hits
     let mut seen = [0usize; 5];
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         // parse_manifest
         let name = *g.pick(&names);
         let text = tool_md(&mut g, name);
-        let at = format!("case {case}, seed {:#x}", seed());
+        let at = format!("case {case}");
         let want = call("toolbox.parse_manifest", json!([text]));
         match parse_manifest(&text) {
             Ok((meta, body)) => {

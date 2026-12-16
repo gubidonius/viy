@@ -113,22 +113,23 @@ fn workspaces_that_cannot_be_confined() {
 }
 
 /// rpctl's protected_reason against viy's on generated paths in a scratch
-/// workspace (`cargo test -p viy-tools --features oracle`): viy protects
+/// workspace (its answers recorded, kb d226): viy protects
 /// wherever rpctl does, with rpctl's reason, and more only for viy's names.
-#[cfg(feature = "oracle")]
 #[test]
 fn protected_reason_never_less_strict() {
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
     let scratch = ScratchDir::new("guard-oracle").unwrap();
+    let mut oracle = Oracle::recorded_in(
+        "viy-tools/guard.protected_reason_never_less_strict",
+        scratch.path(),
+    )
+    .unwrap();
+    let mut g = Gen::default();
     let ws = scratch.path().join("ws");
     std::fs::create_dir_all(ws.join(".git")).unwrap();
     let parts = [
@@ -158,7 +159,7 @@ fn protected_reason_never_less_strict() {
         "",
     ];
     let mut extra = 0;
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let n = 1 + g.below(3);
         let rel: Vec<&str> = (0..n).map(|_| *g.pick(&parts)).collect();
         let path = ws.join(rel.join("/"));
@@ -178,7 +179,7 @@ fn protected_reason_never_less_strict() {
             panic!("{path:?}: {theirs:?}");
         };
         let ours = protected_reason(&path, &ws, &ws, &[]);
-        let at = format!("case {case}, seed {:#x}: {path:?}", seed());
+        let at = format!("case {case}: {path:?}");
         match (&ours, theirs) {
             (Some(o), Value::String(t)) if o.contains(".viy") || o.starts_with("viy ") => {
                 // viy's own name found first; rpctl's reason is another.

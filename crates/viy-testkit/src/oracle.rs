@@ -1,21 +1,23 @@
-//! Client for the oracle (`tools/oracle.py`): rpctl's own answer for a call,
-//! from the snapshot pinned in `tests/rpctl-ref.txt`. One long-running
-//! `python3 -I` process per [`Oracle`], spoken to in JSON lines.
+//! rpctl's answers, recorded: what the Python tool viy replaced returned for
+//! each call a test made of it, kept in
+//! `tests/fixtures/oracle/<crate>/<test>.json.gz` (kb d226). A test makes
+//! the same calls in the same order as when they were recorded (its inputs
+//! come from [`crate::fuzz::Gen`] at a fixed seed) and gets the recorded
+//! answer to each. A one-byte fingerprint of every call checks that the
+//! test still makes the recorded calls; when it does not, the recording no
+//! longer applies and the call fails.
 //!
-//! Values cross the pipe as JSON, with tuples, bytes and paths tagged
-//! (`{"$tuple": [...]}`, `{"$bytes": "<base64>"}`, `{"$path": "..."}`) and
-//! anything else returned as `{"$repr": "..."}`; see the script's docstring.
+//! Values are JSON as rpctl's side wrote them: tuples, bytes and paths
+//! tagged (`{"$tuple": [...]}`, `{"$bytes": "<base64>"}`, `{"$path": "..."}`)
+//! and anything else as `{"$repr": "..."}`.
 
 use std::io;
-use std::io::BufRead;
 use std::io::BufReader;
-use std::io::Write;
-use std::process::Child;
-use std::process::ChildStdin;
-use std::process::ChildStdout;
-use std::process::Command;
-use std::process::Stdio;
+use std::path::Path;
+use std::path::PathBuf;
 
+use base64::Engine;
+use flate2::read::GzDecoder;
 use serde_json::Value;
 use serde_json::json;
 
@@ -53,141 +55,222 @@ pub struct Answer {
     pub stderr: String,
 }
 
-/// A running oracle process.
+/// The recorded answers of one test.
 pub struct Oracle {
-    child: Child,
-    /// `None` only while dropping: closing it ends the script's loop.
-    stdin: Option<ChildStdin>,
-    stdout: BufReader<ChildStdout>,
+    name: String,
+    /// The test's scratch directory, written `{DIR}` in the recording.
+    dir: Option<String>,
+    /// Each distinct reply once; `order` says which one each call gets.
+    replies: Vec<Value>,
+    order: Vec<usize>,
+    /// One fingerprint byte per call ([`fingerprint`]).
+    check: Vec<u8>,
+    next: usize,
 }
 
+/// Placeholder for [`Oracle::recorded_in`]'s directory.
+const DIR: &str = "{DIR}";
+
 impl Oracle {
-    /// Starts `python3 -I tools/oracle.py`. The script extracts the pinned
-    /// snapshot on first use (`tools/refsnap.sh`), which needs the rpctl
-    /// checkout next to this repository.
-    pub fn spawn() -> io::Result<Self> {
-        let root = repo_root();
-        let mut child = Command::new("python3")
-            .arg("-I")
-            .arg(root.join("tools").join("oracle.py"))
-            .current_dir(&root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("oracle: no stdin pipe"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("oracle: no stdout pipe"))?;
+    /// The recording called `name`: `<crate>/<test>`, the test named by its
+    /// module path without `tests`, as `viy-tools/netguard.parse_matches_rpctl`.
+    pub fn recorded(name: &str) -> io::Result<Self> {
+        Self::load(name, &file(name))
+    }
+
+    fn load(name: &str, path: &Path) -> io::Result<Self> {
+        let open = std::fs::File::open(path)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        let doc: Value = serde_json::from_reader(BufReader::new(GzDecoder::new(open)))
+            .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        let bad = |what: &str| io::Error::other(format!("{}: no {what}", path.display()));
+        let replies = match doc.get("replies") {
+            Some(Value::Array(r)) => r.clone(),
+            _ => return Err(bad("replies")),
+        };
+        let order = doc
+            .get("order")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad("order"))?
+            .iter()
+            .map(|n| {
+                n.as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|&n| n < replies.len())
+                    .ok_or_else(|| bad("valid order"))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let check = doc
+            .get("check")
+            .and_then(Value::as_str)
+            .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+            .filter(|c| c.len() == order.len())
+            .ok_or_else(|| bad("check"))?;
         Ok(Self {
-            child,
-            stdin: Some(stdin),
-            stdout: BufReader::new(stdout),
+            name: name.to_string(),
+            dir: None,
+            replies,
+            order,
+            check,
+            next: 0,
         })
     }
 
-    /// The snapshot's short commit and the Python version, as
-    /// `{"rpctl_commit": "6bfec96", "python": "3.10.12"}`.
-    pub fn hello(&mut self) -> io::Result<Value> {
-        let mut reply = self.request(&json!({"fn": "oracle.hello"}))?;
-        reply
-            .get_mut("ok")
-            .map(Value::take)
-            .ok_or_else(|| io::Error::other(format!("oracle: unexpected hello reply {reply}")))
+    /// [`Self::recorded`], for a test whose calls name its scratch
+    /// directory `dir`, which differs on every run.
+    pub fn recorded_in(name: &str, dir: &Path) -> io::Result<Self> {
+        let mut oracle = Self::recorded(name)?;
+        oracle.dir = Some(dir.to_string_lossy().into_owned());
+        Ok(oracle)
     }
 
-    /// Calls `func` (a name on the script's whitelist) with positional `args`
-    /// (a JSON array) and keyword `kwargs` (a JSON object).
+    /// The recorded answer to calling `func` with positional `args` (a JSON
+    /// array) and keyword `kwargs` (a JSON object).
     pub fn call(&mut self, func: &str, args: Value, kwargs: Value) -> io::Result<Answer> {
-        let reply = self.request(&json!({"fn": func, "args": args, "kwargs": kwargs}))?;
-        let text = |key: &str| {
-            reply
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        let outcome = if let Some(value) = reply.get("ok") {
-            Outcome::Returned(value.clone())
-        } else if let Some(raised) = reply.get("raised") {
-            let field = |key: &str| {
-                raised
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            Outcome::Raised {
-                kind: field("type"),
-                message: field("message"),
-            }
-        } else if let Some(why) = reply.get("refused").and_then(Value::as_str) {
-            return Err(io::Error::other(format!("oracle refused {func}: {why}")));
-        } else {
+        let req = json!({"fn": func, "args": args, "kwargs": kwargs});
+        let req = self.dir_out(req);
+        let print = fingerprint(&req);
+        let at = self.next;
+        let Some(&reply) = self.order.get(at) else {
             return Err(io::Error::other(format!(
-                "oracle: unexpected reply {reply}"
+                "{}: call {} of {func} was not recorded ({} were): the test's calls \
+                 changed, so its recording no longer applies",
+                self.name,
+                at + 1,
+                self.order.len()
             )));
         };
-        Ok(Answer {
-            outcome,
-            stdout: text("stdout"),
-            stderr: text("stderr"),
-        })
+        if self.check[at] != print {
+            return Err(io::Error::other(format!(
+                "{}: call {} ({func}) is not the recorded one: the test's calls \
+                 changed, so its recording no longer applies",
+                self.name,
+                at + 1
+            )));
+        }
+        self.next += 1;
+        answer(func, &self.dir_in(self.replies[reply].clone()))
     }
 
-    fn request(&mut self, req: &Value) -> io::Result<Value> {
-        let stdin = self
-            .stdin
-            .as_mut()
-            .ok_or_else(|| io::Error::other("oracle: closed"))?;
-        writeln!(stdin, "{req}")?;
-        stdin.flush()?;
-        let mut line = String::new();
-        if self.stdout.read_line(&mut line)? == 0 {
-            return Err(io::Error::other("oracle exited (its stderr is above)"));
-        }
-        serde_json::from_str(&line).map_err(io::Error::other)
+    /// `v` with the scratch directory written as [`DIR`].
+    fn dir_out(&self, v: Value) -> Value {
+        replace_dir(v, &self.dir, false)
+    }
+
+    /// `v` with [`DIR`] read as the scratch directory.
+    fn dir_in(&self, v: Value) -> Value {
+        replace_dir(v, &self.dir, true)
     }
 }
 
 impl Drop for Oracle {
     fn drop(&mut self) {
-        // EOF, not a kill: the script then removes its temporary HOME.
-        drop(self.stdin.take());
-        let _ = self.child.wait();
+        if !std::thread::panicking() && self.next != self.order.len() {
+            panic!(
+                "{}: the test made {} of the {} recorded calls: its calls changed, so \
+                 its recording no longer applies",
+                self.name,
+                self.next,
+                self.order.len()
+            );
+        }
     }
 }
 
-/// The pinned rpctl snapshot's directory, extracted by `tools/refsnap.sh`
-/// if it is not there yet: for tests that run rpctl's own code beside
-/// viy's, such as the pod-state interop tests. Run once per test process,
-/// since refsnap.sh extracting twice at once would trip over itself.
-pub fn snapshot_dir() -> io::Result<std::path::PathBuf> {
-    static DIR: std::sync::OnceLock<Result<std::path::PathBuf, String>> =
-        std::sync::OnceLock::new();
-    DIR.get_or_init(|| extract_snapshot().map_err(|e| e.to_string()))
-        .clone()
-        .map_err(io::Error::other)
+fn file(name: &str) -> PathBuf {
+    repo_root()
+        .join("tests")
+        .join("fixtures")
+        .join("oracle")
+        .join(format!("{name}.json.gz"))
 }
 
-fn extract_snapshot() -> io::Result<std::path::PathBuf> {
-    let root = repo_root();
-    let out = Command::new(root.join("tools").join("refsnap.sh"))
-        .current_dir(&root)
-        .stderr(Stdio::inherit())
-        .output()?;
-    if !out.status.success() {
-        return Err(io::Error::other(format!("refsnap.sh: {}", out.status)));
+/// `v` with `dir` written as [`DIR`], or with [`DIR`] read as `dir`.
+fn replace_dir(v: Value, dir: &Option<String>, inward: bool) -> Value {
+    match dir {
+        Some(dir) if inward => replace(v, DIR, dir),
+        Some(dir) => replace(v, dir, DIR),
+        None => v,
     }
-    let rel = String::from_utf8(out.stdout).map_err(io::Error::other)?;
-    std::fs::canonicalize(root.join(rel.trim_end()))
 }
 
-/// A Python tuple, as the oracle tags it.
+/// The reply's answer, as rpctl's side wrote it.
+fn answer(func: &str, reply: &Value) -> io::Result<Answer> {
+    let text = |key: &str| {
+        reply
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let outcome = if let Some(value) = reply.get("ok") {
+        Outcome::Returned(value.clone())
+    } else if let Some(raised) = reply.get("raised") {
+        let field = |key: &str| {
+            raised
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Outcome::Raised {
+            kind: field("type"),
+            message: field("message"),
+        }
+    } else {
+        return Err(io::Error::other(format!(
+            "{func}: unexpected reply {reply}"
+        )));
+    };
+    Ok(Answer {
+        outcome,
+        stdout: text("stdout"),
+        stderr: text("stderr"),
+    })
+}
+
+/// One byte of FNV-1a over the call with its object keys sorted, so the
+/// byte does not depend on serde_json's key order.
+fn fingerprint(req: &Value) -> u8 {
+    fn sorted(v: &Value) -> Value {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                Value::Object(
+                    keys.into_iter()
+                        .map(|k| (k.clone(), sorted(&m[k])))
+                        .collect(),
+                )
+            }
+            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+            other => other.clone(),
+        }
+    }
+    let hash = sorted(req)
+        .to_string()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    hash.to_le_bytes().iter().fold(0, |a, b| a ^ b)
+}
+
+/// `v` with `from` replaced by `to` in every string and object key.
+fn replace(v: Value, from: &str, to: &str) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.replace(from, to)),
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| replace(x, from, to)).collect()),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, x)| (k.replace(from, to), replace(x, from, to)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// A Python tuple, as rpctl's side tagged it.
 pub fn tuple(items: Vec<Value>) -> Value {
     json!({ "$tuple": items })
 }

@@ -628,13 +628,10 @@ fn megabytes_are_rounded_as_rp_prints_them() {
 /// oracle's `egress.handle`): what the command reads, what upstream reads,
 /// the lookups, the connections, the report and the printed lines, for
 /// generated request heads and commands
-/// (`cargo test -p viy-tools --features oracle`).
-#[cfg(feature = "oracle")]
+/// (its answers recorded, kb d226).
 #[test]
 fn requests_match_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
@@ -708,9 +705,9 @@ fn requests_match_rpctl() {
         "nx.example.com": "could not resolve nx.example.com (gaierror)",
     });
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
-    for case in 0..cases(1500) {
+    let mut oracle = Oracle::recorded("viy-tools/egress.proxy.requests_match_rpctl").unwrap();
+    let mut g = Gen::default();
+    for case in 0..1500 {
         let method = *g.pick(METHODS);
         let host = *g.pick(HOSTS);
         let port = *g.pick(PORTS);
@@ -730,8 +727,7 @@ fn requests_match_rpctl() {
         head.extend_from_slice(body.as_bytes());
         let command = *g.pick(COMMANDS);
         let at = format!(
-            "case {case}, seed {:#x}: {:?} with {command:?}",
-            seed(),
+            "case {case}: {:?} with {command:?}",
             String::from_utf8_lossy(&head)
         );
 
@@ -753,7 +749,6 @@ fn requests_match_rpctl() {
     }
 }
 
-#[cfg(feature = "oracle")]
 fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -776,7 +771,6 @@ fn b64(data: &[u8]) -> String {
 }
 
 /// viy's side of the oracle's `egress.handle`, in its shape.
-#[cfg(feature = "oracle")]
 fn viy_handle(head: &[u8], command: &str, answers: &serde_json::Value) -> serde_json::Value {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

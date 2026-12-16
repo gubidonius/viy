@@ -101,7 +101,7 @@ fn longer_literal_masked_whole_and_short_or_unnamed_skipped() {
 }
 
 /// rpctl's answers for generated text, literals and names
-/// (`cargo test -p viy-config --features oracle`).
+/// (its answers recorded, kb d226).
 ///
 /// - The token formats, which netguard refuses to send out, match wherever
 ///   rpctl's do (the ASCII boundaries can only add matches, kb d042).
@@ -111,11 +111,9 @@ fn longer_literal_masked_whole_and_short_or_unnamed_skipped() {
 /// - Secret names equal rpctl's but for the two kinds Python's `re` alone
 ///   accepts: a dotless or dotted i for `I` (`CREDENTıAL`) and a newline
 ///   after the name.
-#[cfg(feature = "oracle")]
 mod oracle {
     use serde_json::Value;
     use serde_json::json;
-    use viy_testkit::fuzz;
     use viy_testkit::fuzz::Gen;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
@@ -228,17 +226,17 @@ mod oracle {
 
     #[test]
     fn token_formats_match_wherever_rpctls_do() {
-        let seed = fuzz::seed();
-        let mut g = Gen::new(seed);
-        let mut oracle = Oracle::spawn().unwrap();
+        let mut g = Gen::default();
+        let mut oracle =
+            Oracle::recorded("viy-config/redact.token_formats_match_wherever_rpctls_do").unwrap();
         let (mut both, mut viy_only) = (0, 0);
-        for _ in 0..fuzz::cases(3000) {
+        for _ in 0..3000 {
             let text = g.string(PIECES, 14);
             let theirs = call(&mut oracle, "redact.any_pattern", json!([text]));
             let ours = PATTERNS.iter().any(|p| p.is_match(&text));
             match (theirs.as_bool().unwrap(), ours) {
                 (true, false) => {
-                    panic!("seed {seed:#x}: rpctl finds a token in {text:?}, viy none")
+                    panic!("rpctl finds a token in {text:?}, viy none")
                 }
                 (false, true) => viy_only += 1,
                 (true, true) => both += 1,
@@ -250,11 +248,11 @@ mod oracle {
 
     #[test]
     fn masking_equals_rpctls_on_ascii_text() {
-        let seed = fuzz::seed();
-        let mut g = Gen::new(seed);
-        let mut oracle = Oracle::spawn().unwrap();
+        let mut g = Gen::default();
+        let mut oracle =
+            Oracle::recorded("viy-config/redact.masking_equals_rpctls_on_ascii_text").unwrap();
         let mut other = (0, Vec::new());
-        for _ in 0..fuzz::cases(3000) {
+        for _ in 0..3000 {
             let text = g.string(PIECES, 14);
             let literals: Vec<String> = (0..g.below(3))
                 .map(|_| g.pick(LITERALS).to_string())
@@ -265,11 +263,7 @@ mod oracle {
                 .chars()
                 .all(|c| c.is_ascii() && !('\u{1c}'..='\u{1f}').contains(&c))
             {
-                assert_eq!(
-                    json!(ours),
-                    theirs,
-                    "seed {seed:#x}: {text:?} with {literals:?}"
-                );
+                assert_eq!(json!(ours), theirs, "{text:?} with {literals:?}");
             } else {
                 other.0 += 1;
                 if json!(ours) != theirs {
@@ -289,11 +283,10 @@ mod oracle {
 
     #[test]
     fn secret_names_as_rpctl() {
-        let seed = fuzz::seed();
-        let mut g = Gen::new(seed);
-        let mut oracle = Oracle::spawn().unwrap();
+        let mut g = Gen::default();
+        let mut oracle = Oracle::recorded("viy-config/redact.secret_names_as_rpctl").unwrap();
         let mut python_only = 0;
-        for _ in 0..fuzz::cases(3000) {
+        for _ in 0..3000 {
             let name = g.string(NAME_PIECES, 4);
             let theirs = call(&mut oracle, "redact.is_secret_name", json!([name]));
             let ours = is_secret_name(&name);
@@ -302,7 +295,7 @@ mod oracle {
             }
             assert!(
                 theirs == json!(true) && python_only_name(&name),
-                "seed {seed:#x}: {name:?}: viy {ours}, rpctl {theirs}"
+                "{name:?}: viy {ours}, rpctl {theirs}"
             );
             python_only += 1;
         }
@@ -311,9 +304,8 @@ mod oracle {
 
     #[test]
     fn literal_secrets_as_rpctl() {
-        let seed = fuzz::seed();
-        let mut g = Gen::new(seed);
-        let mut oracle = Oracle::spawn().unwrap();
+        let mut g = Gen::default();
+        let mut oracle = Oracle::recorded("viy-config/redact.literal_secrets_as_rpctl").unwrap();
         let values = [
             "short",
             "exactly-12ch",
@@ -323,7 +315,7 @@ mod oracle {
             "a-much-longer-secret-value",
             "",
         ];
-        for _ in 0..fuzz::cases(1000) {
+        for _ in 0..1000 {
             let cfg: serde_json::Map<String, Value> = (0..g.below(5))
                 .map(|_| (g.string(NAME_PIECES, 3), json!(g.pick(&values))))
                 .filter(|(name, _)| !python_only_name(name))
@@ -335,10 +327,10 @@ mod oracle {
             // rpctl orders equal lengths as a set iterates; compare those as
             // sets.
             let lens = |v: &[String]| v.iter().map(|s| s.chars().count()).collect::<Vec<_>>();
-            assert_eq!(lens(&ours), lens(&theirs), "seed {seed:#x}: {cfg:?}");
+            assert_eq!(lens(&ours), lens(&theirs), "{cfg:?}");
             ours.sort();
             theirs.sort();
-            assert_eq!(ours, theirs, "seed {seed:#x}: {cfg:?}");
+            assert_eq!(ours, theirs, "{cfg:?}");
         }
     }
 }

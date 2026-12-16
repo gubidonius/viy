@@ -654,9 +654,7 @@ async fn search_and_sources_commands() {
 }
 
 /// Pieces of URLs and user messages for the oracle fuzz.
-#[cfg(feature = "oracle")]
 const SCHEMES: &[&str] = &["https://", "http://", "HTTPS://", "ftp://", "", "file://"];
-#[cfg(feature = "oracle")]
 const HOSTS: &[&str] = &[
     "a.test",
     "docs.python.org",
@@ -681,7 +679,6 @@ const HOSTS: &[&str] = &[
     "",
     "a..test",
 ];
-#[cfg(feature = "oracle")]
 const PATHS: &[&str] = &[
     "",
     "/",
@@ -702,34 +699,29 @@ const PATHS: &[&str] = &[
     " ",
     "/proj2/readme",
 ];
-#[cfg(feature = "oracle")]
 const WORDS: &[&str] = &[
     "see ", "read ", "(", ")", ".", ", ", "\"", "'", " and ", "\n", "://",
 ];
 
-#[cfg(feature = "oracle")]
 fn fuzz_url(g: &mut viy_testkit::fuzz::Gen) -> String {
     format!("{}{}{}", g.pick(SCHEMES), g.pick(HOSTS), g.pick(PATHS))
 }
 
 /// rpctl's `_fetch_decision` against viy's on generated URLs, chats and
-/// user messages (`cargo test -p viy-agent --features oracle`): the
+/// user messages (its answers recorded, kb d226): the
 /// decision, the URL, the reason and the URLs and hosts it noted. viy says
 /// "viy's" secret settings (kb d114), refuses a token shape after a
 /// non-ASCII letter rpctl lets through (kb d042), and under taint asks for a
 /// URL built on a host only a search gave (kb d196): stricter only.
-#[cfg(feature = "oracle")]
 #[test]
 fn fetch_decision_matches_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::oracle::tuple;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-agent/chat.web.fetch_decision_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut stricter = 0;
     let mut searched = 0;
     let workspaces = [
@@ -739,7 +731,7 @@ fn fetch_decision_matches_rpctl() {
         "/w/MyLongProjectName",
         "/",
     ];
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let url = fuzz_url(&mut g);
         let ws = *g.pick(&workspaces);
         let project = if g.below(2) == 0 { ws } else { "/p/tool" };
@@ -803,9 +795,8 @@ fn fetch_decision_matches_rpctl() {
 
         let at = || {
             format!(
-                "case {case}, seed {:#x}: {url:?} ws {ws} project {project} known {known_urls:?} \
-                 hosts {known_hosts:?} allowed {allowed:?} taint {taint:?} users {users:?}",
-                seed()
+                "case {case}: {url:?} ws {ws} project {project} known {known_urls:?} \
+                 hosts {known_hosts:?} allowed {allowed:?} taint {taint:?} users {users:?}"
             )
         };
         let args = json!([

@@ -12,7 +12,14 @@ fn day(text: &str) -> NaiveDate {
     parse_day0(text).unwrap()
 }
 
-const TODAY: &str = "2026-07-26";
+/// The day of the tests that only build the files.
+const TODAY: &str = "2026-12-08";
+
+/// The day of a KB written to disk: its own checkers read its dates against
+/// the clock, so a fixed day would turn its facts stale.
+fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
 
 fn opts() -> Options {
     Options::default()
@@ -59,9 +66,9 @@ fn every_placeholder_is_filled_and_the_dates_are_right() {
         }
     }
     let get = |p: &str| &files.iter().find(|f| f.path == p).unwrap().text;
-    assert!(get("kb/facts/f001-example.md").contains("review_by: 2027-02-06\n"));
-    assert!(get("kb/00-index.md").contains("review_by: 2027-03-08\n"));
-    assert!(get("kb-system/schema.md").contains("review_by: 2027-05-07\n"));
+    assert!(get("kb/facts/f001-example.md").contains("review_by: 2027-03-08\n"));
+    assert!(get("kb/00-index.md").contains("review_by: 2027-04-07\n"));
+    assert!(get("kb-system/schema.md").contains("review_by: 2027-06-06\n"));
     let cal = get("kb/strategy/s001-pinned-calendar.md");
     assert!(cal.contains("object: \"day0 2026-12-01; day90 2027-03-01; stop 2027-06-01\""));
     assert!(cal.contains("| Day 30 | 2026-12-31 |"));
@@ -204,8 +211,9 @@ fn a_fresh_folder_gets_the_whole_kb_and_it_checks_clean() {
     let dir = ScratchDir::new("kb-fresh").unwrap();
     let root = dir.path().join("new-thing");
     fs::create_dir(&root).unwrap();
-    let report = init(&root, &Config::defaults(), &opts(), day(TODAY)).unwrap();
-    for f in files("new-thing", "QWEN.md", &opts(), day(TODAY)) {
+    let today = today();
+    let report = init(&root, &Config::defaults(), &opts(), today).unwrap();
+    for f in files("new-thing", "QWEN.md", &opts(), today) {
         let path = root.join(&f.path);
         assert_eq!(fs::read_to_string(&path).unwrap(), f.text, "{}", f.path);
         let mode = fs::metadata(&path).unwrap().permissions().mode();
@@ -236,7 +244,7 @@ fn an_existing_project_keeps_its_readme_and_gets_gitignore_lines() {
     fs::write(root.join(".gitignore"), "target/\n*.pyc").unwrap();
     fs::create_dir(root.join("tools")).unwrap();
     fs::write(root.join("tools/other.sh"), "x").unwrap();
-    let report = init(root, &Config::defaults(), &opts(), day(TODAY)).unwrap();
+    let report = init(root, &Config::defaults(), &opts(), today()).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("README.md")).unwrap(),
         "mine\n"
@@ -267,7 +275,7 @@ fn one_existing_kb_file_means_nothing_is_written() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "mine").unwrap();
         let before = fs::read_dir(root).unwrap().count();
-        let e = init(root, &Config::defaults(), &opts(), day(TODAY)).unwrap_err();
+        let e = init(root, &Config::defaults(), &opts(), today()).unwrap_err();
         assert!(e.contains("viy overwrites nothing. Nothing written"), "{e}");
         let named = existing.split_once("kb/").map_or(existing, |_| "kb/");
         assert!(e.contains(named), "{existing}: {e}");
@@ -281,10 +289,10 @@ fn one_existing_kb_file_means_nothing_is_written() {
 fn a_kb_under_another_models_guide_names_the_rename() {
     let dir = ScratchDir::new("kb-model").unwrap();
     let root = dir.path();
-    init(root, &Config::defaults(), &opts(), day(TODAY)).unwrap();
+    init(root, &Config::defaults(), &opts(), today()).unwrap();
     let mut cfg = Config::defaults();
     cfg.set("KB_GUIDE_FILE", "AGENTS.md");
-    let e = init(root, &cfg, &opts(), day(TODAY)).unwrap_err();
+    let e = init(root, &cfg, &opts(), today()).unwrap_err();
     assert!(e.contains("has a KB whose guide is QWEN.md"), "{e}");
     assert!(e.contains("git mv QWEN.md AGENTS.md"), "{e}");
     assert!(!root.join("AGENTS.md").exists());
@@ -298,7 +306,7 @@ fn no_write_goes_through_a_link() {
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, root.join("tools")).unwrap();
-    let e = init(&root, &Config::defaults(), &opts(), day(TODAY)).unwrap_err();
+    let e = init(&root, &Config::defaults(), &opts(), today()).unwrap_err();
     assert!(e.starts_with("tools is a link"), "{e}");
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
@@ -310,7 +318,7 @@ fn inside_another_repository_or_over_its_hooks_no_hook() {
     git_in(outer, &["init", "-q"]);
     let inner = outer.join("kb-here");
     fs::create_dir(&inner).unwrap();
-    let report = init(&inner, &Config::defaults(), &opts(), day(TODAY)).unwrap();
+    let report = init(&inner, &Config::defaults(), &opts(), today()).unwrap();
     assert!(!report.hooked);
     assert!(
         report
@@ -323,7 +331,7 @@ fn inside_another_repository_or_over_its_hooks_no_hook() {
     let own = ScratchDir::new("kb-hooks").unwrap();
     git_in(own.path(), &["init", "-q"]);
     git_in(own.path(), &["config", "core.hooksPath", "hooks"]);
-    let report = init(own.path(), &Config::defaults(), &opts(), day(TODAY)).unwrap();
+    let report = init(own.path(), &Config::defaults(), &opts(), today()).unwrap();
     assert!(!report.hooked);
     assert!(
         report.lines.contains(
@@ -337,7 +345,7 @@ fn inside_another_repository_or_over_its_hooks_no_hook() {
 fn the_hook_runs_its_own_checkers_which_the_model_cannot_write() {
     let dir = ScratchDir::new("kb-hook").unwrap();
     let root = fs::canonicalize(dir.path()).unwrap();
-    let report = init(&root, &Config::defaults(), &opts(), day(TODAY)).unwrap();
+    let report = init(&root, &Config::defaults(), &opts(), today()).unwrap();
     assert!(report.hooked);
     // git runs .githooks/ outside the sandbox: write_file refuses it, and the
     // sandbox binds it read-only (both through guard's core.hooksPath).

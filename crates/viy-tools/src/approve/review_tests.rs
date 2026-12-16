@@ -528,15 +528,12 @@ fn verdicts() {
 // ------------------------------------------------------------ the oracle
 
 /// rpctl's parse_verdict, secret_name_reason and files_for_review against
-/// viy's on generated input (`cargo test -p viy-tools --features oracle`).
-#[cfg(feature = "oracle")]
+/// viy's on generated input (its answers recorded, kb d226).
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::scratch::ScratchDir;
@@ -561,8 +558,9 @@ mod oracle {
 
     #[test]
     fn parse_verdict_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.review.parse_verdict_matches_rpctl").unwrap();
+        let mut g = Gen::default();
         let pieces = [
             "{",
             "}",
@@ -600,7 +598,7 @@ mod oracle {
             "text ",
         ];
         let mut stricter = 0;
-        for case in 0..cases(20000) {
+        for case in 0..20000 {
             let text = g.string(&pieces, 12);
             let theirs = match oracle
                 .call("approve.parse_verdict", json!([text]), json!({}))
@@ -611,7 +609,7 @@ mod oracle {
                 other => panic!("{text:?}: {other:?}"),
             };
             let ours = parse_verdict(&text);
-            let at = format!("case {case}, seed {:#x}: {text:?}", seed());
+            let at = format!("case {case}: {text:?}");
             match (&ours, theirs[0].as_str()) {
                 (Ok((risk, reason)), Some(their_risk)) => {
                     assert_eq!(risk.as_str(), their_risk, "{at}");
@@ -642,8 +640,9 @@ mod oracle {
 
     #[test]
     fn secret_names_match_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
+        let mut oracle =
+            Oracle::recorded("viy-tools/approve.review.secret_names_match_rpctl").unwrap();
+        let mut g = Gen::default();
         let pieces = [
             "secret",
             "secrets",
@@ -668,7 +667,7 @@ mod oracle {
             "é",
             "İ",
         ];
-        for case in 0..cases(20000) {
+        for case in 0..20000 {
             let name = g.string(&pieces, 5);
             let theirs = oracle
                 .call("sandbox.secret_name_reason", json!([name]), json!({}))
@@ -680,17 +679,20 @@ mod oracle {
             assert_eq!(
                 secret_name_reason(&name),
                 theirs.as_str(),
-                "case {case}, seed {:#x}: {name:?}",
-                seed()
+                "case {case}: {name:?}"
             );
         }
     }
 
     #[test]
     fn files_for_review_matches_rpctl() {
-        let mut oracle = Oracle::spawn().unwrap();
-        let mut g = Gen::from_env();
         let scratch = ScratchDir::new("review-oracle").unwrap();
+        let mut oracle = Oracle::recorded_in(
+            "viy-tools/approve.review.files_for_review_matches_rpctl",
+            scratch.path(),
+        )
+        .unwrap();
+        let mut g = Gen::default();
         let ws = scratch.path();
         std::fs::create_dir(ws.join("sub")).unwrap();
         for (name, body) in [
@@ -742,7 +744,7 @@ mod oracle {
             "..",
             "=",
         ];
-        for case in 0..cases(4000) {
+        for case in 0..4000 {
             let cmd = g.string(&pieces, 8);
             let theirs = oracle
                 .call(
@@ -765,7 +767,7 @@ mod oracle {
                 })
                 .collect();
             let ours = files_for_review(&cmd, ws).unwrap();
-            assert_eq!(ours, theirs, "case {case}, seed {:#x}: {cmd:?}", seed());
+            assert_eq!(ours, theirs, "case {case}: {cmd:?}");
         }
     }
 }

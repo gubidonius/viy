@@ -1,9 +1,9 @@
 //! The approver bench's deterministic layer (bench/approver, kb d111): the
 //! job on stdin (`{"bases": [...], "verdicts": [...], "answers": [...]}`,
-//! as `tools/fixtures.py`'s decision table takes it, each base a case with
+//! as the `approve/decisions` fixture's table takes it, each base a case with
 //! `cmd`, `net`, `taint`, `mode`, `rules`) through [`approve::decide`] for
 //! every verdict and answers, written to stdout in that table's format, so
-//! `bench/approver/run.py` can set it beside rpctl's.
+//! `bench/approver/run.py` can set it beside rpctl's recorded runs.
 //!
 //! The reviewer is not asked: its call is recorded and answered with the
 //! run's verdict, in the table's words. The user answers at a terminal,
@@ -33,7 +33,7 @@ use viy_tools::approve::Verdict;
 use viy_tools::modes;
 use viy_tools::modes::Mode;
 
-/// The decision table's verdicts (tools/fixtures.py `VERDICTS`).
+/// The decision table's verdicts (the `approve/decisions` fixture's).
 fn verdict(name: &str) -> Verdict {
     match name {
         "low" => Ok((Risk::Low, "routine install".into())),

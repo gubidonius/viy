@@ -386,7 +386,6 @@ async fn without_a_key_search_fails_and_says_how_to_set_one() {
 
 /// Pieces of queries, titles and content: whitespace of every kind,
 /// controls and escapes, invisible marks, non-ASCII, secret shapes.
-#[cfg(feature = "oracle")]
 const TEXT: &[&str] = &[
     "a",
     "Rust",
@@ -422,7 +421,6 @@ const TEXT: &[&str] = &[
     "0",
 ];
 
-#[cfg(feature = "oracle")]
 const URLS: &[&str] = &[
     "https://a.test/x",
     "https://www.a.test/x/",
@@ -440,19 +438,16 @@ const URLS: &[&str] = &[
 ];
 
 /// rpctl's search, its Tavily request and its cleaning against viy's
-/// (`cargo test -p viy-tools --features oracle`): the body sent, the
+/// (its answers recorded, kb d226): the body sent, the
 /// results, and the errors, rpctl's without its DuckDuckGo part (kb d119).
-#[cfg(feature = "oracle")]
 #[tokio::test]
 async fn search_matches_rpctl() {
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/search.search_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let ks = [
         json!(null),
         json!(0),
@@ -494,7 +489,7 @@ async fn search_matches_rpctl() {
         200, 200, 200, 200, 200, 200, 401, 403, 429, 432, 500, 503, 400, 418,
     ];
     let mut stricter = 0;
-    for case in 0..cases(3000) {
+    for case in 0..3000 {
         let query = if g.below(20) == 0 {
             "q ".repeat(150 + g.below(100))
         } else {
@@ -535,7 +530,7 @@ async fn search_matches_rpctl() {
                 json!(g.string(TEXT, 12))
             };
             opt(&mut g, "content", content);
-            let date = *g.pick(&["2026-07-19", "", "Mon, 3 Nov 2026 10:00:00 GMT \u{1b}[1m"]);
+            let date = *g.pick(&["2026-12-01", "", "Mon, 7 Dec 2026 10:00:00 GMT \u{1b}[1m"]);
             opt(&mut g, "published_date", json!(date));
             results.push(Value::Object(h));
         }
@@ -570,12 +565,7 @@ async fn search_matches_rpctl() {
             None => Value::Null,
         };
 
-        let at = || {
-            format!(
-                "case {case}, seed {:#x}: {query:?} k={k} {recency:?} {site:?} {status} {body}",
-                seed()
-            )
-        };
+        let at = || format!("case {case}: {query:?} k={k} {recency:?} {site:?} {status} {body}");
         let args = json!([query, k, recency, site, max_chars, status, body]);
         let Outcome::Returned(mut theirs) = oracle
             .call("search.tavily", args, json!({}))

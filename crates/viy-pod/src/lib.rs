@@ -35,9 +35,3 @@ fn compile_regex(pattern: &str) -> regex::Regex {
         Err(err) => panic!("invalid regex pattern `{pattern}`: {err}"),
     }
 }
-
-/// rp, from the pinned snapshot, and viy on one state directory.
-#[cfg(test)]
-#[cfg(feature = "oracle")]
-#[path = "interop_tests.rs"]
-mod interop_tests;

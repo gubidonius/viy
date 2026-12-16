@@ -19,7 +19,6 @@ pub mod home;
 pub mod hostile;
 pub mod http;
 pub mod mock_llm;
-#[cfg(feature = "oracle")]
 pub mod oracle;
 pub mod provider;
 pub mod pty;

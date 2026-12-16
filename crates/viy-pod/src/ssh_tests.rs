@@ -24,7 +24,7 @@ use crate::provider::test_seam;
 use crate::tunnel;
 use crate::tunnel::TunnelError;
 
-/// The fixture's synthetic key (tools/fixtures.py API_KEY).
+/// The fixtures' synthetic key.
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 /// The pid the fixture calls a live ssh, and the local port it uses.
 const FIXTURE_PID: &str = "4242";

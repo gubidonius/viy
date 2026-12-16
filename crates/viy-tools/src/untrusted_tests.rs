@@ -116,7 +116,6 @@ fn terminal_safe_is_one_cut_line() {
 /// Pieces the fuzz builds strings from: control tokens and near misses,
 /// escapes, invisible and bidi characters, phrases each suspicious pattern
 /// looks for, and plain text in several scripts.
-#[cfg(feature = "oracle")]
 const PIECES: &[&str] = &[
     "<|im_start|>",
     "<|im_end|>",
@@ -221,25 +220,22 @@ const PIECES: &[&str] = &[
 ];
 
 /// rpctl's neutralize, clean, wrap, suspicious and terminal_safe against
-/// viy's (`cargo test -p viy-tools --features oracle`).
-#[cfg(feature = "oracle")]
+/// viy's (its answers recorded, kb d226).
 #[test]
 fn untrusted_matches_rpctl() {
     use serde_json::json;
     use viy_testkit::fuzz::Gen;
-    use viy_testkit::fuzz::cases;
-    use viy_testkit::fuzz::seed;
     use viy_testkit::oracle::Oracle;
     use viy_testkit::oracle::Outcome;
     use viy_testkit::oracle::tuple;
 
-    let mut oracle = Oracle::spawn().unwrap();
-    let mut g = Gen::from_env();
+    let mut oracle = Oracle::recorded("viy-tools/untrusted.untrusted_matches_rpctl").unwrap();
+    let mut g = Gen::default();
     let mut call =
         |f: &str, args: serde_json::Value| oracle.call(f, args, json!({})).unwrap().outcome;
-    for case in 0..cases(20000) {
+    for case in 0..20000 {
         let text = g.string(PIECES, 12);
-        let at = || format!("case {case}, seed {:#x}: {text:?}", seed());
+        let at = || format!("case {case}: {text:?}");
         let (out, n) = neutralize(&text);
         assert_eq!(
             call("untrusted.neutralize", json!([text])),

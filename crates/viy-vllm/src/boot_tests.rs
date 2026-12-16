@@ -14,7 +14,7 @@ use viy_testkit::scratch::ScratchDir;
 use super::*;
 
 /// How the `pod/boot` fixture writes the embedded startup.py and the body's
-/// copy of the script (tools/fixtures.py).
+/// copy of the script.
 const STARTUP_MARKER: &str = "<startup.py>";
 const BOOT_SCRIPT_MARKER: &str = "<boot_script>";
 
