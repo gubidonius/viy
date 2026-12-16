@@ -1,0 +1,100 @@
+# Checks a pull request cannot switch off by editing them: for a pull
+# request this workflow runs as it is on main (pull_request_target). It
+# reads the pull request's commits as data and never checks them out, builds
+# or runs them; it has a read-only token and uses no secrets. Keep it that
+# way: a step here that runs the pull request's code would run it with
+# main's trust.
+name: policy
+
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The token goes to this one command and is not stored in .git/config.
+      - name: Fetch the pull request's commits
+        if: github.event_name == 'pull_request_target'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pr/head"
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      # main's .gitleaks.toml, so a pull request cannot widen what it allows.
+      - name: Scan the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request_target ]; then
+            range="HEAD..$HEAD_SHA"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..HEAD"
+          else
+            range=HEAD
+          fi
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner -c .gitleaks.toml --log-opts="$range" .
+
+  sensitive-paths:
+    name: sensitive paths
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's commits
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pr/head"
+      # Passes when nothing listed changed. Otherwise it fails until the
+      # maintainer has read the changes and added the label; a new push
+      # fails it again, and the label is then removed and added once more.
+      - name: List the changes the maintainer reads first
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'sensitive-paths-read') }}
+        run: |
+          if python3 -I tools/ci/sensitive_paths.py "HEAD...$HEAD_SHA"; then
+            exit 0
+          fi
+          if [ "$LABELLED" = true ] && { [ "$ACTION" = labeled ] || [ "$ACTION" = unlabeled ]; }; then
+            echo "The maintainer has read these changes at $HEAD_SHA (label sensitive-paths-read)."
+            exit 0
+          fi
+          echo "::error::This pull request changes the files listed above. The maintainer reads them and then adds the label sensitive-paths-read; after a new push the label is removed and added again."
+          exit 1

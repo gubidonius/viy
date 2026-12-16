@@ -21,8 +21,10 @@ Per scenario `<name>`:
 scenario through `viy dev drive` (build `target/debug/viy` first) against
 fakellm and compares viy's requests and session log with rp's: the
 requests by content, not bytes (kb d031), the session's events with their
-keys in order. The pre-commit hook does this for every scenario, and
-`cargo test -p viy` does the same against `viy_testkit::mock_llm` for every
+keys in order. viy's side is normalized as rp's was, and curl 8's message
+for a refused proxy CONNECT is written in curl 7's words, which the
+recordings hold. The pre-commit hook and CI do this for every
+scenario, and `cargo test -p viy` does the same against `viy_testkit::mock_llm` for every
 scenario with build tools off. Compare two request logs by hand with
 `python3 -I tools/parity/compare_requests.py A B`. Keep stream text ASCII:
 fakellm's `text/event-stream` names no charset, so rp decoded it as

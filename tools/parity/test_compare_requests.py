@@ -128,6 +128,11 @@ class Normalize(unittest.TestCase):
         self.assertEqual(got, {"k {WORKSPACE}": ["in {WORKSPACE}/a, {BASE}/home",
                                                  "Today is {TODAY}."]})
 
+    def test_curl_8_words_a_refused_connect_as_curl_7(self):
+        got = cr.normalize(['{"stdout": "plain 403\\nCONNECT tunnel failed, response 403\\n"}'], {})
+        self.assertEqual(got, ['{"stdout": "plain 403\\nReceived HTTP code 403 from proxy'
+                               ' after CONNECT\\n"}'])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=0)

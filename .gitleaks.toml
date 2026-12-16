@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "viy's synthetic test keys"
+regexes = ['''rpa_SYNTHETIC[A-Z0-9]*''', '''sk-abcdefghijklmnop123456''', '''rpa_SECRETVALUE[0-9]*''', '''sk-SYNTHETIC[A-Z0-9]*''', '''LEAKME-[0-9]+''', '''tvly-kept-[0-9]+''', '''hf_plain[0-9]+''']

@@ -22,6 +22,9 @@ What "the same" means, from kb d031:
 normalize() is shared with the drivers: it replaces the run's temporary paths
 and its date with {WORKSPACE}, {BASE} and {TODAY}, and each untrusted fence's
 random nonce with {NONCE}, so logs from different runs and days compare. Implementation plan 3.4.
+It also writes curl 8's message for a proxy's refused CONNECT in curl 7's
+words, the ones the recordings hold: the text is curl's, not viy's, and
+differs with the machine's curl.
 """
 import json
 import pathlib
@@ -31,6 +34,9 @@ import sys
 CLIP = 160
 # The untrusted fence's nonce is fresh per tool result (untrusted.wrap).
 FENCE = re.compile(r"(<<<UNTRUSTED |UNTRUSTED )[0-9a-f]{8}\b")
+# curl 8 (Ubuntu 24.04) and curl 7 (22.04, where the scenarios were recorded).
+CURL_CONNECT = re.compile(r"CONNECT tunnel failed, response (\d{3})")
+CURL_CONNECT_7 = r"Received HTTP code \1 from proxy after CONNECT"
 
 
 def normalize(value, meta):
@@ -44,6 +50,7 @@ def normalize(value, meta):
         if isinstance(v, str):
             for old, new in subs:
                 v = v.replace(old, new)
+            v = CURL_CONNECT.sub(CURL_CONNECT_7, v)
             return FENCE.sub(r"\1{NONCE}", v)
         if isinstance(v, list):
             return [walk(x) for x in v]
