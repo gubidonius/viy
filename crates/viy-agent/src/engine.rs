@@ -14,14 +14,13 @@
 //! dropped it, is closed with [`EventMsg::QuestionResolved`], so the UI
 //! takes its box away (Codex's `ServerRequestResolved`).
 //!
-//! The chat mode (`viy_tools::modes`, rpctl's `modes.py`) answers some
-//! questions before they reach the UI: a question whose kind the mode says
-//! yes to is answered yes with a notice in its place, only while someone is
-//! there to ask (`attended`; with nobody to ask the UI answers each
-//! question's unattended answer, rp's "no TTY means no"). Shift+Tab
-//! ([`Op::CycleMode`]) steps to the next mode and answers the question it
-//! was pressed at if the new mode says yes to its kind. After a turn, a
-//! notice counts the questions the mode answered.
+//! The chat mode (`viy_tools::modes`) answers some questions before they reach
+//! the UI: a question whose kind the mode says yes to is answered yes with a
+//! notice in its place, only while someone is there to ask (`attended`; with
+//! nobody to ask the UI answers each question's unattended answer: no TTY means
+//! no). Shift+Tab ([`Op::CycleMode`]) steps to the next mode and answers the
+//! question it was pressed at if the new mode says yes to its kind. After a
+//! turn, a notice counts the questions the mode answered.
 //!
 //! A line is admitted before its turn starts ([`Turns::admit`]): one that
 //! nothing could answer, because no pod is ready (kb d041), is refused with
@@ -215,8 +214,8 @@ impl TurnContext {
             .ask_secret(&self.events, &self.sub_id, prompt)
     }
 
-    /// Whether a person answers the questions (the terminal UI, not
-    /// `viy exec` or a script): rp's `sys.stdin.isatty()` for `/ssh`.
+    /// Whether a person answers the questions (the terminal UI, not `viy exec`
+    /// or a script), as `/ssh` needs to know.
     pub fn attended(&self) -> bool {
         self.questions.lock().attended
     }
@@ -564,7 +563,7 @@ impl Questions {
         };
         Box::pin(async move {
             let _waiting = waiting;
-            // trimmed, as rp's getpass().strip(); blank is none
+            // trimmed; blank is none
             rx.await.ok().flatten().and_then(|s| {
                 let text = s.expose().trim();
                 (!text.is_empty()).then(|| Secret::new(text))
@@ -627,8 +626,8 @@ impl Questions {
     }
 }
 
-/// What rp prints for the mode's yes: the question's reasons, then the
-/// question with `y` and the mode where the user's answer would be.
+/// What the mode's yes prints: the question's reasons, then the question with
+/// `y` and the mode where the user's answer would be.
 fn said_yes(events: &mpsc::UnboundedSender<Event>, yes: &AutoYes) {
     trace_yes(yes.tracer.as_ref(), yes.mode, &yes.question);
     for reason in &yes.question.reason {
@@ -650,7 +649,7 @@ fn said_yes(events: &mpsc::UnboundedSender<Event>, yes: &AutoYes) {
     );
 }
 
-/// The mode's yes in the trace (rp's `_auto_yes`).
+/// The mode's yes in the trace.
 fn trace_yes(tracer: Option<&Tracer>, mode: &str, question: &Question) {
     if let Some(t) = tracer {
         let shown = format!("{} {}", question.prompt, question.hint());
@@ -661,7 +660,7 @@ fn trace_yes(tracer: Option<&Tracer>, mode: &str, question: &Question) {
     }
 }
 
-/// A switch of mode in the trace (rp's `_set_mode`).
+/// A switch of mode in the trace.
 fn trace_mode(tracer: Option<&Tracer>, mode: &Mode) {
     if let Some(t) = tracer {
         t.event("mode", json!({"mode": mode.name}));
@@ -1068,7 +1067,7 @@ fn start(
     })
 }
 
-/// rp's dim line after a turn: how many questions the mode answered.
+/// The dim line after a turn: how many questions the mode answered.
 fn auto_yes_report(text: String) -> EventMsg {
     EventMsg::Notice(NoticeEvent {
         level: NoticeLevel::Info,

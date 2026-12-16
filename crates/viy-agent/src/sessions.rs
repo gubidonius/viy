@@ -1,6 +1,6 @@
-//! Automatic chat sessions: rpctl's `sessions.py`. Every chat is an
-//! append-only JSONL log in viy's sessions directory, one JSON event per
-//! line, in rp's format, so a chat moves between the tools as it is:
+//! Automatic chat sessions. Every chat is an append-only JSONL log in viy's
+//! sessions directory, one JSON event per line, in the format rp wrote, so the
+//! chats rp saved read as they are:
 //!
 //! ```text
 //!   meta     {id, created, project, model, source?}   first line, written lazily
@@ -14,12 +14,12 @@
 //!   end      {reason}                                 clean exit (informational)
 //! ```
 //!
-//! Every event is one write of a whole line followed by fsync, so a crash
-//! or a closed terminal loses at most what was in flight. A torn final line
-//! is ignored on replay and trimmed before a resumed session appends again.
-//! A `replace` only changes the live history: everything before it stays in
-//! the file, so compaction never destroys anything. One writer per log: an
-//! exclusive `flock`, as rp takes, refuses a second.
+//! Every event is one write of a whole line followed by fsync, so a crash or a
+//! closed terminal loses at most what was in flight. A torn final line is
+//! ignored on replay and trimmed before a resumed session appends again. A
+//! `replace` only changes the live history: everything before it stays in the
+//! file, so compaction never destroys anything. One writer per log: an
+//! exclusive `flock` refuses a second.
 //!
 //! With CHAT_REDACT=1 the chat gives the log a [`Redactor`], and message,
 //! system and title events are masked on their way to disk.
@@ -55,8 +55,8 @@ use viy_time::TimeProvider;
 pub const TITLE_CHARS: usize = 60;
 
 /// A text part of a user message that the client added, not the user (the
-/// /mount note, the /ssh note). Titles and /rewind leave it out. rp's words,
-/// kept: the model reads them.
+/// /mount note, the /ssh note). Titles and /rewind leave it out; the model
+/// reads it.
 pub const CLIENT_NOTE_PREFIX: &str = "[viy chat: ";
 /// rp's prefix (flag F21), in the chats rp saved.
 pub const RP_CLIENT_NOTE_PREFIX: &str = "[rp chat: ";
@@ -88,12 +88,13 @@ pub enum SessionError {
     Io(#[from] io::Error),
 }
 
-/// Seconds since the epoch, as rp's `time.time()` stamps events.
+/// Seconds since the epoch, with the fraction, as events are stamped.
 fn seconds(t: DateTime<Utc>) -> f64 {
     t.timestamp() as f64 + f64::from(t.timestamp_subsec_nanos()) / 1e9
 }
 
-/// Python's truth of a JSON value, for fields rp tests with `if`.
+/// A JSON value's truth as Python has it (null, false, 0, "", [] and {} are
+/// false), for fields the logs test that way.
 pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -361,8 +362,8 @@ pub struct Summary {
     pub snippet: Option<String>,
 }
 
-/// How long ago `ts` was, as a listing says it (rp's `_age`): `just now`,
-/// `5m ago`, `3h ago`, `2d ago`, then the local date.
+/// How long ago `ts` was, as a listing says it: `just now`, `5m ago`, `3h ago`,
+/// `2d ago`, then the local date.
 pub fn age(ts: Option<f64>, now: DateTime<Utc>) -> String {
     let Some(ts) = ts.filter(|&t| t != 0.0) else {
         return "?".into();
@@ -383,8 +384,8 @@ pub fn age(ts: Option<f64>, now: DateTime<Utc>) -> String {
     }
 }
 
-/// Where a chat is filed, as a listing names it (rp's `_project_label`):
-/// `this project`, a path under home as `~/...`, `?` for none.
+/// Where a chat is filed, as a listing names it: `this project`, a path under
+/// home as `~/...`, `?` for none.
 pub fn project_label(project: Option<&str>, here: Option<&str>, home: &Path) -> String {
     let Some(project) = project.filter(|p| !p.is_empty()) else {
         return "?".into();
@@ -398,9 +399,9 @@ pub fn project_label(project: Option<&str>, here: Option<&str>, home: &Path) -> 
     }
 }
 
-/// How a listing shows one chat (rp's `_print_rows` without its colours),
-/// numbered from 1: `*` marks `current`, the project shown with
-/// `all_projects`; a search hit's snippet on a line below it.
+/// How a listing shows one chat, numbered from 1: `*` marks `current`, the
+/// project shown with `all_projects`; a search hit's snippet on a line below
+/// it.
 pub fn row_lines(row: &Summary, number: usize, view: &RowView<'_>) -> Vec<String> {
     let mark = if view.current == Some(row.id.as_str()) {
         "*"
@@ -435,7 +436,7 @@ pub struct RowView<'a> {
     pub now: DateTime<Utc>,
 }
 
-/// Rows a listing shows at most; rp's `_print_rows` limit.
+/// Rows a listing shows at most.
 pub const ROWS_SHOWN: usize = 25;
 
 /// A whole listing: each row, then how many more there are.
@@ -664,7 +665,7 @@ impl Sessions {
         self.clock.now()
     }
 
-    /// A search for `query`, or every row when it is empty (rp's `_find`).
+    /// A search for `query`, or every row when it is empty.
     pub fn find(&self, query: &str, scope: Option<&str>) -> Vec<Summary> {
         if query.is_empty() {
             self.list(scope)
@@ -829,8 +830,8 @@ impl Sessions {
     }
 }
 
-/// Whether `text` has the shape of a session id (`20260718-135451-84e1`,
-/// rp's and viy's), as Codex tells a UUID from a name.
+/// Whether `text` has the shape of a session id (`20260718-135451-84e1`), as
+/// Codex tells a UUID from a name.
 pub fn is_session_id(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 20

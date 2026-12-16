@@ -131,7 +131,7 @@ fn each_backend_has_its_own_commands() {
     for (backend, command, verb) in [
         ("openai", Command::Down, "down"),
         ("openai", Command::Logs { follow: false }, "logs"),
-        // only a pod has a backup volume (rpctl test_backends_without_a_pod_refuse_it)
+        // only a pod has a backup volume
         (
             "openai",
             Command::Up {

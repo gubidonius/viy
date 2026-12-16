@@ -1,6 +1,6 @@
-//! The fixture loader: rpctl's outputs, written once by the Python tool viy
-//! replaced to `tests/fixtures/<area>/<name>.json` and kept (kb d226), read
-//! back with no Python present.
+//! The fixture loader: the recorded answers in
+//! `tests/fixtures/<area>/<name>.json`, written once by the Python tool viy
+//! replaced and kept (kb d226), read back with no Python present.
 
 use std::io;
 use std::path::PathBuf;

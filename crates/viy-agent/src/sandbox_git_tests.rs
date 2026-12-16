@@ -1,7 +1,7 @@
-//! rpctl tests/test_sandboxgit.py ChatTests, with the password from viy's
-//! secrets (kb d215): a chat over a workspace with a real .git and a real
-//! gocryptfs vault in a scratch folder whose password is "pw". Skipped
-//! where bwrap, gocryptfs or FUSE are missing, as rpctl's are.
+//! The chat with the model's git, the password from viy's secrets (kb d215): a
+//! chat over a workspace with a real .git and a real gocryptfs vault in a
+//! scratch folder whose password is "pw". Skipped where bwrap, gocryptfs or
+//! FUSE are missing.
 
 use std::path::Path;
 use std::path::PathBuf;

@@ -1,17 +1,15 @@
-//! One request to the model and its streamed reply: rpctl's `_stream_once`
-//! and `_consume` (chat.py 1098-1256). The SSE body is read line by line as
-//! rp's `iter_lines` does: `data: ` lines only, `[DONE]` ends it, a line
-//! that is not JSON is skipped. Reasoning comes as `reasoning` (vLLM 0.27, 0.33)
-//! or `reasoning_content` (older builds, other servers); tool calls are
-//! reassembled by index; the last usage and finish reason are kept. Every
-//! chunk touches the pod's activity file through the caller's `touch`, as
-//! rp's `idle.touch()`: a streaming chat keeps the pod from being reaped.
+//! One request to the model and its streamed reply. The SSE body is read line
+//! by line: `data: ` lines only, `[DONE]` ends it, a line that is not JSON is
+//! skipped. Reasoning comes as `reasoning` (vLLM 0.27, 0.33) or
+//! `reasoning_content` (older builds, other servers); tool calls are
+//! reassembled by index; the last usage and finish reason are kept. Every chunk
+//! touches the pod's activity file through the caller's `touch`: a streaming
+//! chat keeps the pod from being reaped.
 //!
-//! A failed request says why in notices (rp's red and dim lines) and gives
-//! `None`, as rp's `_stream_once` does. On a subscription route, a 429
-//! that says when to come back (Retry-After) is waited out and sent again,
-//! a few times, as Codex retries a rate limit (kb d212); the pod's
-//! requests are rp's and are not.
+//! A failed request says why in notices and gives `None`. On a subscription
+//! route, a 429 that says when to come back (Retry-After) is waited out and
+//! sent again, a few times, as Codex retries a rate limit (kb d212); the pod's
+//! requests are not.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,7 +42,8 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// A request to `path` with rp's headers.
+    /// A request to `path` with a python-requests User-Agent
+    /// ([`user_agent::RP_REQUESTS`]).
     pub fn request(&self, method: Method, path: &str) -> Request {
         Request::new(method, format!("{}{path}", self.base))
             .header("User-Agent", user_agent::RP_REQUESTS)
@@ -327,11 +326,11 @@ fn rate_limit_wait(response: &viy_http::Response) -> Option<Duration> {
     (wait <= RATE_LIMIT_LONGEST).then_some(wait)
 }
 
-/// Sends the request `make` builds. On a subscription a 429 that says when
-/// to come back ([`rate_limit_wait`]) is waited out and sent again,
+/// Sends the request `make` builds. On a subscription a 429 that says when to
+/// come back ([`rate_limit_wait`]) is waited out and sent again,
 /// [`RATE_LIMIT_RETRIES`] times at most (kb d212), `waiting` told each time
-/// with the reply's words, the wait and which retry it is; the pod's
-/// requests go once, as rp's.
+/// with the reply's words, the wait and which retry it is; the pod's requests
+/// go once.
 pub(crate) async fn send_patiently(
     endpoint: &Endpoint,
     make: impl Fn() -> Request,
@@ -526,7 +525,8 @@ fn detail(error: &HttpError) -> String {
     }
 }
 
-/// The error as rp names `requests`' exception classes (kb d066).
+/// The error by the name Python's `requests` gives its exception class (kb
+/// d066).
 fn class_name(error: &HttpError) -> &'static str {
     match error {
         HttpError::Timeout => "Timeout",

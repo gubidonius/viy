@@ -1,7 +1,6 @@
-//! Secret file names (rpctl sandbox.py `secret_name_reason`): the files
-//! masked in the shell sandbox, confirmed before the file tools read them,
-//! and kept out of the network reviewer. Name only, no file contents; a
-//! `.pub` public key is never secret.
+//! Secret file names: the files masked in the shell sandbox, confirmed before
+//! the file tools read them, and kept out of the network reviewer. Name only,
+//! no file contents; a `.pub` public key is never secret.
 
 /// `.env.*` files that are templates, not secrets.
 pub const SECRET_ALLOW: [&str; 3] = [".env.example", ".env.sample", ".env.template"];
@@ -44,7 +43,7 @@ pub const SECRET_SUFFIXES: [&str; 9] = [
     ".keyring",
 ];
 
-/// rpctl's `_SECRET_STEM` as text, for a server's `find -iregex`
+/// Python's `_SECRET_STEM` as text, for a server's `find -iregex`
 /// ([`crate::remote::secret_find`]); [`secret_stem`] is the same rule here.
 pub const SECRET_STEM_PATTERN: &str = r"(.*[-_.])?secrets?\.(json|ya?ml|toml|ini|txt|enc|conf|cfg)";
 
@@ -78,11 +77,11 @@ pub fn is_secret_name(name: &str) -> bool {
     secret_name_reason(name).is_some()
 }
 
-/// rpctl's `(.*[-_.])?secrets?\.(json|ya?ml|toml|ini|txt|enc|conf|cfg)$`,
-/// matched from the start with re.DOTALL since rpctl 5f2e731: a `secret`
-/// or `secrets` stem, alone or after a `-`, `_` or `.` (anything before it,
-/// newlines included), then a data extension. Python's `$` also matches
-/// before a final newline, so one is allowed (a name may hold one).
+/// `(.*[-_.])?secrets?\.(json|ya?ml|toml|ini|txt|enc|conf|cfg)$`, matched from
+/// the start with re.DOTALL: a `secret` or `secrets` stem, alone or after a
+/// `-`, `_` or `.` (anything before it, newlines included), then a data
+/// extension. Python's `$` also matches before a final newline, so one is
+/// allowed (a name may hold one).
 fn secret_stem(low: &str) -> bool {
     let low = low.strip_suffix('\n').unwrap_or(low);
     let Some((stem, ext)) = low.rsplit_once('.') else {

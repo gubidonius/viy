@@ -10,17 +10,17 @@
 //! name, and runs the same function as that subcommand
 //! ([`pods::work`], [`shutdown::arrange`]) in the background: what it says
 //! becomes notices, its clock the footer's progress, its questions question
-//! boxes (rpctl's failover questions unchanged). Ctrl-C with no turn
+//! boxes. Ctrl-C with no turn
 //! running stops the commands as Ctrl-C stops them in a terminal (`up`
 //! records the boot first); `/down` during this chat's `/up` stops that up
 //! in-process first, since the lock is this process's (WP 2.7). What needs
 //! a terminal of its own stays a subcommand: `/reap --install`, `/shutdown
 //! --foreground`; `/tunnel` without a flag runs in the background.
 //!
-//! A ready pod is one whose vLLM answers `/health` (200, or 401 as `viy
-//! status` takes it), at the address `viy chat` would use: pod.json's pod
-//! through the tunnel or RunPod's proxy. A given `--url` (or
-//! VLLM_BASE_URL) is always taken to answer, as rp's chat takes it.
+//! A ready pod is one whose vLLM answers `/health` (200, or 401 as `viy status`
+//! takes it), at the address `viy chat` would use: pod.json's pod through the
+//! tunnel or RunPod's proxy. A given `--url` (or VLLM_BASE_URL) is always taken
+//! to answer.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -387,11 +387,10 @@ impl PodServer {
         Some((limits.ttl + limits.grace - (now - last)).max(0.0) as u64)
     }
 
-    /// Looks at the pod and sends its status if it changed, or if it was
-    /// last sent a while ago; counts the spend of a pod that bills. The
-    /// first time the pod is ready, says rp chat's warnings before it
-    /// opens on a server (resolve_base_url's preflight), which a given
-    /// address skips there too.
+    /// Looks at the pod and sends its status if it changed, or if it was last
+    /// sent a while ago; counts the spend of a pod that bills. The first time
+    /// the pod is ready, says the chat's warnings before it opens on a server
+    /// (resolve_base_url's preflight), which a given address skips there too.
     async fn look(&self, ctx: &TurnContext) {
         let mut status = self.status().await;
         if status.state == PodState::Ready

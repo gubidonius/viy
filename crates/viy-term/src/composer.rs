@@ -3,14 +3,13 @@
 //! editor keymap, `keymap.rs`), the history, slash completion, and Codex's
 //! paste-burst guard (`paste_burst.rs`).
 //!
-//! What rp's readline did: Enter sends; Ctrl-J, Alt-Enter and a line ending
-//! in `\` insert a newline (rpctl kb f087); a bracketed paste arrives as one
-//! block whose newlines never send (`test_paste.py`); a sent line is
-//! trimmed, as rp's `_read_input(...).strip()`; Shift+Tab steps the chat
-//! mode. Shift+Enter inserts a newline too, as Codex's, where the terminal
-//! tells it from Enter (kb d153). A terminal without bracketed paste types a paste as keys: Enter
-//! within 120 ms of a burst of keys under 8 ms apart is a newline, not a
-//! send (Codex's direct-insert path; no person types that fast).
+//! Enter sends; Ctrl-J, Alt-Enter and a line ending in `\` insert a newline; a
+//! bracketed paste arrives as one block whose newlines never send; a sent line
+//! is trimmed; Shift+Tab steps the chat mode. Shift+Enter inserts a newline
+//! too, as Codex's, where the terminal tells it from Enter (kb d153). A
+//! terminal without bracketed paste types a paste as keys: Enter within 120 ms
+//! of a burst of keys under 8 ms apart is a newline, not a send (Codex's
+//! direct-insert path; no person types that fast).
 //!
 //! Shell mode (kb d149), as Codex's: a `!` typed into the empty box is not
 //! text but the mode, shown in the prompt; a second makes it `!!`, whose
@@ -617,9 +616,9 @@ impl Composer {
         self.shell_typed = None;
     }
 
-    /// The input, trimmed, to send; nothing when it is blank. It goes into
-    /// the history; a history file that cannot be written loses the entry,
-    /// never the message (rp ignores the same failure).
+    /// The input, trimmed, to send; nothing when it is blank. It goes into the
+    /// history; a history file that cannot be written loses the entry, never
+    /// the message.
     fn submit(&mut self) -> Action {
         let text = self.area.text().trim().to_string();
         let images = self.images();

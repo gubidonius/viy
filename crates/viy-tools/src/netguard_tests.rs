@@ -1,7 +1,7 @@
-//! rpctl's ParseTests, AddressTests and OutboundSecretTests
-//! (test_netaccess.py), netguard's host rules fuzzed against rpctl's over
-//! every special-purpose range of Python 3.10.12's tables (kb d018), and
-//! its URL rules, redirect joins and secret check against rpctl's.
+//! URL parsing, addresses and the outbound secret check, netguard's host rules
+//! fuzzed against their recorded answers over every special-purpose range of
+//! Python 3.10.12's tables (kb d018), and its URL rules, redirect joins and
+//! secret check against the recording.
 
 use std::net::IpAddr;
 
@@ -91,15 +91,15 @@ fn messages_name_the_address_as_rpctl_prints_it() {
 
 #[test]
 fn a_scoped_literal_is_a_name_and_refused() {
-    // rpctl reads `2606:4700::1%x` as a public address; viy refuses it.
+    // Python reads `2606:4700::1%x` as a public address; viy refuses it.
     assert!(check_host("2606:4700::1%x").is_err());
     assert_eq!(check_host("2606:4700::ABCD").unwrap(), "2606:4700::abcd");
 }
 
 // ------------------------------------------------------------------- oracle
 
-/// Addresses at the edges and inside every range of Python 3.10.12's
-/// tables, as IPv4 and in each IPv6 wrapping rp unwraps.
+/// Addresses at the edges and inside every range of Python 3.10.12's tables, as
+/// IPv4 and in each IPv6 wrapping that is unwrapped.
 fn edge_addresses(g: &mut viy_testkit::fuzz::Gen) -> Vec<String> {
     let mut v4: Vec<u32> = vec![0, 1, u32::MAX, 0x6440_0000, 0x6480_0000, 0x643f_ffff];
     let ranges4 = PRIVATE4.iter().chain(&PRIVATE4_EXCEPTIONS).copied().chain([
@@ -154,9 +154,9 @@ fn edge_addresses(g: &mut viy_testkit::fuzz::Gen) -> Vec<String> {
     out
 }
 
-/// `address_problem` and `check_host` against rpctl's, over the edges of
-/// every range and over generated spellings (ASCII: non-ASCII names are
-/// UTS 46 here, flags F53).
+/// `address_problem` and `check_host` against the recording, over the edges of
+/// every range and over generated spellings (ASCII: non-ASCII names are UTS 46
+/// here, flags F53).
 #[test]
 fn host_rules_match_rpctl() {
     use serde_json::json;
@@ -232,7 +232,7 @@ fn host_rules_match_rpctl() {
             .call("netguard.check_host", json!([text]), json!({}))
             .unwrap()
             .outcome;
-        // A scope id: rpctl reads an address, viy a name it refuses.
+        // A scope id: Python reads an address, viy a name it refuses.
         if text.contains('%') && parse_ip(text.split('%').next().unwrap_or_default()).is_some() {
             assert!(
                 matches!(mine, Outcome::Raised { .. }),
@@ -289,8 +289,7 @@ fn normalises() {
     assert_eq!(parse("http://example.com:0/").unwrap().port, 80);
 }
 
-// rpctl's test_a_trailing_unicode_full_stop_is_refused_before_any_lookup
-// (flags F54, fixed in rpctl 728277d).
+// A trailing Unicode full stop is refused before any lookup (flags F54).
 #[test]
 fn a_trailing_unicode_full_stop_is_refused_before_any_lookup() {
     for url in [
@@ -363,10 +362,10 @@ fn redirects_join_as_rpctl() {
     }
 }
 
-/// ASCII names with full-width and ideographic full stops, inside or at
-/// the end, against rpctl's `check_host` and the proxy's `canonical_host`:
-/// UTS 46 and rpctl's IDNA 2003 map these stops alike, so the answers are
-/// equal (flags F54).
+/// ASCII names with full-width and ideographic full stops, inside or at the
+/// end, against the recorded `check_host` and the proxy's `canonical_host`: UTS
+/// 46 and Python's IDNA 2003 map these stops alike, so the answers are equal
+/// (flags F54).
 #[test]
 fn full_stops_match_rpctl() {
     use serde_json::json;
@@ -425,7 +424,7 @@ fn full_stops_match_rpctl() {
     }
 }
 
-/// rpctl's answer, or the refusal it raised.
+/// The recorded answer, or the refusal raised.
 fn as_outcome(
     r: Result<impl Into<serde_json::Value>, String>,
     kind: &str,
@@ -440,11 +439,10 @@ fn as_outcome(
     }
 }
 
-/// URL pieces for the parse and redirect fuzz: schemes, hosts of every
-/// kind, ports in and out of range, userinfo, brackets, paths, the
-/// characters rpctl refuses, and NFKC and full-stop spellings. Host
-/// names are ASCII, as UTS 46 and rpctl's IDNA 2003 differ on others
-/// (flags F53).
+/// URL pieces for the parse and redirect fuzz: schemes, hosts of every kind,
+/// ports in and out of range, userinfo, brackets, paths, the characters the
+/// recording refuses, and NFKC and full-stop spellings. Host names are ASCII,
+/// as UTS 46 and Python's IDNA 2003 differ on others (flags F53).
 const URL_PIECES: &[&str] = &[
     "http",
     "https",
@@ -511,7 +509,7 @@ const URL_PIECES: &[&str] = &[
     "é",
 ];
 
-/// `parse` against rpctl's over generated URLs.
+/// `parse` against the recording over generated URLs.
 #[test]
 fn parse_matches_rpctl() {
     use serde_json::json;
@@ -616,7 +614,7 @@ fn parse_matches_rpctl() {
             .call("netguard.parse", json!([url]), json!({}))
             .unwrap()
             .outcome;
-        // A scope id: rpctl reads an address, viy a name it refuses.
+        // A scope id: Python reads an address, viy a name it refuses.
         if url.contains('%') && url.contains('[') && theirs != mine {
             assert!(
                 matches!(mine, viy_testkit::oracle::Outcome::Raised { .. }),
@@ -633,7 +631,7 @@ fn parse_matches_rpctl() {
     assert!(ok * 20 > 20000, "too few URLs accepted: {ok}");
 }
 
-/// The next URL of a redirect against rpctl's, from parsed URLs and
+/// The next URL of a redirect against the recording, from parsed URLs and
 /// Location values.
 #[test]
 fn redirects_match_rpctl() {
@@ -691,7 +689,7 @@ fn redirects_match_rpctl() {
     }
 }
 
-/// `outbound_secret` against rpctl's: the same answer, or viy refusing
+/// `outbound_secret` against the recording: the same answer, or viy refusing
 /// where an ASCII word boundary meets a non-ASCII character (kb d042).
 #[test]
 fn outbound_secret_matches_rpctl() {

@@ -1,22 +1,16 @@
-//! Running the model's tool calls (rpctl chat.py `_run_tool_calls`,
-//! `_parallel_ok`, `_call_one`, `_defuse`, `_dispatch_tool`,
-//! `_tool_run_shell`, `_approve_auto`'s hearing, `_report_quarantine`).
+//! Running the model's tool calls.
 //!
-//! Every call gets a result, in order: a tool that is off, or that viy
-//! does not have yet (ask_claude and find_tool until phase 7),
-//! answers rpctl's "is off" error, which rpctl gives when the tool is off.
-//! web_search and fetch_url run in [`super::web`]. Every result passes
+//! Every call gets a result, in order: a tool that is off answers an "is off"
+//! error. web_search and fetch_url run in [`super::web`]. Every result passes
 //! [`untrusted::neutralize`] before the model sees it.
 //!
-//! run_shell runs each command in the sandbox (`viy_tools::sandbox`) after
-//! the approval decision (`approve::decide`), moves out what a command
-//! made that runs code outside the sandbox, and reports the output. A
-//! network command's only way out is the egress proxy
-//! (`viy_tools::egress`): its policy is shown before the question and told
-//! to the reviewer, and what it reached and blocked comes back in the
-//! result. The model's own repository (sandboxgit.py) is not
-//! offered, as rpctl in a workspace where it does not apply; the toolbox
-//! and /ssh servers come with phases 7 and later.
+//! run_shell runs each command in the sandbox (`viy_tools::sandbox`) after the
+//! approval decision (`approve::decide`), moves out what a command made that
+//! runs code outside the sandbox, and reports the output. A network command's
+//! only way out is the egress proxy (`viy_tools::egress`): its policy is shown
+//! before the question and told to the reviewer, and what it reached and
+//! blocked comes back in the result. The model's own repository, the toolbox
+//! and the /ssh servers come from the chat's own modules.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -65,7 +59,7 @@ use crate::engine::TurnContext;
 use crate::files;
 use crate::stream::ToolCall;
 
-/// A command that runs git, for run_shell's `git_note` (rp's `\bgit\b`).
+/// A command that runs git, for run_shell's `git_note`.
 static GIT_WORD: LazyLock<Regex> = LazyLock::new(|| rx(r"\bgit\b"));
 
 /// A shell command's errors that the sandbox causes (kb d195): a write
@@ -91,8 +85,7 @@ static NET_ERROR: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// A tool that connected directly instead of through the egress proxy
-/// (rpctl's `_DIRECT_NET_ERROR`).
+/// A tool that connected directly instead of through the egress proxy.
 static DIRECT_NET_ERROR: LazyLock<Regex> = LazyLock::new(|| {
     rx(&format!(
         "{}|Couldn't connect to server|Connection refused|ECONNREFUSED|ENETUNREACH|connect: \
@@ -109,7 +102,7 @@ static NET_CMD: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// The start of rpctl's `_PAGE_FETCH`: a program that reads web pages.
+/// The start of the page-fetch pattern: a program that reads web pages.
 static PAGE_FETCHER: LazyLock<Regex> =
     LazyLock::new(|| rx(r"\b(curl|wget|lynx|w3m|urlopen|urllib\.request|requests\.get|httpx)\b"));
 static URL_START: LazyLock<Regex> = LazyLock::new(|| rx(r"https?://"));
@@ -121,9 +114,9 @@ fn rx(pattern: &str) -> Regex {
     }
 }
 
-/// rpctl's `_PAGE_FETCH`: a page-reading program, then within 2000
-/// characters an http(s) URL that is not the machine's own (the lookahead
-/// written as code).
+/// The page-fetch pattern: a page-reading program, then within 2000 characters
+/// an http(s) URL that is not the machine's own (the lookahead written as
+/// code).
 fn reads_a_page(cmd: &str) -> bool {
     PAGE_FETCHER.find_iter(cmd).any(|m| {
         let rest = &cmd[m.end()..];
@@ -152,9 +145,8 @@ pub(super) fn parse_args(raw: &str) -> Result<Map<String, Value>, Value> {
     }
 }
 
-/// Whether a call's arguments are a JSON object, which vLLM parses every
-/// past call's arguments into before rendering the template (rp's
-/// `_args_ok`).
+/// Whether a call's arguments are a JSON object, which vLLM parses every past
+/// call's arguments into before rendering the template.
 pub(crate) fn args_ok(raw: &str) -> bool {
     matches!(serde_json::from_str::<Value>(raw), Ok(Value::Object(_)))
 }
@@ -263,7 +255,7 @@ pub(crate) const ESCALATED: &str = "require_escalated";
 /// all of it, so a longer one is refused rather than cut.
 pub(crate) const ESCALATED_SHOWN: usize = 4000;
 
-/// rp's `needs_network in (True, "true", "True", 1, "1")`.
+/// `needs_network` set: `true`, `"true"`, `"True"`, `1` or `"1"`.
 fn wants_network(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
@@ -284,10 +276,10 @@ fn status_of(result: &Value) -> ToolCallStatus {
     }
 }
 
-/// What the tool card's header shows for a call: the argument rp prints.
+/// What the tool card's header shows for a call: the argument it names.
 fn summary(name: &str, args: &Map<String, Value>) -> String {
     if name == "find_tool" {
-        // rp's `[find_tool]` line: the name, else the query, else "all"
+        // The `[find_tool]` line: the name, else the query, else "all"
         return untrusted::terminal_safe(&crate::toolbox::find_what(args), Some(80));
     }
     if name == "load_skill" {
@@ -334,7 +326,7 @@ impl Hearing for ChatHearing<'_> {
         self.ctx.ask(&question)
     }
 
-    /// rpctl's review, and a second one with the user's doctrines when
+    /// The built-in review, and a second one with the user's doctrines when
     /// there are any; the stricter holds. They are read only now, when a
     /// command reaches the reviewer, off the engine's thread.
     fn review(&mut self) -> Pending<'_, Verdict> {
@@ -431,8 +423,8 @@ impl Chat {
         self.places.config_dir.join(approve::RULES_FILE)
     }
 
-    /// `Ok` when run_shell can sandbox here, else why not (rp's
-    /// `_auto_ready`); bwrap is probed once per chat.
+    /// `Ok` when run_shell can sandbox here, else why not; bwrap is probed once
+    /// per chat.
     pub(crate) async fn auto_ready(&mut self) -> Result<(), String> {
         if self.sandbox_check.is_none() {
             self.sandbox_check = Some(sandbox::available(&self.sandbox_host()).await);
@@ -519,9 +511,9 @@ impl Chat {
         self.host_view = Some(Arc::new(scanned));
     }
 
-    /// The last three things the user asked, for the reviewer (rp's
-    /// `_recent_user_requests`). A `!` command's record is not something
-    /// the user asked: its output could argue for any command (kb d149).
+    /// The last three things the user asked, for the reviewer. A `!` command's
+    /// record is not something the user asked: its output could argue for any
+    /// command (kb d149).
     pub(crate) fn recent_user_requests(&self) -> Vec<String> {
         let text = |c: &Value| crate::shell::typed_parts(c).join(" ");
         let reqs: Vec<String> = self
@@ -535,8 +527,7 @@ impl Chat {
         reqs[reqs.len().saturating_sub(3)..].to_vec()
     }
 
-    /// One refusal more in a row; three stop the turn (rp's
-    /// `_count_denial`).
+    /// One refusal more in a row; three stop the turn.
     pub(crate) fn count_denial(&mut self) {
         self.denials += 1;
         if self.denials >= approve::MAX_CONSECUTIVE_DENIALS {
@@ -544,10 +535,9 @@ impl Chat {
         }
     }
 
-    /// The results of one round's calls, in order (rp's `_run_tool_calls`):
-    /// a batch that only reads (`_parallel_ok`) side by side, the rest one
-    /// by one. Each result is shown to the turn monitor, which may add a
-    /// note when the model repeats itself.
+    /// The results of one round's calls, in order: a batch that only reads
+    /// (`parallel_ok`) side by side, the rest one by one. Each result is shown
+    /// to the turn monitor, which may add a note when the model repeats itself.
     pub(crate) async fn run_tool_calls(
         &mut self,
         ctx: &TurnContext,
@@ -578,22 +568,20 @@ impl Chat {
             .collect()
     }
 
-    /// Whether a batch runs side by side (rp's `_parallel_ok`): two or more
-    /// calls, every one of them only reading. rp also kept a batch serial
-    /// when a call would ask (a secret file, a fetch), since its threads
-    /// cannot ask; viy queues those questions instead (kb d181).
+    /// Whether a batch runs side by side: two or more calls, every one of them
+    /// only reading. A call that would ask (a secret file, a fetch) does not
+    /// keep the batch serial: its question is queued (kb d181).
     pub(crate) fn parallel_ok(&self, calls: &[ToolCall]) -> bool {
         self.parallel_tools && calls.len() >= 2 && calls.iter().all(|c| parallel_safe(&c.name))
     }
 
-    /// A read-only batch side by side (rp's thread pool): the file tools on
-    /// blocking threads, their results and what they read taken in call
-    /// order. A call that would ask (a secret file, a fetch that asks) and
-    /// the web calls run one by one afterwards, in call order, so their
-    /// questions come one at a time, oldest first (kb d181). Once the turn
-    /// is stopped (a third refusal), every later call's result is "not run",
-    /// a read that ran in the batch included, as one by one it would not
-    /// have run.
+    /// A read-only batch side by side: the file tools on blocking threads,
+    /// their results and what they read taken in call order. A call that would
+    /// ask (a secret file, a fetch that asks) and the web calls run one by one
+    /// afterwards, in call order, so their questions come one at a time, oldest
+    /// first (kb d181). Once the turn is stopped (a third refusal), every later
+    /// call's result is "not run", a read that ran in the batch included, as
+    /// one by one it would not have run.
     pub(crate) async fn run_parallel(
         &mut self,
         ctx: &TurnContext,
@@ -665,8 +653,8 @@ impl Chat {
         out
     }
 
-    /// One call's result and its seconds (rp's `_call_one`): not run once
-    /// the turn is stopped, else run and defused.
+    /// One call's result and its seconds: not run once the turn is stopped,
+    /// else run and defused.
     async fn call_one(&mut self, ctx: &TurnContext, c: &ToolCall) -> (String, f64) {
         if self.abort_turn.is_some() {
             // Every call still needs a result or the history is malformed.
@@ -710,10 +698,9 @@ impl Chat {
         self.defuse(ctx, &c.name, payload)
     }
 
-    /// Every tool result passes here: text spelling a chat-control token
-    /// would become that token and could end the tool result early or
-    /// forge a turn, so those spellings are swapped for look-alikes (rp's
-    /// `_defuse`).
+    /// Every tool result passes here: text spelling a chat-control token would
+    /// become that token and could end the tool result early or forge a turn,
+    /// so those spellings are swapped for look-alikes.
     pub(crate) fn defuse(&self, ctx: &TurnContext, name: &str, payload: String) -> String {
         let (payload, n) = untrusted::neutralize(&payload);
         if n == 0 {
@@ -746,7 +733,7 @@ impl Chat {
         payload
     }
 
-    /// Routes one call to its tool (rp's `_dispatch_tool`).
+    /// Routes one call to its tool.
     pub(crate) async fn dispatch(&mut self, ctx: &TurnContext, c: &ToolCall) -> (Value, Card) {
         let off = |name: &str| {
             (
@@ -800,7 +787,7 @@ impl Chat {
                             self.files.read_file(&args, ctx).await
                         };
                         // A declined protected write or secret read counts
-                        // toward the three refusals, as rp's `_guard_path`.
+                        // toward the three refusals.
                         if out.refused {
                             self.count_denial();
                         }
@@ -817,7 +804,7 @@ impl Chat {
         }
     }
 
-    /// rp's `_tool_run_shell`.
+    /// run_shell: the approval, the sandbox, what is moved out, and the result.
     pub(crate) async fn run_shell(
         &mut self,
         ctx: &TurnContext,
@@ -834,7 +821,7 @@ impl Chat {
             return (json!({"error": "no command given"}), Card::default());
         }
         let ws = self.places.workspace.clone();
-        // before the lent-host branch too: ssh runs in the workspace (rp mkdirs first)
+        // before the lent-host branch too: ssh runs in the workspace, made first
         let _ = std::fs::create_dir_all(&ws);
         // A command for a server lent with /ssh runs there, by the client's
         // own ssh; another use of a lent host does not run at all.
@@ -1255,9 +1242,9 @@ impl Chat {
         }
         let changed = self.changed_files_run(cmd).await;
         let taint = self.web_taint.clone();
-        // It runs on the host: a delete in /tmp is the host's (rp's rule:
-        // the sandbox's workspace only for a sandboxed command). A delete git
-        // can undo is none (kb d197).
+        // It runs on the host: a delete in /tmp is the host's (the sandbox's
+        // workspace only for a sandboxed command). A delete git can undo is
+        // none (kb d197).
         let destructive = match approve::destructive_reason(cmd, None) {
             Some(_) if self.recoverable(&ws, cmd).await => None,
             other => other,
@@ -1329,8 +1316,8 @@ impl Chat {
             // network (kb d195: never the reviewer; of the chat modes only
             // yolo, the user's own choice, kb d200).
             q.always_waits = true;
-            // Never for a destructive command (rp's rule for "always"), nor
-            // one that runs code it does not name (kb d198).
+            // Never for a destructive command, nor one that runs code it does
+            // not name (kb d198).
             q.this_chat = chat_ok;
             q.reason.push(line(
                 NoticeLevel::Warn,
@@ -1505,7 +1492,7 @@ impl Chat {
         )
     }
 
-    /// The workspace as the project sees it (rp's `_ws_rel_root`).
+    /// The workspace as the project sees it.
     fn ws_rel_root(&self) -> String {
         match self.places.workspace.strip_prefix(&self.places.project_dir) {
             Ok(rel) if rel.as_os_str().is_empty() => "./".into(),
@@ -1514,7 +1501,7 @@ impl Chat {
         }
     }
 
-    /// `/tools [on|off]` (rp's `_cmd_tools`).
+    /// `/tools [on|off]`.
     pub(crate) async fn tools_command(&mut self, ctx: &TurnContext, arg: &str) {
         let info = |text: String| notice(ctx, NoticeLevel::Info, "tools", text);
         let sub = arg
@@ -1609,9 +1596,8 @@ impl Chat {
     }
 }
 
-/// A command run on the host after the user said yes (rp's `run_process`
-/// without `reap_group`): its own group, killed on timeout; what it leaves
-/// running in the background outlives it.
+/// A command run on the host after the user said yes: its own group, killed on
+/// timeout; what it leaves running in the background outlives it.
 async fn run_unsandboxed(
     argv: &[OsString],
     ws: &Path,
@@ -1635,8 +1621,8 @@ async fn run_unsandboxed(
     })
 }
 
-/// Shows the proxy's `[net]` lines, traces its events and gives the
-/// result's `network` entry with its hints (rp's `_report_egress`).
+/// Shows the proxy's `[net]` lines, traces its events and gives the result's
+/// `network` entry with its hints.
 pub(crate) fn report_egress(
     ctx: &TurnContext,
     tracer: &crate::trace::Tracer,
@@ -1682,9 +1668,8 @@ pub(crate) fn report_egress(
     rep
 }
 
-/// Whether a tool only reads, so a batch of such calls can run side by
-/// side: rp's `PARALLEL_SAFE` (`build::PARALLEL_SAFE`, checked against
-/// rpctl's list) and viy's own load_skill (kb d184).
+/// Whether a tool only reads, so a batch of such calls can run side by side:
+/// `build::PARALLEL_SAFE` and viy's own load_skill (kb d184).
 pub(crate) fn parallel_safe(name: &str) -> bool {
     build::PARALLEL_SAFE.contains(&name) || name == "load_skill"
 }

@@ -1,6 +1,5 @@
-//! rpctl's test_idle.py (the reap decision and the activity stamp), and
-//! `viy reap` and `viy reap --install` against a scripted RunPod and
-//! systemctl, on paused time.
+//! The reap decision and the activity stamp, and `viy reap` and `viy reap
+//! --install` against a scripted RunPod and systemctl, on paused time.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -191,7 +190,7 @@ fn reap_state_is_kept_per_pod() {
         r#"{"pod_id":"p1","first_seen":1.5,"warned_for":2.0}"#
     );
     assert_eq!(Seen::load(&paths, "p1", 5.0), seen(1.5, Some(2.0)));
-    // rp's own spelling reads the same; another pod's starts afresh.
+    // The old spelling reads the same; another pod's starts afresh.
     std::fs::write(
         paths.reap_state_file(),
         r#"{"pod_id": "p1", "first_seen": 1784194200.0}"#,
@@ -897,10 +896,10 @@ async fn rps_timer_stays_when_systemctl_fails() {
 
 // --------------------------------------------------------------- the oracle
 
-/// rpctl's `idle.decide` and `idle.limits` against viy's on generated
-/// cases (its answers recorded, kb d226): the same verdict and
-/// reason for every one, so reap is never less strict than rp's; viy's
-/// stop stands for rp's down, and a stopped pod is viy's own (kb d177).
+/// The reap decision and limits against their recorded answers (kb d226) on
+/// generated cases: the same verdict and reason for every one, so reap is never
+/// less strict than the recording; viy's stop stands for its down, and a
+/// stopped pod is viy's own (kb d177).
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -983,12 +982,12 @@ mod oracle {
                 json!([now, "p1", desired, activity, seen, ttl, grace, max]),
             );
             if desired == "EXITED" {
-                // viy leaves a stopped pod alone where rp terminates it
-                // (kb d177): it bills nothing but its volume.
+                // viy leaves a stopped pod alone (kb d177): it bills nothing
+                // but its volume.
                 assert_eq!(ours, (None, "the pod is stopped".to_string()));
                 continue;
             }
-            // viy stops where rp terminates: both end GPU billing (d177).
+            // viy stops rather than terminates: both end GPU billing (d177).
             let verdict = match ours.0 {
                 Some(Verdict::Stop) => json!("down"),
                 Some(Verdict::Warn) => json!("warn"),
@@ -1272,7 +1271,7 @@ async fn only_the_recorded_primary_is_ever_deleted() {
     }
 }
 
-/// viy's backups go after 7 days unused (rp's 30, kb d178).
+/// viy's backups go after 7 days unused (kb d178).
 #[tokio::test(start_paused = true)]
 async fn a_backup_goes_after_a_week() {
     let backup = json!({"id": "vol333", "name": "qwen38-weights-backup", "size": 100,

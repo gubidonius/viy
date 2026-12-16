@@ -182,16 +182,17 @@ fn with(keys: &Value) -> Config {
     cfg
 }
 
-/// rpctl's text with viy's commands in it.
+/// The recorded text with viy's commands in it.
 fn as_viy(text: &str) -> String {
     text.replace("rp logs", "viy logs")
         .replace("rp reap", "viy reap")
         .replace("rp down", "viy down")
-        // rp's notice predates the watchdog's stop (kb d177).
+        // The recorded notice predates the watchdog's stop (kb d177).
         .replace("the pod terminates itself", "the pod stops itself")
 }
 
-/// pod._redact_log, _startup_progress and _report_watchdog, case by case.
+/// The boot log's masking, the startup progress and the watchdog's report
+/// against the recording, case by case.
 #[tokio::test]
 async fn summaries_and_masks_are_rpctls() {
     let fixture = fixtures::load("pod/bootreport").unwrap();
@@ -222,8 +223,8 @@ async fn summaries_and_masks_are_rpctls() {
                     case["require_ssh"].as_bool().unwrap(),
                 );
                 for (i, after) in case["after"].as_array().unwrap().iter().enumerate() {
-                    // rpctl's summary is fetched on its first call, again
-                    // only once 20 s have passed; one fetch each here.
+                    // The recording fetched the summary on its first call,
+                    // again only once 20 s had passed; one fetch each here.
                     if progress.summary().failure.is_none() {
                         progress.refresh().await;
                     }
@@ -348,13 +349,13 @@ async fn an_answer_counts_the_moment_it_comes() {
     .await
     .unwrap();
     assert_eq!(got, Some("up"));
-    // rpctl saw it on the next whole second, 2 s in, until 5a76e0e (kb f073).
+    // Seen at once, not on the next whole second, 2 s in (kb f073).
     assert_eq!(begun.elapsed(), Duration::from_millis(1250));
 }
 
-/// test_startup.py WaitWithClockTests (rpctl 5a76e0e): each probe's
-/// length in ms and the poll; when the probes start and the wait ends, in
-/// ms. The last probe answers; a timeout of 2 s with no answer ends at 2 s.
+/// Each probe's length in ms and the poll; when the probes start and the wait
+/// ends, in ms. The last probe answers; a timeout of 2 s with no answer ends at
+/// 2 s.
 #[tokio::test(start_paused = true)]
 async fn wait_with_clock_cases_are_rpctls() {
     for (takes, poll, starts_want, ended_want) in [
@@ -478,7 +479,7 @@ fn a_terminal_redraws_the_clock_and_a_log_gets_its_changes() {
     assert_eq!(log.close(), None);
 }
 
-// ------------------------------------------------------- rpctl test_boot_budget.py
+// ------------------------------------------------------- the boot budget
 
 #[tokio::test]
 async fn log_fetch_never_delays_the_health_poll() {
@@ -502,7 +503,7 @@ async fn captured_logs_mask_secrets() {
     assert!(!redact_log(line, &cfg).contains("abcdefghijklmnop"));
 }
 
-// --------------------------------------------------------- rpctl test_startup.py
+// --------------------------------------------------------- startup
 
 #[tokio::test]
 async fn pod_ready_flag_follows_latest_boot() {
@@ -595,7 +596,7 @@ async fn logs_redact_credentials() {
     );
 }
 
-// ------------------------------------------------------- rpctl test_idle.py
+// ------------------------------------------------------- idle
 
 #[tokio::test]
 async fn the_watchdog_key_is_masked_in_saved_logs() {
@@ -920,8 +921,7 @@ async fn a_tunnel_only_pod_is_awaited_through_the_tunnel() {
     );
 }
 
-/// rpctl's test_deadline_shared_between_ssh_and_model: the wait for sshd
-/// and the wait for vLLM share one timeout.
+/// The wait for sshd and the wait for vLLM share one timeout.
 #[tokio::test]
 async fn deadline_shared_between_ssh_and_model() {
     let pod = Pod::new(2);
@@ -1545,12 +1545,12 @@ async fn a_rate_limited_wait_says_it_cannot_see_the_pod_not_the_last_stage() {
     );
 }
 
-/// Two boots of 2026-08-01 pulled the image for over 18 minutes; at
-/// rpctl's pace (sshd's mapping every 2 s, the log every 20 s) the wait
-/// spent the account's hourly quota of RunPod calls in about 20 minutes.
-/// Within the boot budget the pace is unchanged; past it the mapping is
-/// asked every 10 s and the log every 60 s, and a mapping that appears is
-/// still seen within 10 s (kb d141).
+/// Two boots of 2026-08-01 pulled the image for over 18 minutes; at the old
+/// pace (sshd's mapping every 2 s, the log every 20 s) the wait spent the
+/// account's hourly quota of RunPod calls in about 20 minutes. Within the boot
+/// budget the pace is unchanged; past it the mapping is asked every 10 s and
+/// the log every 60 s, and a mapping that appears is still seen within 10 s (kb
+/// d141).
 #[tokio::test(start_paused = true)]
 async fn past_the_boot_budget_the_wait_asks_runpod_less_often() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -1605,7 +1605,7 @@ async fn past_the_boot_budget_the_wait_asks_runpod_less_often() {
             .filter(|&&(at, l)| l == logs && (from..to).contains(&at))
             .count()
     };
-    // The first 180 s: every 2 s and every 20 s, as rpctl.
+    // The first 180 s: every 2 s and every 20 s.
     assert_eq!(count(false, 0, 180), 90);
     assert_eq!(count(true, 0, 180), 9);
     // The next 120 s: every 10 s and every 60 s.

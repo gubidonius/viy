@@ -1,11 +1,11 @@
 //! What the pod runs: the vLLM argument list, the boot script and the
-//! create-pod body, built as rpctl's boot.py builds them. They are the pod
-//! side (kb d003): the script must be byte for byte rpctl's, `startup.py`
-//! is embedded verbatim, and the `RPCTL_*` names and `/workspace/rpctl-cache`
-//! paths stay, since renaming them throws the compile-cache archives away
-//! (60-90 s per boot). The `pod/boot` fixture holds rpctl's output for the
-//! same configs, and the boot-budget guard (`boot_tests.rs`) freezes the
-//! foreground of the script and the vLLM flags (kb d004).
+//! create-pod body. They are the pod side, viy's own (kb d222): the script
+//! stays byte for byte as the `pod/boot` fixture recorded it for the same
+//! configs, `startup.py` is embedded verbatim, and the `RPCTL_*` names and
+//! `/workspace/rpctl-cache` paths stay, since renaming them throws the
+//! compile-cache archives away (60-90 s per boot). The boot-budget guard
+//! (`boot_tests.rs`) freezes the foreground of the script and the vLLM flags
+//! (kb d004).
 
 use serde_json::Value;
 use serde_json::json;
@@ -18,9 +18,9 @@ use viy_engine::pod::at;
 use viy_engine::pod::quote;
 use viy_provider::PodRequest;
 
-/// rpctl's `startup.py` at the pinned commit, unchanged: the boot script
-/// writes it to `/run/rpctl-startup.py`, which applies the boot-time
-/// patches in the vLLM process and keeps the compile caches.
+/// `startup.py`, embedded unchanged: the boot script writes it to
+/// `/run/rpctl-startup.py`, which applies the boot-time patches in the vLLM
+/// process and keeps the compile caches.
 pub const STARTUP_PY: &str = include_str!("../assets/startup.py");
 
 /// sshd's host key lives on the network volume, not in the container: the
@@ -95,8 +95,8 @@ pub fn build_vllm_args(cfg: &Config, api_key: &str, host: Option<&str>) -> Vec<S
     }
     // Off by default for this hybrid model; without it every request
     // re-prefills the whole history (134 s at 234k tokens on an A100, 2.7 s
-    // with a cache hit). 0 s steady-state boot cost, one 72 s recompile per
-    // GPU type (rpctl kb f046-f052).
+    // with a cache hit). 0 s steady-state boot cost, one 72 s recompile per GPU
+    // type.
     if cfg.get("PREFIX_CACHING").unwrap_or("1") == "1" {
         flag(&["--enable-prefix-caching"]);
     }
@@ -127,10 +127,10 @@ pub fn build_vllm_args(cfg: &Config, api_key: &str, host: Option<&str>) -> Vec<S
     a
 }
 
-/// The script the pod's `bash -c` runs: environment, sshd in the
-/// background, `startup.py` written out, the cache preparation, then vLLM
-/// through the startup helper, which applies rpctl's boot-time patches in
-/// the vLLM process itself and then runs vLLM's CLI.
+/// The script the pod's `bash -c` runs: environment, sshd in the background,
+/// `startup.py` written out, the cache preparation, then vLLM through the
+/// startup helper, which applies the boot-time patches in the vLLM process
+/// itself and then runs vLLM's CLI.
 pub fn build_boot_script(cfg: &Config, api_key: &str) -> String {
     let args: Vec<String> = build_vllm_args(cfg, api_key, None)
         .iter()
@@ -245,9 +245,9 @@ pub fn build_pod_request(
     pod::request(cfg, start, env, volume_id)
 }
 
-/// RunPod's create-pod body (REST `POST /pods`), keys in rpctl's order, for
-/// [`build_pod_request`]: rpctl's body byte for byte (the `pod/boot`
-/// fixture).
+/// RunPod's create-pod body (REST `POST /pods`), keys in their recorded order,
+/// for [`build_pod_request`]: byte for byte as the `pod/boot` fixture recorded
+/// it.
 pub fn build_pod_body(
     cfg: &Config,
     api_key: &str,

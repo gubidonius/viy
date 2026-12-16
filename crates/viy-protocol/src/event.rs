@@ -12,7 +12,7 @@ pub struct Event {
     pub msg: EventMsg,
 }
 
-/// The events of docs/ui-plan.md 8. Every message rp chat prints maps to one
+/// The events of docs/ui-plan.md 8. Every message the chat prints maps to one
 /// of them (docs/ui-coverage.md, WP 3.9).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -181,8 +181,8 @@ pub struct ToolCallOutputDeltaEvent {
 pub struct ToolCallEndEvent {
     pub call_id: String,
     pub status: ToolCallStatus,
-    /// The result in a few words, as rp prints it after the call:
-    /// `exit 1`, `timed out`, `1234 bytes`, `12 entries`.
+    /// The result in a few words, as printed after the call: `exit 1`, `timed
+    /// out`, `1234 bytes`, `12 entries`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     pub duration_ms: u64,
@@ -255,9 +255,9 @@ fn estimated_by_default() -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeChangedEvent {
-    /// The mode's name (rpctl `modes.MODES`).
+    /// The mode's name.
     pub mode: String,
-    /// What the prompt shows for it (rp's label); empty shows nothing.
+    /// What the prompt shows for it; empty shows nothing.
     #[serde(default)]
     pub label: String,
 }
@@ -278,8 +278,8 @@ pub struct EffortChangedEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TitleChangedEvent {
-    /// The chat's name (rp's `_tab_label`): its title, else its first
-    /// message; empty while it has neither (a new chat).
+    /// The chat's name: its title, else its first message; empty while it has
+    /// neither (a new chat).
     pub title: String,
 }
 

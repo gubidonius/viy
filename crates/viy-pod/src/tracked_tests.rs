@@ -94,7 +94,7 @@ async fn resolve_and_base_url_do_what_rpctls_do() {
         assert_eq!(json!(sent), case["sent"], "{name}: requests");
         assert_eq!(json!(said), case["said"], "{name}: notices");
         match outcome {
-            // rpctl's pod as far as v2 still says it (kb d151), as the
+            // The recorded pod as far as v2 still says it (kb d151), as the
             // provider seam reads it.
             Ok(Picked::Pod(pod)) => {
                 let ok = as_v2_tells_it(&case["ok"]);
@@ -146,7 +146,7 @@ fn the_warning_names_every_pod_and_the_one_taken() {
     );
 }
 
-/// rpctl stops with a KeyError on these answers, so the fixture cannot
+/// The recording stops with a KeyError on these answers, so the fixture cannot
 /// hold them (d054).
 #[tokio::test]
 async fn an_answer_without_an_id_never_clears_the_cache() {
@@ -202,8 +202,7 @@ fn the_tunnel_url_uses_the_local_port() {
     assert_eq!(local_url(&cfg), "http://127.0.0.1:18001");
 }
 
-/// rpctl test_regions.py AdoptTests: what `up` recorded when it created a
-/// pod belongs to that pod only (rpctl b642713).
+/// What `up` recorded when it created a pod belongs to that pod only.
 async fn adopt(get: Reply, list: Option<Value>) -> (Option<Pod>, PodState, Paths, ScratchDir) {
     let dir = ScratchDir::new("pod-tracked").unwrap();
     let paths = Paths::under(dir.path());
@@ -283,7 +282,7 @@ enum Picked {
     Url(Value),
 }
 
-/// A pod rpctl returned, as viy reads RunPod's v2 answer for it.
+/// A recorded pod, as viy reads RunPod's v2 answer for it.
 fn as_v2_tells_it(pod: &Value) -> Value {
     match pod {
         Value::Object(_) => crate::wire::pod(viy_testkit::runpod_v1::v2_pod(pod.clone())),

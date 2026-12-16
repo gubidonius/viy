@@ -1,19 +1,18 @@
-//! A page's HTML as the text a reader sees (rpctl webfetch.py `_Extractor`,
-//! `_tidy`, `extract_html`): Markdown-ish text without what a reader never
-//! sees (scripts, styles, templates, comments, hidden and aria-hidden
-//! elements, inline-hidden styles, screen-reader-only text, image alt
-//! text) or the page's furniture (nav, footer, aside, forms), only the
+//! A page's HTML as the text a reader sees: Markdown-ish text without what a
+//! reader never sees (scripts, styles, templates, comments, hidden and
+//! aria-hidden elements, inline-hidden styles, screen-reader-only text, image
+//! alt text) or the page's furniture (nav, footer, aside, forms), only the
 //! `<main>`/`<article>` when that holds real content, and links as `[n]`
 //! markers whose URLs are listed apart.
 //!
-//! The page is read with rpctl's tokenizer, Python's `HTMLParser`
-//! ([`pyhtml`](super::pyhtml)), and this is rpctl's extractor on it,
-//! stopping where rpctl's stops (a link `urljoin` refuses, a reference
-//! `int()` refuses): what it hides is what rpctl hides (kb d115, d116).
-//! Pages where rpctl shows text a browser hides (a self-closed
-//! `<div hidden/>`, an attribute given twice, a hidden element inside one
-//! an optional end tag ends early) are rpctl bugs, reported, to be fixed
-//! there first and then here.
+//! The page is read with Python's tokenizer, `HTMLParser`
+//! ([`pyhtml`](super::pyhtml)), and this is the recorded extractor on it,
+//! stopping where the recording stops (a link `urljoin` refuses, a reference
+//! `int()` refuses): what it hides is what the recording hides (kb d115, d116).
+//! Pages where the recording shows text a browser hides (a self-closed `<div
+//! hidden/>`, an attribute given twice, a hidden element inside one an optional
+//! end tag ends early) are known bugs, kept as recorded until they are fixed
+//! (kb d115).
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -95,11 +94,11 @@ fn optional_end(tag: &str) -> Option<&'static [&'static str]> {
         _ => return None,
     })
 }
-/// Python's `\s` (`[\s\x1c-\x1f]` here) in the patterns below, so a style
-/// rpctl reads as hidden is hidden here too. rpctl's `(?<![-\w])` before
+/// Python's `\s` (`[\s\x1c-\x1f]` here) in the patterns below, so a style the
+/// recording reads as hidden is hidden here too. The `(?<![-\w])` before
 /// `width` is `(^|[^-A-Za-z0-9_])`: ASCII word characters only, so any
-/// character Python's `\w` takes as a boundary is one here too. The value
-/// goes through [`fold`] first.
+/// character Python's `\w` takes as a boundary is one here too. The value goes
+/// through [`fold`] first.
 static HIDDEN_STYLE: LazyLock<Regex> = LazyLock::new(|| {
     rx(
         r"(?i)display[\s\x1c-\x1f]*:[\s\x1c-\x1f]*none|visibility[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(hidden|collapse)|opacity[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0(\.0+)?[\s\x1c-\x1f]*(;|$)|font-size[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0+(\.0+)?(px|em|rem|pt|%)?[\s\x1c-\x1f]*(;|$)|(left|top|text-indent)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*-\d{3,}|clip[\s\x1c-\x1f]*:[\s\x1c-\x1f]*rect\([\s\x1c-\x1f]*0|(^|[^-A-Za-z0-9_])(width|height|max-height|max-width)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0+(px)?[\s\x1c-\x1f]*(;|$)",
@@ -149,11 +148,10 @@ pub struct Extracted {
 }
 
 /// Python's `int()` takes at most this many decimal digits
-/// (`sys.get_int_max_str_digits()` on rpctl's 3.10.12).
+/// (`sys.get_int_max_str_digits()` on Python 3.10.12).
 pub(super) const INT_MAX_DIGITS: usize = 4300;
 
-/// The error rpctl's `int()` raises on a link marker past
-/// [`INT_MAX_DIGITS`].
+/// The error Python's `int()` raises on a link marker past [`INT_MAX_DIGITS`].
 pub(super) fn too_many_digits(digits: usize) -> String {
     format!(
         "Exceeds the limit ({INT_MAX_DIGITS}) for integer string conversion: value has \
@@ -161,10 +159,10 @@ pub(super) fn too_many_digits(digits: usize) -> String {
     )
 }
 
-/// The numbers of the `[n]` markers in `text`, or the error rpctl raises
-/// on one past Python's `int()` digit limit. ASCII digits only: Python's
-/// `\d` and `int()` also take other scripts' digits, which only a page's
-/// own text holds, and a marker left out keeps a link unlisted.
+/// The numbers of the `[n]` markers in `text`, or the error Python raises on
+/// one past Python's `int()` digit limit. ASCII digits only: Python's `\d` and
+/// `int()` also take other scripts' digits, which only a page's own text holds,
+/// and a marker left out keeps a link unlisted.
 pub(super) fn markers(text: &str) -> Result<Vec<usize>, String> {
     let mut out = Vec::new();
     for c in MARKER.captures_iter(text) {
@@ -178,7 +176,7 @@ pub(super) fn markers(text: &str) -> Result<Vec<usize>, String> {
     Ok(out)
 }
 
-/// `extract_html(html, base_url)`; an error where rpctl's raises out of it.
+/// `extract_html(html, base_url)`; an error where Python's raises out of it.
 pub fn extract(html: &str, base_url: &str) -> Result<Extracted, String> {
     let mut ex = Extractor::new(base_url);
     pyhtml::parse(html, |event| match event {
@@ -456,9 +454,9 @@ impl<'a> Extractor<'a> {
         }
     }
 
-    /// `_link`: the link's number, `None` for an anchor, a non-http(s)
-    /// URL or one longer than [`MAX_URL`]; a URL Python's `urljoin` or
-    /// `urldefrag` refuses stops the page, as rpctl's parser stops there.
+    /// `_link`: the link's number, `None` for an anchor, a non-http(s) URL or
+    /// one longer than [`MAX_URL`]; a URL Python's `urljoin` or `urldefrag`
+    /// refuses stops the page, as the recorded parser stops there.
     fn link(&mut self, href: &str) -> Result<Option<usize>, Stop> {
         let href = py_strip(href);
         if href.is_empty() || href.starts_with('#') {

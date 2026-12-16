@@ -1,6 +1,5 @@
-//! Context management (rpctl chat.py `_maybe_elide_tool_results`,
-//! `_elide_before`, `_apply_elision`, `_maybe_auto_compact`, `_compact` and
-//! its steps, `_cmd_autocompact`; rpctl kb d014).
+//! Context management: old tool output elided, the history compacted, and
+//! `/autocompact`.
 //!
 //! Compaction shrinks the history as cheaply as will do: first without the
 //! model, eliding the tool output of every turn but the newest when that
@@ -11,17 +10,15 @@
 //! once the summaries pass COMPACT_CONSOLIDATE_AT). Elision before each
 //! turn comes first of all:
 //!
-//! Tool output is most of a chat's history (75% in the author's saved chats,
-//! rpctl's comment; 81-93% of real chats, rpctl kb f101) and rarely needed
-//! once its turn is over: the model can run the tool again. Once the
-//! history passes TOOL_ELIDE_THRESHOLD of the prompt budget, the tool
-//! results and write_file contents of the turns before the last
-//! TOOL_ELIDE_KEEP_TURNS are replaced by a short note, in one batch per
-//! crossing (each change to old messages costs a prefix-cache miss from
-//! there on). The session log keeps the originals: the next checkpoint
-//! writes the new history as a `replace`. Codex keeps the same split: tool
-//! output is truncated in the live history, the rollout keeps it whole
-//! (core/src/context_manager/history.rs).
+//! Tool output is most of a chat's history (81-93% of real chats) and rarely
+//! needed once its turn is over: the model can run the tool again. Once the
+//! history passes TOOL_ELIDE_THRESHOLD of the prompt budget, the tool results
+//! and write_file contents of the turns before the last TOOL_ELIDE_KEEP_TURNS
+//! are replaced by a short note, in one batch per crossing (each change to old
+//! messages costs a prefix-cache miss from there on). The session log keeps the
+//! originals: the next checkpoint writes the new history as a `replace`. Codex
+//! keeps the same split: tool output is truncated in the live history, the
+//! rollout keeps it whole (core/src/context_manager/history.rs).
 //!
 //! The elision itself ([`elide_before`]) is a pure function of the
 //! history, so compaction (WP 6.2) can use it for its trim.
@@ -81,9 +78,9 @@ fn chars(s: &str) -> usize {
     s.chars().count()
 }
 
-/// `messages` with the tool results and write_file contents before index
-/// `cut` replaced by a note (rp's `_elide_before`). `call_path` is the
-/// write guard's key for a read_file or write_file call.
+/// `messages` with the tool results and write_file contents before index `cut`
+/// replaced by a note. `call_path` is the write guard's key for a read_file or
+/// write_file call.
 pub fn elide_before(
     messages: &[Value],
     cut: usize,
@@ -185,8 +182,8 @@ pub fn elide_before(
     }
 }
 
-/// TOOL_ELIDE_THRESHOLD and TOOL_ELIDE_KEEP_TURNS; both rpctl's defaults
-/// (0.6, 2) when either is not a number.
+/// TOOL_ELIDE_THRESHOLD and TOOL_ELIDE_KEEP_TURNS; the defaults (0.6, 2) when
+/// either is not a number.
 pub fn elide_settings(threshold: Option<&str>, keep: Option<&str>) -> (f64, usize) {
     let threshold = threshold.unwrap_or("0.6").trim().parse::<f64>();
     let keep = keep.unwrap_or("2").trim().parse::<usize>();
@@ -198,8 +195,7 @@ pub fn elide_settings(threshold: Option<&str>, keep: Option<&str>) -> (f64, usiz
 
 impl Chat {
     /// Before a turn: once the history with `content` passes the elision
-    /// threshold, elide the old tool output, and say so (rp's
-    /// `_maybe_elide_tool_results`).
+    /// threshold, elide the old tool output, and say so.
     pub(crate) fn maybe_elide_tool_results(&mut self, ctx: &TurnContext, content: &Value) {
         if self.messages.is_empty() || self.elide_threshold <= 0.0 {
             return;
@@ -246,11 +242,10 @@ impl Chat {
         );
     }
 
-    /// Takes the elided history (rp's `_apply_elision`). The write guard
-    /// trusts that a file read in this chat is known to the model; once
-    /// its contents are elided that is no longer true, so the model must
-    /// read it again before overwriting it, unless a turn still in full
-    /// read or wrote it.
+    /// Takes the elided history. The write guard trusts that a file read in
+    /// this chat is known to the model; once its contents are elided that is no
+    /// longer true, so the model must read it again before overwriting it,
+    /// unless a turn still in full read or wrote it.
     pub(crate) fn apply_elision(&mut self, el: Elision) {
         self.measured_prompt = None;
         self.messages = el.messages;
@@ -412,7 +407,7 @@ impl Mode {
     }
 }
 
-/// What one summary pass sends and replaces (rp's `_plan_summary`).
+/// What one summary pass sends and replaces.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     /// The earlier summary and acknowledgement, kept as the prefix.
@@ -485,7 +480,7 @@ impl From<Round> for Reply {
     }
 }
 
-/// The background summary in flight (rp's `_bg`).
+/// The background summary in flight.
 pub(crate) struct Background {
     plan: Plan,
     fp: Fingerprint,
@@ -543,9 +538,8 @@ impl Chat {
         out
     }
 
-    /// Before a turn that would not fit: compact first (rp's
-    /// `_maybe_auto_compact`), at a turn boundary, where the history is a
-    /// clean sequence of finished turns.
+    /// Before a turn that would not fit: compact first, at a turn boundary,
+    /// where the history is a clean sequence of finished turns.
     pub(crate) async fn maybe_auto_compact(&mut self, ctx: &TurnContext, content: &Value) {
         if !self.auto_compact || self.messages.is_empty() {
             return;
@@ -601,9 +595,9 @@ impl Chat {
         }
     }
 
-    /// Shrinks the history as cheaply as will do (rp's `_compact`). True
-    /// when the history was replaced. `arg` is `/compact`'s: `full` or any
-    /// focus skips the trim; `extra` is the message about to be sent.
+    /// Shrinks the history as cheaply as will do. True when the history was
+    /// replaced. `arg` is `/compact`'s: `full` or any focus skips the trim;
+    /// `extra` is the message about to be sent.
     pub(crate) async fn compact(
         &mut self,
         ctx: &TurnContext,
@@ -702,9 +696,9 @@ impl Chat {
             .is_some_and(|o| o.text.trim().is_empty() && o.finish.as_deref() != Some("length"))
             && schema_chars(&specs) > 0
         {
-            // With tool_choice "none" vLLM discards a tool call the model
-            // makes anyway, leaving an empty reply (rpctl kb f067). Once more
-            // without the tools in the prompt; that one misses the cache.
+            // With tool_choice "none" vLLM discards a tool call the model makes
+            // anyway, leaving an empty reply. Once more without the tools in
+            // the prompt; that one misses the cache.
             retried = true;
             t_req = tokio::time::Instant::now();
             out = self
@@ -870,9 +864,8 @@ impl Chat {
 
     // ---- step 1: no model ---------------------------------------------------
 
-    /// The elision of every turn but the newest, and the context fraction
-    /// it would leave with `extra` on top; `None` with nothing older to
-    /// elide (rp's `_trim_plan`).
+    /// The elision of every turn but the newest, and the context fraction it
+    /// would leave with `extra` on top; `None` with nothing older to elide.
     pub(crate) fn trim_plan(&self, extra: &[Value]) -> Option<(Elision, f64)> {
         let users: Vec<usize> = self
             .messages
@@ -935,11 +928,10 @@ impl Chat {
 
     // ---- step 3: the model pass -------------------------------------------------
 
-    /// What one summary pass sends and replaces, or `None` when nothing
-    /// follows the last summary (rp's `_plan_summary`). `merge` allows a pass
-    /// that rewrites every summary as one: only the background pass sets it,
-    /// as a merge barely shortens them and must never be what a message
-    /// waits for.
+    /// What one summary pass sends and replaces, or `None` when nothing follows
+    /// the last summary. `merge` allows a pass that rewrites every summary as
+    /// one: only the background pass sets it, as a merge barely shortens them
+    /// and must never be what a message waits for.
     pub fn plan_summary(&self, focus: Option<&str>, merge: bool) -> Option<Plan> {
         let msgs = &self.messages;
         let pinned: Vec<Value> = if is_summary_pair(msgs) {
@@ -1042,9 +1034,9 @@ impl Chat {
     }
 
     /// `chunk` minus its oldest turns until one pass fits, and how many
-    /// messages went (rp's `_fit_chunk`). Turns go whole; only a turn too
-    /// large on its own is cut message by message, never opening on a tool
-    /// result whose call was cut. `pinned` is never dropped.
+    /// messages went. Turns go whole; only a turn too large on its own is cut
+    /// message by message, never opening on a tool result whose call was cut.
+    /// `pinned` is never dropped.
     fn fit_chunk(
         &self,
         base: &[Value],
@@ -1085,8 +1077,7 @@ impl Chat {
         (chunk, dropped)
     }
 
-    /// Puts `summary` in place of the planned chunk; what follows it stays
-    /// (rp's `_apply_summary`).
+    /// Puts `summary` in place of the planned chunk; what follows it stays.
     pub(crate) fn apply_summary(&mut self, plan: &Plan, summary: &str) {
         let earlier = plan.pinned.first().and_then(|m| m["content"].as_str());
         let head = match earlier {
@@ -1148,8 +1139,8 @@ impl Chat {
 
     /// After a turn: summarize in the background what a compaction would
     /// summarize, so the summary is ready when the history reaches
-    /// AUTO_COMPACT_THRESHOLD (rp's `_maybe_start_background`). Starts at
-    /// COMPACT_BACKGROUND_AT, and only when trimming will not be enough.
+    /// AUTO_COMPACT_THRESHOLD. Starts at COMPACT_BACKGROUND_AT, and only when
+    /// trimming will not be enough.
     pub(crate) fn maybe_start_background(&mut self) {
         if !self.auto_compact
             || self.fractions.background_at <= 0.0
@@ -1214,9 +1205,8 @@ impl Chat {
         self.background = Some(Background { plan, fp, job });
     }
 
-    /// Applies the background summary if it still matches the history,
-    /// waiting for it when `wait`; true when the history changed (rp's
-    /// `_take_background`).
+    /// Applies the background summary if it still matches the history, waiting
+    /// for it when `wait`; true when the history changed.
     async fn take_background(&mut self, ctx: &TurnContext, wait: bool, auto: bool) -> bool {
         let Some(bg) = self.background.as_ref() else {
             return false;
@@ -1322,7 +1312,7 @@ impl Chat {
         self.compact(ctx, arg, false, &[]).await;
     }
 
-    /// `/autocompact on|off|<percent>` (rp's `_cmd_autocompact`).
+    /// `/autocompact on|off|<percent>`.
     pub(crate) fn autocompact_command(&mut self, ctx: &TurnContext, arg: &str) {
         let a = arg.trim().to_lowercase();
         let a = a.trim_end_matches('%');

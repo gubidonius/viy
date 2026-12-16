@@ -1,10 +1,10 @@
-//! `viy chat` itself under a pseudo-terminal (WP 3.13, kb d041): it opens
-//! with no pod and no RUNPOD_API_KEY, in a home of its own; Enter keeps
-//! the draft and says why; an rp up in another terminal holding the pod
-//! lock shows the pod booting; a pod brought up by another terminal (its
-//! pod.json, reached through the tunnel's local port, here the scripted
-//! model server) is noticed and the same line goes to it; on quit, where
-//! the chat was saved and rp's billing hint.
+//! `viy chat` itself under a pseudo-terminal (WP 3.13, kb d041): it opens with
+//! no pod and no RUNPOD_API_KEY, in a home of its own; Enter keeps the draft
+//! and says why; an rp up in another terminal holding the pod lock shows the
+//! pod booting; a pod brought up by another terminal (its pod.json, reached
+//! through the tunnel's local port, here the scripted model server) is noticed
+//! and the same line goes to it; on quit, where the chat was saved and the
+//! billing hint.
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
@@ -138,8 +138,8 @@ fn the_chat_opens_without_a_pod_keeps_the_draft_and_notices_one_brought_up() {
 }
 
 /// What `viy shutdown` and `/shutdown` do to an open chat when they fire:
-/// SIGTERM. The chat saves, ends its session log and gives the terminal
-/// back (rp chat's `_exit_on_signal`). Its log is in the test's own home.
+/// SIGTERM. The chat saves, ends its session log and gives the terminal back
+/// (on the signal). Its log is in the test's own home.
 #[test]
 fn sigterm_saves_and_closes_the_chat() {
     let mock = MockLlm::start(&json!({

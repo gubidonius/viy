@@ -1,5 +1,4 @@
-//! rpctl tests/test_toolbox.py CliTests::test_cli_entry_joins_words, and
-//! `viy toolbox`'s other ways in.
+//! The CLI entry joins words, and `viy toolbox`'s other ways in.
 
 use std::os::unix::fs::PermissionsExt;
 

@@ -1,13 +1,13 @@
-//! rpctl's answers, recorded: what the Python tool viy replaced returned for
+//! The recorded oracle answers: what the Python tool viy replaced returned for
 //! each call a test made of it, kept in
-//! `tests/fixtures/oracle/<crate>/<test>.json.gz` (kb d226). A test makes
-//! the same calls in the same order as when they were recorded (its inputs
-//! come from [`crate::fuzz::Gen`] at a fixed seed) and gets the recorded
-//! answer to each. A one-byte fingerprint of every call checks that the
-//! test still makes the recorded calls; when it does not, the recording no
-//! longer applies and the call fails.
+//! `tests/fixtures/oracle/<crate>/<test>.json.gz` (kb d226). A test makes the
+//! same calls in the same order as when they were recorded (its inputs come
+//! from [`crate::fuzz::Gen`] at a fixed seed) and gets the recorded answer to
+//! each. A one-byte fingerprint of every call checks that the test still makes
+//! the recorded calls; when it does not, the recording no longer applies and
+//! the call fails.
 //!
-//! Values are JSON as rpctl's side wrote them: tuples, bytes and paths
+//! Values are JSON as the Python side wrote them: tuples, bytes and paths
 //! tagged (`{"$tuple": [...]}`, `{"$bytes": "<base64>"}`, `{"$path": "..."}`)
 //! and anything else as `{"$repr": "..."}`.
 
@@ -28,8 +28,8 @@ use crate::repo::repo_root;
 pub enum Outcome {
     /// It returned this value.
     Returned(Value),
-    /// It raised; `kind` is the exception's class name (`SystemExit`
-    /// included, which rpctl uses for error messages).
+    /// It raised; `kind` is the exception's class name (`SystemExit` included,
+    /// which the Python tool used for error messages).
     Raised { kind: String, message: String },
 }
 
@@ -194,7 +194,7 @@ fn replace_dir(v: Value, dir: &Option<String>, inward: bool) -> Value {
     }
 }
 
-/// The reply's answer, as rpctl's side wrote it.
+/// The reply's answer, as the Python side wrote it.
 fn answer(func: &str, reply: &Value) -> io::Result<Answer> {
     let text = |key: &str| {
         reply
@@ -270,7 +270,7 @@ fn replace(v: Value, from: &str, to: &str) -> Value {
     }
 }
 
-/// A Python tuple, as rpctl's side tagged it.
+/// A Python tuple, as the Python side tagged it.
 pub fn tuple(items: Vec<Value>) -> Value {
     json!({ "$tuple": items })
 }

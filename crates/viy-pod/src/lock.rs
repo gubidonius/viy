@@ -1,11 +1,9 @@
 //! `pod.lock`, held for the whole of up, stop and down so two of them can't
-//! race into a duplicate pod or fight over the tunnel: rpctl's `_exclusive`,
-//! `_preempt`, `_read_holder`, `_claim` and reap's `_lock_free`. rp and viy
-//! take the same flock on the same file (kb d006), and the holder writes
-//! `<verb> <pid>` into it, so either tool can say who holds it. The kernel
-//! drops the lock when its holder exits, even on a crash or `kill -9`, so a
-//! stale file never blocks anything. Messages name the holder's tool from
-//! its command line (kb d050).
+//! race into a duplicate pod or fight over the tunnel. rp and viy take the same
+//! flock on the same file (kb d006), and the holder writes `<verb> <pid>` into
+//! it, so either tool can say who holds it. The kernel drops the lock when its
+//! holder exits, even on a crash or `kill -9`, so a stale file never blocks
+//! anything. Messages name the holder's tool from its command line (kb d050).
 //!
 //! The holder is a process: a chat that runs `/up` in the background
 //! (kb d041) holds the lock as the chat's pid, so its own `/down` needs a way
@@ -40,8 +38,8 @@ pub struct PodLock {
 /// Whoever holds the lock, as the file names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
-    /// rp or viy, from the holder's command line; `None` when it is
-    /// neither, which messages call rp, as rp itself would.
+    /// rp or viy, from the holder's command line; `None` when it is neither,
+    /// which messages call rp.
     pub tool: Option<Tool>,
     pub verb: String,
     pub pid: u32,
@@ -112,7 +110,7 @@ pub struct Preempted {
 }
 
 /// How long `down` tries for the lock, how often, and the SIGTERM grace each
-/// holder gets: rpctl's 15 s, 0.2 s and 3 s.
+/// holder gets: 15 s, 0.2 s and 3 s.
 const PREEMPT_DEADLINE: Duration = Duration::from_secs(15);
 const PREEMPT_POLL: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_secs(3);
@@ -202,9 +200,9 @@ fn preempt_within(
     }
 }
 
-/// One of rp's lock files (`pod.lock`, `pod.json.lock`), opened for reading
-/// and appending, created with its directory if missing, as rp's
-/// `open(path, "a+")`. Errors name the file.
+/// One of the lock files (`pod.lock`, `pod.json.lock`), opened for reading and
+/// appending (`a+`), created with its directory if missing. Errors name the
+/// file.
 pub(crate) fn open_lock_file(path: &Path) -> io::Result<File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| with_path(dir, e))?;
@@ -222,8 +220,8 @@ pub(crate) fn with_path(path: &Path, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
-/// `<verb> <pid>` from the lock file; `None` unless it is exactly that, with
-/// a pid other than 0 (rp's `if hpid`).
+/// `<verb> <pid>` from the lock file; `None` unless it is exactly that, with a
+/// pid other than 0.
 fn read_holder(file: &mut File) -> Option<Holder> {
     let mut text = String::new();
     file.seek(SeekFrom::Start(0)).ok()?;

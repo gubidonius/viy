@@ -1,5 +1,5 @@
-//! rpctl's ReasoningTests, BrokenToolArgsTests and TitleTests on the
-//! request bodies, and the message helpers.
+//! Reasoning, broken tool arguments and titles on the request bodies, and the
+//! message helpers.
 
 use pretty_assertions::assert_eq;
 

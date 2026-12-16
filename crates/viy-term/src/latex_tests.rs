@@ -2,7 +2,7 @@ use pretty_assertions::assert_eq;
 
 use super::latex;
 
-/// rpctl tests/test_markdown.py `test_latex`.
+/// LaTeX samples.
 #[test]
 fn rp_cases() {
     assert_eq!(latex(r"\alpha + \beta_{1}"), "α + β₁");
@@ -43,8 +43,7 @@ fn unknown_commands_lose_only_the_backslash() {
     assert_eq!(latex(r"\{x\}"), "{x}");
 }
 
-/// rp's regex finds no command after a final backslash and raises; viy
-/// shows it.
+/// A final backslash is shown as it is.
 #[test]
 fn a_final_backslash_is_shown() {
     assert_eq!(latex("x \\"), "x \\");

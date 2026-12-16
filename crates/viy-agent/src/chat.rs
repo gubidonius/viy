@@ -1,24 +1,21 @@
-//! The chat's turn: rpctl's `Chat.send` and `_send` (chat.py 2699-3058)
-//! for a chat whose tools cannot run yet, the background title
-//! (`_maybe_start_title`, `_apply_title`), the context accounting around it
-//! (`_context_state`, the calibration after a turn, `last_stats`) and the
-//! max-model-len discovery (`_discover_max_model_len`), done before the
-//! first request a ready server gets (kb d041). [`ChatTurns`] runs it for
-//! the engine. A chat given a session store always keeps its session log
-//! in line with the history, as Codex records every session (rpctl's
-//! `_checkpoint`; rp's CHAT_AUTOSAVE is not kept, kb d083): the user's
-//! message is on disk before the reply, and the turn when it ends, however
-//! it ends. Only `viy exec --ephemeral` runs a chat without one. `/new`,
+//! The chat's turn for a chat whose tools cannot run yet, the background title,
+//! the context accounting around it (the context state, the calibration after a
+//! turn, the turn's numbers) and the max-model-len discovery, done before the
+//! first request a ready server gets (kb d041). [`ChatTurns`] runs it for the
+//! engine. A chat given a session store always keeps its session log in line
+//! with the history, as Codex records every session (kb d083): the user's
+//! message is on disk before the reply, and the turn when it ends, however it
+//! ends. Only `viy exec --ephemeral` runs a chat without one. `/new`,
 //! `/resume`, `/fork` and `/rename` are its methods here, their commands in
 //! `commands`.
 //!
-//! A turn sends the system prompt, the history and the user's message; a
-//! reply without an answer (reasoning only, or a tool call) is asked for
-//! once more with [`NO_ANSWER_NOTICE`] and no tools, a reply cut at the
-//! token limit is not; the answer, or a bracketed placeholder, closes the
-//! turn, and the reasoning is dropped from the history (rpctl kb d008).
-//! A request that fails keeps only what had streamed; a turn interrupted
-//! keeps the user's message and what had streamed, marked `[interrupted]`.
+//! A turn sends the system prompt, the history and the user's message; a reply
+//! without an answer (reasoning only, or a tool call) is asked for once more
+//! with [`NO_ANSWER_NOTICE`] and no tools, a reply cut at the token limit is
+//! not; the answer, or a bracketed placeholder, closes the turn, and the
+//! reasoning is dropped from the history. A request that fails keeps only what
+//! had streamed; a turn interrupted keeps the user's message and what had
+//! streamed, marked `[interrupted]`.
 //!
 //! Old tool output is elided once the history passes TOOL_ELIDE_THRESHOLD,
 //! and a turn that would not fit compacts the history first ([`compact`]).
@@ -109,7 +106,7 @@ pub struct Places {
     /// The project folder (its `.viy`/`.rpctl` marker), for the file tools'
     /// root-file rules.
     pub project_dir: PathBuf,
-    /// Where the workspace locks live: rpctl's state folder, shared with rp.
+    /// Where the workspace locks live: `locks` under the pod state folder.
     pub locks_dir: PathBuf,
     /// Where quarantined paths go.
     pub quarantine_dir: PathBuf,
@@ -269,13 +266,13 @@ pub struct Chat {
     /// This chat's views of the machine (kb d195): scanned at its first
     /// sandboxed command, again in a new or resumed chat.
     pub(crate) host_view: Option<Arc<viy_tools::sandbox::HostView>>,
-    /// The program that hands a proxied sandbox's port over (rpctl's
+    /// The program that hands a proxied sandbox's port over (the Python
     /// launcher; tests put a failing one here).
     pub(crate) sandbox_launcher: viy_tools::sandbox::Launcher<'static>,
     /// What the next user message tells the model about the mounts.
     pub(crate) mount_note: Option<String>,
-    /// Why network commands need the user's yes: internet text, or files
-    /// from a mounted folder, in this chat (rp's `web_taint`).
+    /// Why network commands need the user's yes: internet text, or files from a
+    /// mounted folder, in this chat.
     pub(crate) web_taint: Option<String>,
     /// web_search's client, the pages read, and which URLs and hosts the
     /// user, a search or a page vouched for ([`web`]).
@@ -292,11 +289,10 @@ pub struct Chat {
     rounds_log: Option<std::fs::File>,
     /// TOOLBOX_ENABLED (`/toolbox on|off`).
     toolbox_on: bool,
-    /// The toolbox as this chat's system prompt shows it (rp's
-    /// `_toolbox_snap`), frozen until the next fresh, resumed or compacted
-    /// history: the system prompt heads every request, and a tool kept
-    /// mid-chat would otherwise re-prefill the whole history (134 s at
-    /// 234k tokens, rpctl kb f047). find_tool and run_shell read the live
+    /// The toolbox as this chat's system prompt shows it, frozen until the next
+    /// fresh, resumed or compacted history: the system prompt heads every
+    /// request, and a tool kept mid-chat would otherwise re-prefill the whole
+    /// history (134 s at 234k tokens). find_tool and run_shell read the live
     /// toolbox.
     toolbox_snap: Vec<crate::toolbox::Tool>,
     /// TOOLBOX_INDEX_MAX: the index's lines.
@@ -587,9 +583,9 @@ impl Chat {
             .and_then(|log| log.title().map(str::to_string))
     }
 
-    /// The chat's name for the tab title and the footer (rp's
-    /// `_tab_label`): its session's title, else its first user message,
-    /// `user` on a chat's first turn; empty while it has neither.
+    /// The chat's name for the tab title and the footer: its session's title,
+    /// else its first user message, `user` on a chat's first turn; empty while
+    /// it has neither.
     pub fn tab_label(&self, user: Option<&str>) -> String {
         if let Some(title) = self.title() {
             return title;
@@ -624,8 +620,8 @@ impl Chat {
         self.say_route_note(ctx);
         self.refresh_history_gauge(ctx);
         self.announce_label(ctx, None);
-        // A CHAT_MODE that names no mode starts normal (kb d200): say so,
-        // and what rp's auto-yes became.
+        // A CHAT_MODE that names no mode starts normal (kb d200): say so, and
+        // what the old auto-yes setting became.
         if let Some(name) = self
             .cfg
             .get("CHAT_MODE")
@@ -698,8 +694,8 @@ impl Chat {
         self.system = system;
     }
 
-    /// Ends the session with `reason` when the chat closes: `exec` for
-    /// `viy exec`, where rp's ask said `ask`.
+    /// Ends the session with `reason` when the chat closes: `exec` for `viy
+    /// exec`.
     pub fn end_with(&mut self, reason: &'static str) {
         self.end_reason = reason;
     }
@@ -783,9 +779,8 @@ impl Chat {
         }
     }
 
-    /// Whether the log was written when the chat last ended its session,
-    /// for what the chat says on quit (rp's `saved`, taken before
-    /// `_end_session`).
+    /// Whether the log was written when the chat last ended its session, for
+    /// what the chat says on quit (taken before the session ends).
     pub fn closed_saved(&self) -> bool {
         self.closed_saved
     }
@@ -927,8 +922,8 @@ impl Chat {
         self.skill_parts.clear();
     }
 
-    /// Runs `f` on this chat's record of what write_file overwrote (rp's
-    /// `_files`): the session log's, or the one in memory.
+    /// Runs `f` on this chat's record of what write_file overwrote: the session
+    /// log's, or the one in memory.
     pub(crate) fn with_file_history<T>(&mut self, f: impl FnOnce(&mut FileHistory) -> T) -> T {
         let folder = lock(&self.session).as_ref().map(SessionLog::files_dir);
         match folder {
@@ -938,8 +933,7 @@ impl Chat {
     }
 
     /// write_file for tool call `call_id`, what it overwrote kept for
-    /// `/rewind` (rp's `_tool_write_file` with `_record_write`). Failing
-    /// to keep it costs only that: the write has happened.
+    /// `/rewind`. Failing to keep it costs only that: the write has happened.
     pub async fn write_file(
         &mut self,
         ctx: &TurnContext,
@@ -979,11 +973,10 @@ impl Chat {
         (!self.files.mounts.is_empty()).then(|| viy_tools::mounts::note(&self.files.mounts, &[]))
     }
 
-    /// Forgets the old chat's web state; taints again if `messages` (a
-    /// resumed chat, with what its compactions summarised away) already hold
-    /// internet text or files from a mount (rp's `_reset_web`, which reads
-    /// the live history only, so a compacted chat came back untainted: kb
-    /// d196).
+    /// Forgets the old chat's web state; taints again if `messages` (a resumed
+    /// chat, with what its compactions summarised away) already hold internet
+    /// text or files from a mount. The summaries count too, so a compacted chat
+    /// does not come back untainted (kb d196).
     pub(crate) fn reset_web<'a>(&mut self, messages: impl IntoIterator<Item = &'a Value>) {
         const WEB: &str = "web results earlier in this chat";
         self.web.clear();
@@ -1046,15 +1039,14 @@ impl Chat {
         &self.tracer
     }
 
-    /// An alarm the turn decided (rp's `mon.mark`).
+    /// An alarm the turn decided.
     fn mark(&mut self, code: &str, msg: &str) {
         if let Some(m) = self.monitor.as_mut() {
             m.mark(code, msg);
         }
     }
 
-    /// Writes the turn's metrics row and points at the trace if it
-    /// alarmed (rp's `_finish_monitor`).
+    /// Writes the turn's metrics row and points at the trace if it alarmed.
     fn finish_monitor(&mut self, ctx: &TurnContext, extra: Value) {
         let Some(m) = self.monitor.take() else {
             return;
@@ -1101,10 +1093,10 @@ impl Chat {
         self.web.net = net;
     }
 
-    /// Marks this chat, not yet written, as one-shot (`viy exec`).
-    /// No tool-parser preflight: rp chat checks at its start, a one-shot
-    /// `viy exec` has no start to check at, and a pod without the parser
-    /// answers its turn with the error itself.
+    /// Marks this chat, not yet written, as one-shot (`viy exec`). No
+    /// tool-parser preflight: a chat checks at its start, a one-shot `viy exec`
+    /// has no start to check at, and a pod without the parser answers its turn
+    /// with the error itself.
     pub fn skip_tool_probe(&mut self) {
         self.probed = true;
     }
@@ -1270,8 +1262,7 @@ impl Chat {
         (tokens, tokens as f64 / self.prompt_budget() as f64)
     }
 
-    /// What a chat says once it knows the context length: rp chat's line
-    /// at its start.
+    /// What a chat says once it knows the context length, at its start.
     pub fn context_line(&self) -> String {
         let compact = if self.auto_compact {
             format!(
@@ -1337,10 +1328,9 @@ impl Chat {
         self.max_model_len
     }
 
-    /// Whether the server accepts tool calls at all (rp's
-    /// `_tools_supported`): one launched without `--tool-call-parser`
-    /// answers a request carrying tools with HTTP 400. `None`: could not
-    /// tell.
+    /// Whether the server accepts tool calls at all: one launched without
+    /// `--tool-call-parser` answers a request carrying tools with HTTP 400.
+    /// `None`: could not tell.
     pub async fn tools_supported(&self) -> (Option<bool>, String) {
         let body = json!({
             "model": self.settings.model,
@@ -1407,8 +1397,8 @@ impl Chat {
         specs
     }
 
-    /// Freezes the toolbox for this history (rp's `_snapshot_toolbox`):
-    /// at a fresh, resumed or compacted history and at `/toolbox on|off`.
+    /// Freezes the toolbox for this history: at a fresh, resumed or compacted
+    /// history and at `/toolbox on|off`.
     pub(crate) fn snapshot_toolbox(&mut self) {
         self.toolbox_snap = if self.toolbox_on {
             self.places.toolbox.scan()
@@ -1506,8 +1496,7 @@ impl Chat {
         }
     }
 
-    /// The estimated tokens of `msgs` with this request's tool schemas
-    /// (rp's `_estimate_tokens`).
+    /// The estimated tokens of `msgs` with this request's tool schemas.
     fn estimate_tokens(&self, msgs: &[Value]) -> u64 {
         self.estimate_request_tokens(msgs, Tools::Auto, true)
     }
@@ -1583,7 +1572,7 @@ impl Chat {
                 self.context_line(),
             );
         }
-        // rp chat checks at its start that the pod can take tool calls.
+        // A chat checks at its start that the pod can take tool calls.
         if self.tools_on && !self.probed && !self.on_subscription() {
             self.probed = true;
             if let (Some(false), note) = self.tools_supported().await {
@@ -1598,8 +1587,8 @@ impl Chat {
                 );
             }
         }
-        // Before the first request with tools: run_shell's description
-        // says whether .git is the model's own (rp's `_private_git`).
+        // Before the first request with tools: run_shell's description says
+        // whether .git is the model's own.
         if self.tools_on {
             self.decide_private_git().await;
         }
@@ -1979,10 +1968,9 @@ impl Chat {
         TurnOutcome::Answered
     }
 
-    /// How large the messages may get inside a tool loop (rp's
-    /// `_tool_loop_ceiling`): not the wall, since compaction is itself a
-    /// request and a loop up to the wall would leave a history that can
-    /// no longer be compacted.
+    /// How large the messages may get inside a tool loop: not the wall, since
+    /// compaction is itself a request and a loop up to the wall would leave a
+    /// history that can no longer be compacted.
     fn tool_loop_ceiling(&self) -> u64 {
         let budget = self.prompt_budget();
         if self.auto_compact {
@@ -1992,9 +1980,9 @@ impl Chat {
         }
     }
 
-    /// True when another tool round would not fit (rp's
-    /// `_tool_loop_overflows`): there is no safe compaction point mid-loop,
-    /// so the loop stops and the next turn compacts at a clean edge.
+    /// True when another tool round would not fit: there is no safe compaction
+    /// point mid-loop, so the loop stops and the next turn compacts at a clean
+    /// edge.
     fn tool_loop_overflows(&self, ctx: &TurnContext, msgs: &[Value]) -> bool {
         let tok = self.estimate_tokens(msgs);
         if tok < self.tool_loop_ceiling() {
@@ -2012,8 +2000,7 @@ impl Chat {
         true
     }
 
-    /// A tool result clipped to the room left under the loop's ceiling
-    /// (rp's `_fit_tool_payload`).
+    /// A tool result clipped to the room left under the loop's ceiling.
     fn fit_tool_payload(&self, ctx: &TurnContext, payload: &str, msgs: &[Value]) -> String {
         let room = self
             .tool_loop_ceiling()
@@ -2111,9 +2098,8 @@ impl Chat {
         self.system_prompt()
     }
 
-    /// The body this chat sends for `msgs` with its tools offered as
-    /// `tools`, not streamed (`viy dev payload`), as rpctl's benches built
-    /// it with `_payload`.
+    /// The body this chat sends for `msgs` with its tools offered as `tools`,
+    /// not streamed (`viy dev payload`, for the benches).
     pub fn bench_body(&self, msgs: &[Value], tools: Tools) -> Value {
         let mut body = self.settings.payload(msgs, &self.tool_specs(), tools, true);
         body["stream"] = json!(false);
@@ -2134,9 +2120,9 @@ impl Chat {
         Ok(())
     }
 
-    /// One reply as rpctl's bench harnesses logged `_stream_once`: the
-    /// turn from 0, the round, the seconds, the messages sent, the tools'
-    /// mode and, when tools were held back, the end of the last message.
+    /// One reply as the bench harnesses log it: the turn from 0, the round, the
+    /// seconds, the messages sent, the tools' mode and, when tools were held
+    /// back, the end of the last message.
     fn round_record(
         &self,
         round: u32,
@@ -2291,7 +2277,7 @@ impl Drop for Chat {
         if let Some(job) = self.title_job.take() {
             job.abort();
         }
-        // rp's `_release_sandbox_git` at the chat's end: unmounted unless
+        // The model's .git is released at the chat's end: unmounted unless
         // another viy chat still uses it.
         if self.sbgit_used {
             viy_tools::sandboxgit::release(&self.places.sandbox_git);
@@ -2326,7 +2312,7 @@ fn served_context(models: &Value, model: &str) -> Option<u64> {
         .find(|n| *n > 0)
 }
 
-/// A turn's numbers, rp's `last_stats`, in its key order.
+/// A turn's numbers, in a fixed key order.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct TurnStats {
     pub elapsed_s: f64,
@@ -2663,7 +2649,7 @@ fn random_hex(n: usize) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A whole-number setting, an error when it is not one (as rp's `int()`).
+/// A whole-number setting, an error when it is not one.
 fn number(cfg: &Config, key: &str, default: &str) -> Result<u64, String> {
     let raw = cfg.get(key).unwrap_or(default);
     raw.trim()
@@ -2674,12 +2660,13 @@ pub use commands::POD_COMMANDS;
 pub use commands::history_items;
 pub use commands::render_content;
 
-/// rp's `"path"\s*:\s*"/`: a file tool call on an absolute path.
+/// `"path"\s*:\s*"/` in the arguments: a file tool call on an absolute path.
 fn absolute_path_arg(args: &str) -> bool {
     key_then_quoted(args, "\"path\"", |rest| rest.starts_with('/'))
 }
 
-/// rp's `"command"\s*:\s*"\s*ssh\s`: a command that starts with ssh.
+/// `"command"\s*:\s*"\s*ssh\s` in the arguments: a command that starts with
+/// ssh.
 fn ssh_command_arg(args: &str) -> bool {
     key_then_quoted(args, "\"command\"", |rest| {
         let rest = rest.trim_start_matches(is_py_space);

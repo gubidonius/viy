@@ -1,7 +1,6 @@
-//! The schemas of the explore workflow (rpctl workflows.py `EXPLORE_TOOL`,
-//! `HELPER_READ_FILE`, `HELPER_LIST_DIR`, `HELPER_SHELL`) and its helpers'
-//! system prompt and notices. Key order is kept: the chat template renders
-//! the schemas with `tojson`. The workflow itself runs in viy-agent's chat.
+//! The schemas of the explore workflow and its helpers' system prompt and
+//! notices. Key order is kept: the chat template renders the schemas with
+//! `tojson`. The workflow itself runs in viy-agent's chat.
 
 use serde_json::Value;
 use serde_json::json;
@@ -113,8 +112,8 @@ yourself only to check one specific citation you doubt, or to cover what a repor
 could not determine.";
 
 /// `(first, last)` when read_file asked for a line range (1-based, within
-/// `n_lines`), else `None` (rp's `line_span`): start_line/end_line, or the
-/// offset/limit spelling models also use.
+/// `n_lines`), else `None`: start_line/end_line, or the offset/limit spelling
+/// models also use.
 pub fn line_span(args: &serde_json::Map<String, Value>, n_lines: usize) -> Option<(usize, usize)> {
     let num = |k: &str| -> Option<i64> {
         match args.get(k)? {

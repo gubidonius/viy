@@ -1,8 +1,6 @@
-//! Context accounting: rpctl's `_measure`, `_tool_schema_chars`,
-//! `_estimate_tokens`, `_calibrate` and `_prompt_budget` (chat.py
-//! 2421-2495). The whole conversation is resent on every turn, so the prompt
-//! grows until it reaches the server's max-model-len; this estimate lets the
-//! chat see that coming. Chars-per-token is only a seed: it is recalibrated
+//! Context accounting. The whole conversation is resent on every turn, so the
+//! prompt grows until it reaches the server's max-model-len; this estimate lets
+//! the chat see that coming. Chars-per-token is only a seed: it is recalibrated
 //! against the `prompt_tokens` the server reports after every turn, so it
 //! converges on what this tokenizer does with this user's mix of prose and
 //! code.

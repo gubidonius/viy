@@ -1,17 +1,16 @@
-//! Regions: rpctl's `regions.py`. DATA_CENTER_ID stays the primary; when
-//! RunPod refuses a pod there for lack of capacity, `viy up` offers the
-//! backup volume `<NETWORK_VOLUME_NAME>-backup` in a second region, and
-//! failing that moves the backup to a region where RunPod shows one of our
-//! GPU types free, the cheapest first (`crate::failover`). This module
-//! keeps what that needs and what follows it: the record of backup volumes
-//! (`backups.json`) and of every refused creation (`up_failures.jsonl`),
-//! RunPod's stock of our GPU types (`stock.jsonl`) and the regions ranked
-//! by it, the deletion of the old
-//! backup once its replacement serves, `viy reap`'s expiry of backups no
-//! pod has used for BACKUP_IDLE_DAYS, and `viy backup`.
+//! Regions. DATA_CENTER_ID stays the primary; when RunPod refuses a pod there
+//! for lack of capacity, `viy up` offers the backup volume
+//! `<NETWORK_VOLUME_NAME>-backup` in a second region, and failing that moves
+//! the backup to a region where RunPod shows one of our GPU types free, the
+//! cheapest first (`crate::failover`). This module keeps what that needs and
+//! what follows it: the record of backup volumes (`backups.json`) and of every
+//! refused creation (`up_failures.jsonl`), RunPod's stock of our GPU types
+//! (`stock.jsonl`) and the regions ranked by it, the deletion of the old backup
+//! once its replacement serves, `viy reap`'s expiry of backups no pod has used
+//! for BACKUP_IDLE_DAYS, and `viy backup`.
 //!
-//! The files are rp's, at rp's paths (kb d006): rp and viy each read what
-//! the other wrote.
+//! The files are in the pod state directory, shared with rp until cutover (kb
+//! d006): each tool reads what the other wrote.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -114,12 +113,12 @@ pub fn failover_enabled(cfg: &Config) -> bool {
     )
 }
 
-/// The wall clock as rp's files hold it: seconds since the epoch.
+/// The wall clock as the state files hold it: seconds since the epoch.
 pub(crate) fn now(time: &dyn TimeProvider) -> f64 {
     time.now().timestamp_micros() as f64 / 1e6
 }
 
-/// A time in rp's form, `2026-07-16T09:30:00+00:00`.
+/// A time in the state files' form, `2026-07-16T09:30:00+00:00`.
 fn iso(at: f64) -> String {
     DateTime::from_timestamp(at.floor() as i64, 0)
         .unwrap_or_default()
@@ -127,8 +126,7 @@ fn iso(at: f64) -> String {
         .to_string()
 }
 
-/// A config number as rp reads one, `float(value or 0)`; 0 when it is
-/// not one.
+/// A config number read as Python's `float(value or 0)`; 0 when it is not one.
 fn number(cfg: &Config, key: &str) -> f64 {
     cfg.get(key)
         .map(str::trim)
@@ -241,7 +239,7 @@ fn load_backups(paths: &Paths) -> Map<String, Value> {
     }
 }
 
-/// Replaces `backups.json` whole, as rp does: a temporary file renamed over it.
+/// Replaces `backups.json` whole: a temporary file renamed over it.
 fn save_backups(paths: &Paths, data: &Map<String, Value>) -> io::Result<()> {
     fs::create_dir_all(paths.pod_state_dir())?;
     let file = paths.backups_file();
@@ -295,7 +293,7 @@ fn note_volume(paths: &Paths, volume: Option<&str>, now: f64) -> io::Result<()> 
 }
 
 /// True when `pod` runs on a backup volume, by [`note_pod`]'s test: one
-/// `backups.json` records (rpctl `on_backup`).
+/// `backups.json` records.
 pub fn on_backup(paths: &Paths, pod: &Pod) -> bool {
     pod.volume
         .as_deref()
@@ -373,11 +371,11 @@ pub async fn find_backup(
 /// `None`.
 pub type Snapshot = IndexMap<String, Option<String>>;
 
-/// Our GPU types, in GPU_TYPE_IDS order: the cost policy, cheapest first
-/// (rpctl's `stock_types`), except that GPU_PREFERRED's types come before
-/// the others, so a stock snapshot names a preferred type wherever one is
-/// free (kb d147). Until rpctl 03ec13a only the A100s among them counted,
-/// so a region with only an RTX PRO 6000 or an H100 free was never offered.
+/// Our GPU types, in GPU_TYPE_IDS order: the cost policy, cheapest first,
+/// except that GPU_PREFERRED's types come before the others, so a stock
+/// snapshot names a preferred type wherever one is free (kb d147). Every type
+/// counts: when only the A100s did, a region with only an RTX PRO 6000 or an
+/// H100 free was never offered.
 pub fn stock_types(cfg: &Config) -> Vec<String> {
     let ordered = match gpu_tiers(cfg) {
         Some((preferred, others)) => [preferred, others].concat(),
@@ -496,9 +494,8 @@ pub async fn any_cuda_is_safe(
     fit && !old
 }
 
-/// Share of the stored samples in which each region had one of our GPU
-/// types free (an A100, in rows written before rpctl 03ec13a), over the
-/// `days` before `now`.
+/// Share of the stored samples in which each region had one of our GPU types
+/// free (an A100, in older rows), over the `days` before `now`.
 pub fn history(paths: &Paths, now: f64, days: u32) -> HashMap<String, f64> {
     let cutoff = iso(now - f64::from(days) * DAY_S);
     let mut seen: HashMap<String, (u32, u32)> = HashMap::new();
@@ -506,8 +503,7 @@ pub fn history(paths: &Paths, now: f64, days: u32) -> HashMap<String, f64> {
         if text(&row, "at").unwrap_or("") < cutoff.as_str() {
             continue;
         }
-        // rp's `row.get("free") or row.get("a100_free")`: an empty map
-        // falls through too.
+        // `free`, else the older `a100_free`: an empty map falls through too.
         let snap = ["free", "a100_free"]
             .iter()
             .filter_map(|k| row.get(*k).and_then(Value::as_object))
@@ -562,8 +558,7 @@ fn place(gpu: &str, types: &[String]) -> usize {
     types.iter().position(|t| t == gpu).unwrap_or(types.len())
 }
 
-/// The cheapest of our GPU types `region` showed free in `samples`
-/// (rpctl's `cheapest_seen`).
+/// The cheapest of our GPU types `region` showed free in `samples`.
 pub fn cheapest_seen<'a>(
     samples: &'a [Snapshot],
     region: &str,
@@ -615,7 +610,7 @@ pub fn idle_days(cfg: &Config) -> f64 {
     number(cfg, "BACKUP_IDLE_DAYS").max(0.0)
 }
 
-/// A number in a notice, as rp shows one with `:g`: `1`, `0.5`, `15`.
+/// A number in a notice, as Python's `:g` shows one: `1`, `0.5`, `15`.
 pub(crate) fn short(x: f64) -> String {
     format!("{x}")
 }
@@ -917,8 +912,8 @@ pub async fn expire(
             .and_then(Value::as_str)
             .or_else(|| cfg.get("POD_NAME"))
             .unwrap_or("");
-        // Running, or held by a pod not ours (rp's rule for any pod): in
-        // use, its countdown starts again.
+        // Running, or held by a pod not ours (the rule for any pod): in use,
+        // its countdown starts again.
         if on
             .iter()
             .any(|p| text(p, "desiredStatus") != Some("EXITED") || text(p, "name") != Some(ours))

@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use super::*;
 
-/// The `chat/tools` fixture: rpctl's `_tool_specs()` per config.
+/// The `chat/tools` fixture: the recorded tool specs per config.
 fn rpctl(case: &str) -> Value {
     let fixture = viy_testkit::fixtures::load("chat/tools").unwrap();
     fixture.case(case).unwrap().clone()

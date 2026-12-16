@@ -1,6 +1,5 @@
-//! rpctl's BackendTests (the registry, the openai backend, the host
-//! override), and `viy status` with the openai backend against a scripted
-//! endpoint.
+//! The backend registry, the openai backend, the host override, and `viy
+//! status` with the openai backend against a scripted endpoint.
 
 use std::path::Path;
 use std::sync::Arc;

@@ -1,16 +1,14 @@
-//! A proxied sandbox's network: the launcher that binds the proxy port
-//! inside and the handover of that port to the client (rpctl sandbox.py
-//! `LAUNCHER_ARGV`, `_LAUNCHER`, `_take_listener`).
+//! A proxied sandbox's network: the launcher that binds the proxy port inside
+//! and the handover of that port to the client.
 //!
 //! The launcher runs first in the sandbox, from the read-only /usr with
-//! `python3 -I -S`, so nothing in the workspace or /tmp changes what it
-//! does. It binds 127.0.0.1:3128 on the namespace's own loopback, sends the
-//! listening socket over the socket pair whose end is its first argument,
-//! waits for the client's go, closes both and only then execs the command,
-//! which holds no descriptor of either. Python ignores SIGPIPE and SIGXFSZ
-//! and exec would pass that on, so they are reset first. Kept in Python,
-//! as rpctl's: the sandbox has python3 in /usr wherever rp's did, and a
-//! launcher of viy's own would have to be bound in.
+//! `python3 -I -S`, so nothing in the workspace or /tmp changes what it does.
+//! It binds 127.0.0.1:3128 on the namespace's own loopback, sends the listening
+//! socket over the socket pair whose end is its first argument, waits for the
+//! client's go, closes both and only then execs the command, which holds no
+//! descriptor of either. Python ignores SIGPIPE and SIGXFSZ and exec would pass
+//! that on, so they are reset first. Kept in Python: the sandbox has python3 in
+//! /usr, and a launcher of viy's own would have to be bound in.
 
 use std::io;
 use std::io::Write as _;
@@ -29,7 +27,8 @@ use super::PROXY_PORT;
 /// The interpreter the launcher runs with.
 pub const LAUNCHER_ARGV: [&str; 4] = ["python3", "-I", "-S", "-c"];
 
-/// rpctl's launcher, word for word but its messages, which name viy (flags F21).
+/// The launcher, word for word as recorded but its messages, which name viy
+/// (flags F21).
 pub const LAUNCHER: &str = r#"
 import os, signal, socket, sys
 fd, argv = int(sys.argv[1]), sys.argv[3:]
@@ -72,11 +71,11 @@ pub trait Egress: Send + Sync {
     fn close(&self);
 }
 
-/// How a handover failed, in rpctl's words.
+/// How a handover failed, in the launcher's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetSetupError(pub String);
 
-/// An error's kind as a word, where rpctl gives Python's exception class.
+/// An error's kind as a word, where Python gives its exception class.
 fn kind(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => "TimedOut".into(),
@@ -150,9 +149,8 @@ fn is_proxy_port(fd: &OwnedFd) -> bool {
         && sockopt(fd, libc::SO_ACCEPTCONN) == Some(1)
 }
 
-/// Receives the sandbox's listening socket over `sock`, checks it, has
-/// `proxy` serve it and tells the launcher to go on (rp's
-/// `_take_listener`).
+/// Receives the sandbox's listening socket over `sock`, checks it, has `proxy`
+/// serve it and tells the launcher to go on.
 pub fn take_listener(sock: &mut UnixStream, proxy: &dyn Egress) -> Result<(), NetSetupError> {
     let fail = |s: String| Err(NetSetupError(s));
     let _ = sock.set_read_timeout(Some(HANDOVER_TIMEOUT));

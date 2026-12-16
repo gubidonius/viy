@@ -61,7 +61,7 @@ pub enum Cell {
         /// A blank row above it, between turns.
         blank: bool,
     },
-    /// An answer: Markdown drawn (rp `/md on`) or its text as written.
+    /// An answer: Markdown drawn or its text as written.
     Answer {
         source: String,
         markdown: bool,
@@ -80,7 +80,7 @@ pub struct Reasoning {
     /// Empty for a resumed chat: the trace is not kept (kb d052).
     pub text: String,
     pub took: Option<Duration>,
-    /// Drawn whole (rp `/think on`); one line otherwise, whole with Ctrl-T.
+    /// Drawn whole; one line otherwise, whole with Ctrl-T.
     pub shown: bool,
 }
 

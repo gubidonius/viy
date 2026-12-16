@@ -1,8 +1,8 @@
-//! `viy shutdown`, rpctl's `cmd_shutdown`: schedules, shows or cancels the
-//! shutdown (`viy_pod::shutdown`), and runs its countdown, detached with
-//! `--run-at` or in this terminal with `--foreground`. SIGTERM ends the
-//! countdown with status 143 (that is how `--cancel` stops it), Ctrl-C
-//! with 130; either way `shutdown.json` goes if it is this process's.
+//! `viy shutdown`: schedules, shows or cancels the shutdown
+//! (`viy_pod::shutdown`), and runs its countdown, detached with `--run-at` or
+//! in this terminal with `--foreground`. SIGTERM ends the countdown with status
+//! 143 (that is how `--cancel` stops it), Ctrl-C with 130; either way
+//! `shutdown.json` goes if it is this process's.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -180,7 +180,7 @@ async fn countdown(
     let mut terminated = signals(SignalKind::terminate())?;
     let mut interrupted = signals(SignalKind::interrupt())?;
     // Detached, nobody's terminal can hang it up; held, the handler keeps
-    // SIGHUP from ending it, as rp's SIG_IGN does.
+    // SIGHUP from ending it (SIG_IGN).
     let _hangup = if foreground {
         None
     } else {

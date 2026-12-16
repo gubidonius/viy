@@ -1,12 +1,10 @@
 //! Pod creation with region failover, the old backup's retirement, backup
-//! expiry and `viy backup`, replayed from the `pod/failover` fixture:
-//! rpctl's own `_create_pod`, `regions.*` against a scripted RunPod. Each
-//! case's replies are played back in order; viy must send the same
-//! requests, ask the same questions, say the same notices and leave the
-//! same files. Named tests are rpctl's tests/test_regions.py, each on its
-//! case. The script is rpctl's, in RunPod's REST v1, played to viy's v2
-//! client by `runpod_v1::V1`, which also tells viy's requests back as v1
-//! ones (kb d151).
+//! expiry and `viy backup`, replayed from the `pod/failover` fixture: recorded
+//! answers against a scripted RunPod. Each case's replies are played back in
+//! order; viy must send the same requests, ask the same questions, say the same
+//! notices and leave the same files. Named tests are on their own case. The
+//! script is in RunPod's REST v1, played to viy's v2 client by `runpod_v1::V1`,
+//! which also tells viy's requests back as v1 ones (kb d151).
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -43,7 +41,7 @@ use crate::regions::Snapshot;
 const NOW: i64 = 1_784_194_200;
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 
-/// rp's words for its commands and itself, as viy says them.
+/// The words for viy's commands and itself.
 fn as_viy(text: &str) -> String {
     ["up", "reap", "backup", "is up"]
         .iter()
@@ -52,9 +50,9 @@ fn as_viy(text: &str) -> String {
         })
 }
 
-/// The case's config. GPU_PREFERRED and BACKUP_VOLUME_TYPE are viy's own
-/// (kb d138, d139): off unless the case sets them, so that rpctl's cases
-/// get the requests rpctl sends; BACKUP_IDLE_DAYS is rp's 30, where viy's
+/// The case's config. GPU_PREFERRED and BACKUP_VOLUME_TYPE are viy's own (kb
+/// d138, d139): off unless the case sets them, so the recorded cases get the
+/// recorded requests; BACKUP_IDLE_DAYS is the recording's 30, where viy's
 /// default is 7 (kb d178).
 fn config(case: &Value) -> Config {
     let mut cfg = Config::defaults();
@@ -204,7 +202,7 @@ fn seen(pod: &viy_provider::Pod) -> Value {
     json!({"id": pod.id, "pod": format!("{pod:?}")})
 }
 
-/// Runs `case` in viy and checks it against what rpctl did.
+/// Runs `case` in viy and checks it against the recording.
 async fn replay(case: &Value) -> Replayed {
     let name = case["name"].as_str().unwrap_or_default().to_string();
     let replayed = run_case(case).await;
@@ -217,7 +215,7 @@ async fn replay(case: &Value) -> Replayed {
         "{name}: questions"
     );
     assert_eq!(json!(replayed.said), viy(&case["said"]), "{name}: notices");
-    // rpctl's created pod as the provider seam reads RunPod's answer.
+    // The recorded created pod as the provider seam reads RunPod's answer.
     let mut expected = case.clone();
     if case["call"].as_str().unwrap_or("create_pod") == "create_pod"
         && let Some(pod) = expected["ok"].get_mut(0)
@@ -382,7 +380,7 @@ async fn run_case(case: &Value) -> Replayed {
                 user,
             );
             let volume_is_new = case["volume_is_new"] == true;
-            // `viy up --backup`: no primary volume (rpctl kb d035).
+            // `viy up --backup`: no primary volume.
             let created = if case["backup"] == true {
                 creation.run_on_backup().await
             } else {
@@ -451,8 +449,8 @@ async fn run_case(case: &Value) -> Replayed {
                         .map(|(r, free)| {
                             let free = match free {
                                 Value::String(gpu) => Some(gpu.clone()),
-                                // rpctl's older cases: a bare true, a type
-                                // outside `types`
+                                // older cases: a bare true, a type outside
+                                // `types`
                                 Value::Bool(true) => Some(String::new()),
                                 _ => None,
                             };
@@ -518,7 +516,7 @@ async fn every_case_does_what_rpctls_does() {
     }
 }
 
-// ------------------------------------------- rpctl tests/test_regions.py
+// ------------------------------------------- regions
 
 #[tokio::test(start_paused = true)]
 async fn only_capacity_refusals_count() {
@@ -862,9 +860,9 @@ async fn without_a_terminal_the_backup_is_tried_but_nothing_is_moved() {
     assert_eq!(r.outcome["exit"], 1);
 }
 
-// rpctl 03ec13a: every type in GPU_TYPE_IDS counts in the stock search, the
-// cheapest first (2026-07-29: no A100 free anywhere, RTX PRO 6000s free in
-// EU-RO-1 and US-NE-1, and no region was offered).
+// Every type in GPU_TYPE_IDS counts in the stock search, the cheapest first
+// (2026-07-29: no A100 free anywhere, RTX PRO 6000s free in EU-RO-1 and
+// US-NE-1, and no region was offered).
 #[tokio::test(start_paused = true)]
 async fn a_region_with_only_another_of_our_types_free_is_offered() {
     let r = replay_named("another_of_our_types_free_is_offered").await;
@@ -917,8 +915,8 @@ async fn history_reads_the_old_a100_rows_too() {
     );
 }
 
-// rpctl 1d7eead: a candidate whose region RunPod's pod API does not take
-// (US-NE-1 on 2026-07-29) is dropped, and the rest go on.
+// A candidate whose region RunPod's pod API does not take (US-NE-1 on
+// 2026-07-29) is dropped, and the rest go on.
 #[tokio::test(start_paused = true)]
 async fn a_region_the_pod_api_does_not_take_is_dropped_and_the_rest_go_on() {
     let r = replay_named("a_region_the_pod_api_does_not_take_is_dropped").await;

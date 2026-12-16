@@ -17,7 +17,6 @@ fn state(pid: u32) -> String {
     after.split_whitespace().next().unwrap_or("").to_string()
 }
 
-/// rpctl test_startup.py::test_zombie_is_not_alive.
 #[test]
 fn a_zombie_is_not_alive() {
     let mut child = Command::new("true").spawn().unwrap();
@@ -41,8 +40,7 @@ fn pids_that_name_a_group_are_not_alive() {
 }
 
 #[test]
-/// rpctl test_startup.py::test_down_may_signal_rp_and_viy_only, and which
-/// of the two.
+/// `down` may signal rp and viy only, and says which of the two.
 fn down_may_signal_rp_and_viy_only() {
     for (args, tool) in [
         (&["/home/u/.local/bin/rp", "up"][..], Some(Tool::Rp)),

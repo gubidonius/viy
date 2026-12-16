@@ -1,9 +1,5 @@
-//! The SSH tunnel that carries traffic to a tunnel-only pod: rpctl's
-//! `_tunnel_cmd`, `tunnel_running`, `_open_tunnel_log`, `tunnel_log_tail`,
-//! `start_tunnel`, `stop_tunnel`, `_kill_stray_tunnels`,
-//! `_resolve_ssh_target`, `tunnel_status`, `preflight`, `_tunnel_guard` and
-//! `tunnel` (`viy tunnel`). Pinned by the pod/ssh fixture and run against
-//! an sshd of the tests' own.
+//! The SSH tunnel that carries traffic to a tunnel-only pod, and `viy tunnel`.
+//! Pinned by the pod/ssh fixture and run against an sshd of the tests' own.
 //!
 //! A background tunnel is an `ssh -N` in a session of its own, its pid in
 //! `pod.json` (`tunnel_pid`) and its stderr in `tunnel.log`, both shared
@@ -11,9 +7,8 @@
 //! The local end is `127.0.0.1:TUNNEL_LOCAL_PORT` for every pod
 //! ([`crate::tracked::local_url`]).
 //!
-//! rpctl keeps the `Popen` it started to reap it; viy drops its handle and
-//! leaves the reaping to tokio. A zombie is dead to
-//! [`crate::process::pid_alive`] either way.
+//! viy drops the child's handle and leaves the reaping to tokio; a zombie is
+//! dead to [`crate::process::pid_alive`] anyway.
 
 use std::fs::File;
 use std::future::Future;
@@ -335,7 +330,7 @@ pub enum TunnelError {
     /// The notices said why; exit 1.
     #[error("the tunnel failed")]
     Failed,
-    /// Exit 1 with this message (rpctl's `SystemExit(message)`).
+    /// Exit 1 with this message.
     #[error("{0}")]
     Exit(String),
     #[error(transparent)]
@@ -420,10 +415,9 @@ pub async fn status(ssh: &Ssh<'_>, say: Say<'_>) -> io::Result<bool> {
     Ok(tunnel.alive)
 }
 
-/// Warnings for the start of a chat, advisory only (rpctl's `preflight`).
-/// The one that earns its keep: in tunnel mode a stopped forward shows up
-/// as a refused connection on the first message, which reads like a dead
-/// pod.
+/// Warnings for the start of a chat, advisory only. The one that earns its
+/// keep: in tunnel mode a stopped forward shows up as a refused connection on
+/// the first message, which reads like a dead pod.
 pub async fn session_warnings(ssh: &Ssh<'_>) -> io::Result<Vec<String>> {
     if !tracked::tunnel_only(ssh.paths, ssh.cfg)? {
         return Ok(vec![
@@ -456,7 +450,7 @@ pub async fn session_warnings(ssh: &Ssh<'_>) -> io::Result<Vec<String>> {
 /// Why [`Guard::check`] ended the wait for vLLM.
 #[derive(Debug, thiserror::Error)]
 pub enum GuardError {
-    /// rpctl's `StartupError`, with the desktop alert it sends.
+    /// The boot cannot succeed, with the desktop alert it sends.
     #[error("{message}")]
     GaveUp { message: String, alert: Alert },
     #[error(transparent)]
@@ -565,9 +559,9 @@ impl Guard {
     }
 }
 
-/// What `viy tunnel` was asked to do. Of several flags, the first in this
-/// order wins, as in rpctl: `--forget-key`, `--stop`, `--status`, then
-/// `--background` or the foreground.
+/// What `viy tunnel` was asked to do. Of several flags, the first in this order
+/// wins: `--forget-key`, `--stop`, `--status`, then `--background` or the
+/// foreground.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     ForgetKey,

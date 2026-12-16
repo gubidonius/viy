@@ -1,18 +1,19 @@
-//! RunPod's retired REST v1 in front of viy's v2 client, for tests. rpctl's
-//! fixtures, and the tests ported from rpctl, script RunPod in v1's URLs and
-//! shapes (`rest.runpod.io/v1`), which RunPod retired on 2026-08-02; viy
-//! now speaks v2 and reads v2's answers as v1's (viy-pod's `wire`). [`V1`]
-//! wraps such a script: each v2 request reaches it as the v1 request rpctl
+//! RunPod's retired REST v1 in front of viy's v2 client, for tests. The
+//! recorded fixtures, and the tests that came with them, script RunPod in v1's
+//! URLs and shapes (`rest.runpod.io/v1`), which RunPod retired on 2026-08-02;
+//! viy now speaks v2 and reads v2's answers as v1's (viy-pod's `wire`). [`V1`]
+//! wraps such a script: each v2 request reaches it as the v1 request recorded
 //! sent for the same thing, and its v1 answer comes back in v2's shapes.
-//! [`V1::sent`] lists the requests as v1 ones, for comparing with rpctl's.
+//! [`V1::sent`] lists the requests as v1 ones, for comparing with the
+//! recording.
 //!
-//! One v1 create asked for every GPU type at once; v2 asks for one type
-//! per request. The requests of one create (the same body, each with a
-//! type not asked for yet, one right after another) are one v1 request:
-//! the script answers the first, and a refusal of it stands for the
-//! others. Its v1 request lists every type asked for, or, given the
-//! [`V1::asking_together`] groups, the whole group of the first type, as
-//! rpctl asked for it; a type of another group starts another request.
+//! One v1 create asked for every GPU type at once; v2 asks for one type per
+//! request. The requests of one create (the same body, each with a type not
+//! asked for yet, one right after another) are one v1 request: the script
+//! answers the first, and a refusal of it stands for the others. Its v1 request
+//! lists every type asked for, or, given the [`V1::asking_together`] groups,
+//! the whole group of the first type, as it was recorded; a type of another
+//! group starts another request.
 //!
 //! Requests elsewhere (GraphQL, the v2 log stream, vLLM) pass through as
 //! they are.
@@ -34,7 +35,7 @@ use viy_http::Response;
 
 /// viy's REST base.
 pub const V2_BASE: &str = "https://api.runpod.io/v2";
-/// rpctl's, as its fixtures have it.
+/// As the fixtures have it.
 pub const V1_BASE: &str = "https://rest.runpod.io/v1";
 
 /// An [`HttpClient`] that plays a v1 script to a v2 client (module docs).
@@ -94,7 +95,7 @@ impl V1 {
         }
     }
 
-    /// The GPU types rpctl asked for in one create, group by group (all of
+    /// The GPU types asked for in one create, group by group (all of
     /// GPU_TYPE_IDS, or GPU_PREFERRED's and the rest).
     pub fn asking_together(mut self, groups: impl IntoIterator<Item = Vec<String>>) -> Self {
         self.groups = groups
@@ -245,7 +246,7 @@ impl Call {
         })
     }
 
-    /// The v1 request rpctl sent for this: its URL, body and length.
+    /// The v1 request recorded for this: its URL, body and length.
     fn v1_request(&self, v2: &Request) -> Request {
         let (path, body) = match self {
             Self::ListPods => ("/pods".to_string(), None),
@@ -290,7 +291,7 @@ impl Call {
     }
 }
 
-/// `request` with this body, and the length rp's `requests` declares: the
+/// `request` with this body, and the length Python's `requests` declares: the
 /// body's, zero for a bodiless call other than GET and HEAD.
 fn with_body(mut request: Request, body: Option<Vec<u8>>) -> Request {
     request
@@ -335,8 +336,8 @@ fn without_type(body: &Value) -> Value {
     body
 }
 
-/// A v2 create body as rpctl's v1 one, keys in rpctl's order; v1 fields
-/// v2 has nothing for (`computeType`, `gpuTypePriority`) are not there.
+/// A v2 create body as the recorded v1 one, keys in the recorded order; v1
+/// fields v2 has nothing for (`computeType`, `gpuTypePriority`) are not there.
 fn pod_body(v2: &Value) -> Value {
     let gpu = v2.get("gpu");
     let network = v2.get("mounts").and_then(|m| m.pointer("/network/0"));
@@ -471,7 +472,7 @@ fn rename(value: Value, from: &str, to: &str) -> Value {
     )
 }
 
-/// rpctl's error text with viy's v2 paths: `/networkvolumes` is
+/// The recorded error text with viy's v2 paths: `/networkvolumes` is
 /// `/network-volumes`, a start or stop is `/action`.
 pub fn v2_paths(text: &str) -> String {
     text.replace("/networkvolumes", "/network-volumes")

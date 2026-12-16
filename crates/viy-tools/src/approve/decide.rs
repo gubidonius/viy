@@ -1,18 +1,17 @@
-//! The approval decision for one sandboxed command (rpctl chat.py
-//! `_approve_auto`): destructive questions, the network questions and the
-//! reviewer, the rules file and "always". Pure: the user, the reviewer and
-//! the rules file are reached through [`Hearing`], so the same code runs in
-//! the chat (the engine asks, and its chat mode may answer) and against the
-//! approval decision table (implementation plan 2.3, the
-//! `approve/decisions` fixture).
+//! The approval decision for one sandboxed command: destructive questions, the
+//! network questions and the reviewer, the rules file and "always". Pure: the
+//! user, the reviewer and the rules file are reached through [`Hearing`], so
+//! the same code runs in the chat (the engine asks, and its chat mode may
+//! answer) and against the approval decision table (implementation plan 2.3,
+//! the `approve/decisions` fixture).
 //!
-//! What rp prints before a question goes with the question
-//! ([`Question::reason`]); what it prints otherwise is said as a notice.
+//! What is printed before a question goes with the question
+//! ([`Question::reason`]); what is printed otherwise is said as a notice.
 //!
-//! One path is viy's own: viy is in NET_ALWAYS_ASK (kb d014), where rpctl
-//! sends `viy up` to the reviewer. A command only viy's name makes ask is
-//! still reviewed first, so a critical verdict refuses it as in rpctl; any
-//! other verdict asks the user, where rpctl would run on low or medium.
+//! One path is viy's own: viy is in NET_ALWAYS_ASK (kb d014), where the
+//! recording sends `viy up` to the reviewer. A command only viy's name makes
+//! ask is still reviewed first, so a critical verdict refuses it; any other
+//! verdict asks the user, where the recording would run on low or medium.
 
 use std::future::Future;
 use std::path::Path;
@@ -45,7 +44,7 @@ pub struct Facts<'a> {
     pub needs_network: bool,
     /// The sandbox's workspace (deletes in its own `/tmp` do not ask).
     pub workspace: &'a Path,
-    /// Why network commands need the user's yes (rp's `web_taint`).
+    /// Why network commands need the user's yes.
     pub web_taint: Option<&'a str>,
     /// The hosts the command can reach that nobody trusted (kb d196): not a
     /// registry, SANDBOX_NET_ALLOW, a host the user typed or allowed; with
@@ -57,13 +56,13 @@ pub struct Facts<'a> {
     pub recoverable_delete: bool,
     /// The `net-allow` rules (`load_rules`).
     pub rules: &'a [Vec<String>],
-    /// The rules file as rp names it in "allowed by your rule in ...".
+    /// The rules file as named in "allowed by your rule in ...".
     pub rules_path: &'a str,
 }
 
 /// How the decision reaches the user, the reviewer and the rules file.
 pub trait Hearing: Send {
-    /// A line rp prints that no question follows.
+    /// A line printed that no question follows.
     fn say(&mut self, notice: NoticeEvent);
     /// A question; the engine's chat mode may answer it.
     fn ask(&mut self, question: Question) -> Pending<'_, Answer>;
@@ -71,8 +70,8 @@ pub trait Hearing: Send {
     /// request (recent user requests, workspace, where the command can
     /// connect, which .git it sees).
     fn review(&mut self) -> Pending<'_, Verdict>;
-    /// The rules as the file holds them now (rp reads it again after an
-    /// "always", which may come long after the decision started).
+    /// The rules as the file holds them now (read again after an "always",
+    /// which may come long after the decision started).
     fn rules(&mut self) -> Vec<Vec<String>>;
     /// Appends `net-allow <prefix>` to the rules file.
     fn save_rule(&mut self, prefix: &[String]) -> Result<(), String>;
@@ -92,7 +91,7 @@ pub fn untrusted_reach_line(reach: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
     Run,
-    /// `{"declined": ...}` or `{"denied": ...}`, as rpctl's.
+    /// `{"declined": ...}` or `{"denied": ...}`.
     Refuse(Value),
 }
 
@@ -107,7 +106,7 @@ fn line(level: NoticeLevel, text: String) -> NoticeEvent {
 const NETWORK_PROMPT: &str = "  run it with network access?";
 const DECLINED_NETWORK: &str = "the user declined network access";
 
-/// rp's `_approve_auto(cmd, need_net)`.
+/// Whether `cmd` runs, given whether it needs the network.
 pub async fn decide(facts: &Facts<'_>, hearing: &mut dyn Hearing) -> Decision {
     let cmd = facts.command;
     let destructive = destructive_reason(cmd, Some(facts.workspace));
@@ -154,7 +153,7 @@ pub async fn decide(facts: &Facts<'_>, hearing: &mut dyn Hearing) -> Decision {
             }
         }
         if hearing.ask(q).await != Answer::Yes {
-            // rpctl's note: the reason its own lists give.
+            // The note: the reason the pod and vault list gives.
             let note = rp_why.unwrap_or("untrusted text is in this chat");
             return Decision::Refuse(json!({
                 "declined": true,
@@ -179,7 +178,7 @@ pub async fn decide(facts: &Facts<'_>, hearing: &mut dyn Hearing) -> Decision {
                 hearing.say(line(NoticeLevel::Info, text));
                 return Decision::Run;
             }
-            // Only viy's name asks: rpctl would run it on this verdict.
+            // Only viy's name asks: the recording would run it on this verdict.
             (NoticeLevel::Info, text)
         }
         Ok((Risk::Critical, reason)) => {

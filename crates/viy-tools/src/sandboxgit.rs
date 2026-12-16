@@ -1,6 +1,5 @@
-//! The model's own git repository (rpctl `sandboxgit.py`, rpctl kb d026): a
-//! working, writable .git in the sandbox that is never your real one, kept
-//! encrypted on this machine only.
+//! The model's own git repository (kb d128): a working, writable .git in the
+//! sandbox that is never your real one, kept encrypted on this machine only.
 //!
 //! Your real .git stays read-only to the model ([`crate::sandbox`]). What is
 //! in it runs or is used outside the sandbox the next time *you* run git:
@@ -27,7 +26,7 @@
 //!   your repository only as a bundle ([`import_branches`]), which is data.
 //!
 //! viy keeps its own encrypted directory and runtime folder (its data and
-//! runtime folders, not rp's; kb d128).
+//! runtime folders; kb d128).
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -166,8 +165,8 @@ pub struct Places {
 }
 
 impl Places {
-    /// viy's: `<data>/sandbox-git`, mounted under `$XDG_RUNTIME_DIR/viy`
-    /// (else `<state>/run`), as rp's are under its own folders.
+    /// viy's: `<data>/sandbox-git`, mounted under `$XDG_RUNTIME_DIR/viy` (else
+    /// `<state>/run`).
     pub fn new(data_dir: &Path, runtime_dir: Option<&Path>, state_dir: &Path) -> Self {
         let run = runtime_dir.map_or_else(|| state_dir.join("run"), |r| r.join("viy"));
         Self {

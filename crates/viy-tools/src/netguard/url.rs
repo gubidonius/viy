@@ -1,10 +1,10 @@
-//! A URL's parts as rpctl reads them: `fetch_url` splits a URL, takes its
-//! host and port, and joins a redirect's Location onto it with Python
-//! 3.10.12's `urllib.parse` (`urlsplit`, `hostname`, `port`, `urljoin`).
-//! The safeguard decides on these parts, so they are rpctl's, not WHATWG's
-//! (the `url` crate reads `http://0x7f.1/` as an address and `\` as `/`,
-//! where rpctl reads a name and refuses the backslash). Only what
-//! `fetch_url` uses is here: str input, fragments split off.
+//! A URL's parts as Python reads them: `fetch_url` splits a URL, takes its host
+//! and port, and joins a redirect's Location onto it with Python 3.10.12's
+//! `urllib.parse` (`urlsplit`, `hostname`, `port`, `urljoin`). The safeguard
+//! decides on these parts, so they are Python's, not WHATWG's (the `url` crate
+//! reads `http://0x7f.1/` as an address and `\` as `/`, where Python reads a
+//! name and refuses the backslash). Only what `fetch_url` uses is here: str
+//! input, fragments split off.
 
 /// `urlsplit`'s five parts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

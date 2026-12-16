@@ -47,11 +47,10 @@ pub enum Op {
     /// The user's answer to the [`crate::EventMsg::SecretRequest`] with
     /// this `id`; `None`: they gave none.
     SecretAnswer { id: String, secret: Option<Secret> },
-    /// Shift+Tab: the next chat mode (rpctl `modes.after`); the engine
-    /// answers with [`crate::EventMsg::ModeChanged`]. `question` is the
-    /// question Shift+Tab was pressed at, which the new mode answers if it
-    /// answers its kind (rp's `_shift_tab`); a question the user was not
-    /// looking at is never answered this way.
+    /// Shift+Tab: the next chat mode; the engine answers with
+    /// [`crate::EventMsg::ModeChanged`]. `question` is the question Shift+Tab
+    /// was pressed at, which the new mode answers if it answers its kind; a
+    /// question the user was not looking at is never answered this way.
     CycleMode { question: Option<String> },
     /// `viy resume` and `viy fork` (kb d083): go on in saved chat `id`, or
     /// without one in the chat picked from the saved chats, as Codex's

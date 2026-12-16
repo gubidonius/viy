@@ -93,7 +93,7 @@ impl Fx {
     }
 }
 
-// rpctl tests/test_workflows.py WriteProtectionTests, ported.
+// Write protection.
 
 #[tokio::test]
 async fn overwrite_needs_a_read_and_a_fresh_one() {
@@ -177,7 +177,7 @@ async fn write_requires_read_can_be_turned_off() {
     assert_eq!(f.w("a.txt", "two").await["ok"], true);
 }
 
-// rpctl tests/test_workflows.py ReadRangeTests, ported.
+// Read ranges.
 
 #[tokio::test]
 async fn line_ranges_in_both_spellings() {
@@ -191,7 +191,7 @@ async fn line_ranges_in_both_spellings() {
     assert_eq!(r["lines"], "3-4 of 11");
     let r = f.r(json!({"path": "t.txt", "offset": 9, "limit": 5})).await;
     assert_eq!(r["content"], "9: line 9\n10: line 10\n11: ");
-    // The keys in rp's order.
+    // The keys in a fixed order.
     let keys: Vec<&String> = r.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["path", "lines", "content", "truncated"]);
 }
@@ -209,7 +209,7 @@ async fn a_cut_file_says_how_to_read_the_rest() {
     assert!(r["note"].as_str().unwrap().contains("start_line/end_line"));
 }
 
-// Confinement, guards, mounts (rpctl test_mounts ChatTests' file parts).
+// Confinement, guards, mounts (the file tools' parts).
 
 #[tokio::test]
 async fn paths_stay_in_the_workspace() {
@@ -274,9 +274,9 @@ async fn protected_writes_and_secret_reads_ask() {
     );
 }
 
-/// rpctl test_mounts ChatTests.test_read_only_mount_for_the_file_tools and
-/// test_rw_mount_keeps_the_workspace_rules, the file tools' half (the
-/// /mount command, the note and the taint come with the chat glue).
+/// A read-only mount for the file tools, and a read-write mount that keeps the
+/// workspace rules: the file tools' half (the /mount command, the note and the
+/// taint come with the chat glue).
 #[tokio::test]
 async fn mounts_for_the_file_tools() {
     let mut f = fx();

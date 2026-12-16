@@ -1,16 +1,15 @@
-//! `viy chat` (and `viy` alone, kb d067), `viy resume` and `viy fork`
-//! (kb d083): the chat in the terminal UI, or the plain renderer off a
-//! terminal, opened whether or not a pod runs and without RUNPOD_API_KEY
-//! (kb d041). Turns go where the chat's [`PodServer`] says when they are
-//! sent; without a ready pod a line is given back. rpctl's `cmd_chat`, with
-//! Codex's ways of naming a saved chat (`codex-rs/tui/src/lib.rs`'s
-//! session selection): an id or exact name (one that matches nothing ends
-//! viy before the chat opens, in Codex's words), `--last` (none: a new
-//! chat), or the picker, which the chat shows as its `/resume` pick.
+//! `viy chat` (and `viy` alone, kb d067), `viy resume` and `viy fork` (kb
+//! d083): the chat in the terminal UI, or the plain renderer off a terminal,
+//! opened whether or not a pod runs and without RUNPOD_API_KEY (kb d041). Turns
+//! go where the chat's [`PodServer`] says when they are sent; without a ready
+//! pod a line is given back. A saved chat is named as Codex names one
+//! (`codex-rs/tui/src/lib.rs`'s session selection): an id or exact name (one
+//! that matches nothing ends viy before the chat opens, in Codex's words),
+//! `--last` (none: a new chat), or the picker, which the chat shows as its
+//! `/resume` pick.
 //!
-//! On quit, as rp's chat: where the chat was saved, and the backend's hint
-//! while its server still runs (rp says it always; a viy chat may have had
-//! no pod at all).
+//! On quit: where the chat was saved, and the backend's hint while its server
+//! still runs.
 
 use std::io::Write;
 use std::path::Path;
@@ -82,8 +81,8 @@ pub fn cmd_chat(
     // session up before anything else.
     let mut cfg = cfg;
     endpoint_key(backend, &mut cfg, paths)?;
-    // Where rp's chat makes its `.rpctl/`, after the key; with the
-    // `.gitignore` `viy init` writes (kb d118).
+    // Where the chat makes its `.viy/`, after the key; with the `.gitignore`
+    // `viy init` writes (kb d118).
     let project = Project::find_or_init(start, &paths.home)
         .map_err(|e| format!("{}: {e}", start.display()))?;
     let url = opening.url.clone().or_else(|| {
@@ -182,13 +181,12 @@ pub fn cmd_chat(
 }
 
 /// The key the chat's endpoint takes. On a backend whose server viy runs
-/// (RunPod, Nebius, local) that is VLLM_API_KEY, made here once when `viy
-/// up` has not made it yet (kb d214): the chat opens before there is any
-/// pod (kb d041), also for a chat on ChatGPT, Claude or abliteration.ai,
-/// and a pod `/up` starts later takes the key the chat already holds. For
-/// `openai`, rpctl's `_require_key`: the chat does not open without
-/// ENDPOINT_API_KEY. The RunPod key is another matter: the chat opens
-/// without it (kb d041).
+/// (RunPod, Nebius, local) that is VLLM_API_KEY, made here once when `viy up`
+/// has not made it yet (kb d214): the chat opens before there is any pod (kb
+/// d041), also for a chat on ChatGPT, Claude or abliteration.ai, and a pod
+/// `/up` starts later takes the key the chat already holds. For `openai`, the
+/// chat does not open without ENDPOINT_API_KEY. The RunPod key is another
+/// matter: the chat opens without it (kb d041).
 fn endpoint_key(backend: Backend, cfg: &mut Config, paths: &Paths) -> Result<(), Failure> {
     if backend.manages_server() {
         viy_config::profiles::ensure_vllm_api_key(cfg, paths)

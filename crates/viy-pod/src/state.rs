@@ -1,12 +1,10 @@
-//! `pod.json`, the one pod's state, shared with rp until cutover (kb d006):
-//! rpctl's `pod.load_state`, `save_state` and `clear_state`. It is a cache,
-//! RunPod is the truth ([`crate::tracked::resolve`]). Every
-//! read-modify-write holds `pod.json.lock`, the same flock rp takes, so
-//! neither tool's update is lost to the other's; the file is replaced
-//! whole, so a reader never sees half of one.
+//! `pod.json`, the one pod's state, shared with rp until cutover (kb d006). It
+//! is a cache, RunPod is the truth ([`crate::tracked::resolve`]). Every
+//! read-modify-write holds `pod.json.lock`, the same flock rp takes, so neither
+//! tool's update is lost to the other's; the file is replaced whole, so a
+//! reader never sees half of one.
 //!
-//! rp's fallback to its old in-repo `.pod_state.json` is not ported: a file
-//! from before `rp migrate` (kb d029).
+//! An old in-repo `.pod_state.json` is not read (kb d029).
 
 use std::fs::File;
 use std::io;
@@ -19,7 +17,7 @@ use viy_config::atomic::write_atomically;
 use crate::lock::open_lock_file;
 use crate::lock::with_path;
 
-/// The keys rp and viy write, in rpctl's spelling.
+/// The keys rp and viy write, spelled alike.
 pub mod key {
     /// The tracked pod's id; [`crate::tracked::resolve`] caches it.
     pub const POD_ID: &str = "pod_id";
@@ -68,8 +66,8 @@ impl PodState {
     }
 
     /// How the tracked pod was created: `None` for a pod from before tunnel
-    /// mode, which recorded nothing. rp and viy write a bool; any other
-    /// value is read as rp's `bool(...)` reads it, so both tools agree on it.
+    /// mode, which recorded nothing. rp and viy write a bool; any other value
+    /// is read as Python's `bool(...)` reads it, so both tools agree on it.
     pub fn tunnel_only(&self) -> Option<bool> {
         self.0.get(key::TUNNEL_ONLY).map(crate::api::truthy)
     }
@@ -83,7 +81,7 @@ impl PodState {
 }
 
 /// `pod.json` as it is now: empty when there is none, or it is not a JSON
-/// object, as rp reads it.
+/// object.
 pub fn load(paths: &Paths) -> io::Result<PodState> {
     let path = paths.pod_state_file();
     let bytes = match std::fs::read(&path) {
@@ -97,10 +95,11 @@ pub fn load(paths: &Paths) -> io::Result<PodState> {
     })
 }
 
-/// Sets `updates` in `pod.json` and returns the whole state after them.
-/// Written as rp writes it, two-space indent and a newline at the end, but
-/// with text as UTF-8 where rp's `json.dumps` writes `\uXXXX` escapes: the
-/// same values to either reader (kb d030).
+/// Sets `updates` in `pod.json` and returns the whole state after them. Sets
+/// `updates` in `pod.json` and returns the whole state after them. Written with
+/// a two-space indent and a newline at the end, and with text as UTF-8 where
+/// rp's `json.dumps` writes `\uXXXX` escapes: the same values to either reader
+/// (kb d030).
 pub fn save<'a>(
     paths: &Paths,
     updates: impl IntoIterator<Item = (&'a str, Value)>,

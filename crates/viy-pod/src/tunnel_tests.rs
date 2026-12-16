@@ -367,9 +367,8 @@ async fn a_changed_host_key_is_refused_and_explained() {
     assert!(bench.ssh().pinned_fingerprint().await.unwrap().is_none());
 }
 
-/// test_startup.py test_dead_tunnel_is_restarted_then_given_up: a forward
-/// that dies mid-wait is restarted at the pod's current mapping, and one
-/// that keeps dying ends the wait.
+/// A forward that dies mid-wait is restarted at the pod's current mapping, and
+/// one that keeps dying ends the wait.
 #[tokio::test]
 async fn dead_tunnel_is_restarted_then_given_up() {
     let bench = Bench::new();
@@ -447,7 +446,7 @@ async fn dead_tunnel_is_restarted_then_given_up() {
     );
 }
 
-/// test_startup.py test_live_tunnel_is_left_alone.
+/// A live tunnel is left alone.
 #[tokio::test]
 async fn live_tunnel_is_left_alone() {
     let bench = Bench::new();
@@ -575,8 +574,8 @@ async fn the_foreground_tunnel_reconnects_and_closes_on_interrupt() {
             );
         };
         open().await;
-        // A dropped connection; SIGTERM would make ssh exit 0, which ends
-        // the tunnel as rpctl's does.
+        // A dropped connection; SIGTERM would make ssh exit 0, which ends the
+        // tunnel.
         let forward = bench.forward_pids();
         assert_eq!(forward.len(), 1);
         // SAFETY: a plain signal to the forward's ssh.

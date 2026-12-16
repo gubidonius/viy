@@ -15,7 +15,7 @@ fn vol(target: &str, source: &str, fstype: &str, ro: bool) -> Volume {
     }
 }
 
-// rpctl tests/test_mounts.py ParseTests, ProblemTests, NoteTests, ported.
+// Parsing, problems and notes.
 
 #[test]
 fn mode_word_and_spaces_and_quotes() {
@@ -185,7 +185,7 @@ fn boot_markers() {
     assert!(boot_reason(&t.drive).unwrap().contains("System32"));
 }
 
-/// NoteTests.test_note_and_title (the title half is viy-agent's sessions).
+/// The note and the title (the title half is viy-agent's sessions).
 #[test]
 fn note_and_title() {
     let ms = [Mount::new("/media/me/USB", false)];
@@ -214,8 +214,8 @@ fn a_scan_finds_the_secret_files() {
     assert_eq!(names, [".env", "docs/id_rsa"]);
 }
 
-/// rpctl's note (model-visible) and parse_arg against viy's
-/// (its answers recorded, kb d226).
+/// The note (model-visible) and `parse_arg` against their recorded answers (kb
+/// d226).
 #[test]
 fn note_and_parse_arg_match_rpctl() {
     use serde_json::json;
@@ -288,7 +288,6 @@ fn a_mount_table_with_a_latin1_label() {
     assert!(rows[1].read_only);
 }
 
-// rpctl's test_secret_files.py WalkTests.test_secret_files_walk_finds_them_and_skips_pub.
 #[test]
 fn secret_files_walk_finds_them_and_skips_pub() {
     let d = viy_testkit::scratch::ScratchDir::new("secret-walk").unwrap();

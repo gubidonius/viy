@@ -88,7 +88,7 @@ fn choice_names() -> String {
     }
 }
 
-/// The pod's efforts (`/effort` on the pod, rp's).
+/// The pod's efforts (`/effort` on the pod).
 const POD_EFFORTS: [&str; 3] = ["xhigh", "medium", "low"];
 
 /// A profile's client: where the chat's requests go, and the models it
@@ -1002,8 +1002,8 @@ impl Chat {
         );
     }
 
-    /// `/effort [level]`: the pod's three as rp has them; on a
-    /// subscription the model's own, and without one a pick.
+    /// `/effort [level]`: the pod's three; on a subscription the model's own,
+    /// and without one a pick.
     pub(crate) async fn effort_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |text: String| notice(ctx, NoticeLevel::Info, "effort", text);
         if let Some(why) = self.no_profile_yet() {

@@ -130,7 +130,7 @@ fn hostile_text_from_the_paste_and_the_model_is_shown_and_does_nothing() {
     assert!(pty.cooked());
 }
 
-/// Saves and gives back the shell's title (rpctl `termtitle.py`).
+/// Saves and gives back the shell's title.
 const PUSH: &[u8] = b"\x1b[22;0t";
 const POP: &[u8] = b"\x1b[23;0t";
 
@@ -244,8 +244,8 @@ fn close(pty: &Pty, mut child: viy_testkit::pty::Spawned) {
     pty.wait_for("the terminal given back", |s| !s.alternate_screen());
 }
 
-/// rp's `test_paste.py::test_multiline_paste_is_one_input`: a pasted "A\nB"
-/// (newlines sent as `\r`) is one message, sent by the Enter after it.
+/// A multi-line paste is one input: a pasted "A\nB" (newlines sent as `\r`) is
+/// one message, sent by the Enter after it.
 #[test]
 fn a_bracketed_multiline_paste_is_one_message() {
     let mock = one_turn("the answer");
@@ -257,8 +257,7 @@ fn a_bracketed_multiline_paste_is_one_message() {
     close(&pty, child);
 }
 
-/// `test_paste.py::test_ctrl_j_inserts_newline`: Ctrl-J (`\n`) adds a line;
-/// only Enter (`\r`) sends.
+/// Ctrl-J (`\n`) adds a line; only Enter (`\r`) sends.
 #[test]
 fn ctrl_j_inserts_a_newline() {
     let mock = one_turn("the answer");

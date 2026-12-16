@@ -92,7 +92,7 @@ fn the_folder_holds_rps_layout() {
     assert_eq!(mode(&folder), 0o700);
     assert_eq!(mode(&folder.join("writes.jsonl")), 0o600);
     assert_eq!(mode(&folder.join(sha("v1"))), 0o600);
-    // rp's lines, as rp's json.loads reads them.
+    // The lines are JSON, one object each.
     let text = fs::read_to_string(folder.join("writes.jsonl")).unwrap();
     let first: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
     assert_eq!(first["id"], "w1");

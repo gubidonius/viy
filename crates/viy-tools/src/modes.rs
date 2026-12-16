@@ -1,5 +1,4 @@
-//! The chat modes (rpctl's `modes.py`): who answers the questions a turn
-//! asks.
+//! The chat modes: who answers the questions a turn asks.
 //!
 //! Shift+Tab steps to the next mode in [`MODES`] and wraps around: normal,
 //! auto, yolo, normal (kb d200); `/mode <name>` picks one. A chat starts in
@@ -15,14 +14,13 @@
 //! question without a kind always waits, and with nobody to ask nothing is
 //! answered yes (the engine's `attended`).
 //!
-//! `auto` is rpctl's `auto-yes` under viy's name; `yolo` is viy's own and
-//! answers every question with a kind, those that wait in `auto` too (kb
-//! d200).
+//! `auto` was `auto-yes` before viy; `yolo` is viy's own and answers every
+//! question with a kind, those that wait in `auto` too (kb d200).
 
 use viy_protocol::Question;
 use viy_protocol::QuestionKind;
 
-/// rpctl's `modes.KINDS`, in its order.
+/// The question kinds, in their recorded order.
 pub const KINDS: [QuestionKind; 8] = [
     QuestionKind::Destructive,
     QuestionKind::SecretRead,
@@ -57,12 +55,12 @@ pub static MODES: [Mode; 3] = [
         auto_yes: &[],
         answers_waiting: false,
     },
-    // rpctl's auto-yes, renamed on 2026-08-17 (kb d200). Writes to code that
-    // runs outside the sandbox and unsandboxed commands still ask (the
-    // author, 2026-07-11); internet-facing questions joined the yes list on
-    // 2026-07-13, commands on /ssh servers on 2026-07-16. With untrusted text
-    // in the chat, a question that could send data to a host nobody trusted
-    // always waits (kb d196, `Question::always_waits`).
+    // The old auto-yes, renamed on 2026-08-17 (kb d200). Writes to code that
+    // runs outside the sandbox and unsandboxed commands still ask (the author,
+    // 2026-07-11); internet-facing questions joined the yes list on 2026-07-13,
+    // commands on /ssh servers on 2026-07-16. With untrusted text in the chat,
+    // a question that could send data to a host nobody trusted always waits (kb
+    // d196, `Question::always_waits`).
     Mode {
         name: "auto",
         label: "⏵⏵ auto",
@@ -110,7 +108,7 @@ impl Mode {
         (self.answers_waiting || !question.always_waits) && self.answers(question.kind)
     }
 
-    /// rp chat's mode line: the label (or name), the blurb, the key.
+    /// The chat's mode line: the label (or name), the blurb, the key.
     pub fn line(&self) -> String {
         let name = if self.label.is_empty() {
             self.name
@@ -133,8 +131,8 @@ pub fn after(mode: &Mode) -> &'static Mode {
     &MODES[(i + 1) % MODES.len()]
 }
 
-/// What `/mode <name>` and a CHAT_MODE that names no mode say: the modes,
-/// and what rpctl's auto-yes became (kb d200).
+/// What `/mode <name>` and a CHAT_MODE that names no mode say: the modes, and
+/// what the old auto-yes became (kb d200).
 pub fn unknown(name: &str) -> String {
     let names: Vec<&str> = MODES.iter().map(|m| m.name).collect();
     let renamed = if name.trim().eq_ignore_ascii_case("auto-yes") {
@@ -148,7 +146,7 @@ pub fn unknown(name: &str) -> String {
     )
 }
 
-/// A kind as rp's report writes it (`secret_read` → `secret read`).
+/// A kind as the report writes it (`secret_read` → `secret read`).
 pub fn kind_words(kind: QuestionKind) -> &'static str {
     match kind {
         QuestionKind::Destructive => "destructive",

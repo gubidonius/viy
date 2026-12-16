@@ -231,7 +231,7 @@ fn an_idle_chat_without_statuses_is_empty() {
         text(&Status::default().line(Counts::default(), 80, now)),
         ""
     );
-    // The normal mode is not named, as rp's prompt does not name it.
+    // The normal mode is not named.
     let mut s = Status::default();
     s.event(
         &EventMsg::ModeChanged(ModeChangedEvent {

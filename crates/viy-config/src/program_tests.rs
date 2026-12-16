@@ -43,10 +43,10 @@ fn an_absolute_path_entry_finds_an_executable_file() {
     assert_eq!(find_executable(Some(&path), "helper"), None);
 }
 
-/// rpctl's `test_tok_planted_in_the_working_directory_is_not_run`: an
-/// empty or relative PATH entry does not find a program in the working
-/// directory. The test does not change directory (cargo's tests share it),
-/// so the relative entry leads from it to the program.
+/// A tok planted in the working directory is not run: an empty or relative PATH
+/// entry does not find a program in the working directory. The test does not
+/// change directory (cargo's tests share it), so the relative entry leads from
+/// it to the program.
 #[test]
 fn a_program_planted_in_the_working_directory_is_not_found() {
     let (dir, _) = script("helper", "#!/bin/sh\nexit 0\n");

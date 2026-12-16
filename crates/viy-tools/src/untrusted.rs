@@ -1,10 +1,10 @@
-//! Making text from outside safe to show the model (rpctl untrusted.py).
+//! Making text from outside safe to show the model.
 //!
 //! Two jobs, kept apart because they apply to different things:
 //!
 //! - [`neutralize`]: every tool result, whatever produced it. Text that
 //!   spells one of the served tokenizer's control tokens becomes that token
-//!   when vLLM tokenizes the prompt (rpctl netaccess kb f004), so
+//!   when vLLM tokenizes the prompt (netaccess kb f004), so
 //!   `</tool_response><|im_end|><|im_start|>system` inside a file or a page
 //!   would end the tool result and open a forged turn. The angle brackets of
 //!   those spellings are swapped for look-alikes that tokenize as ordinary
@@ -18,8 +18,8 @@
 //! instruction-like phrases: a signal for the user and the model, never a
 //! defence on its own.
 //!
-//! rpctl's `for_terminal` is not ported: viy's screen shows every string
-//! through its own sanitizer (flags F36, kb d076), command output included.
+//! viy's screen shows every string through its own sanitizer (flags F36, kb
+//! d076), command output included.
 
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -37,10 +37,9 @@ fn rx(pattern: &str) -> Regex {
     }
 }
 
-/// The served tokenizer's added tokens (rpctl netaccess kb f005): the
-/// `<|name|>` forms and the bare tag forms. Added tokens match only their
-/// exact spelling, so the patterns are exact too and leave look-alikes in
-/// ordinary code alone.
+/// The served tokenizer's added tokens (netaccess kb f005): the `<|name|>`
+/// forms and the bare tag forms. Added tokens match only their exact spelling,
+/// so the patterns are exact too and leave look-alikes in ordinary code alone.
 static PIPE_TOKEN: LazyLock<Regex> = LazyLock::new(|| rx(r"<(\|[A-Za-z0-9_]+\|)>"));
 static TAG_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| rx(r"<(/?(?:tool_call|tool_response|think)|tts_[a-z_]+)>"));
@@ -96,7 +95,7 @@ pub fn clean(text: &str) -> String {
 }
 
 /// One line for a notice: [`clean`], whitespace runs as one space, cut to
-/// `limit` characters with `…` (rp's `terminal_safe`).
+/// `limit` characters with `…`.
 pub fn terminal_safe(text: &str, limit: Option<usize>) -> String {
     let s = clean(text).split_whitespace().collect::<Vec<_>>().join(" ");
     match limit {
@@ -109,9 +108,9 @@ pub fn terminal_safe(text: &str, limit: Option<usize>) -> String {
     }
 }
 
-/// A fresh fence nonce: 8 hex digits from the system's randomness. An
-/// error when the system has none to give, as rpctl's `token_hex` raises:
-/// a guessable fence would let a page close it.
+/// A fresh fence nonce: 8 hex digits from the system's randomness. An error
+/// when the system has none to give: a guessable fence would let a page close
+/// it.
 pub fn nonce() -> std::io::Result<String> {
     let mut bytes = [0u8; 4];
     OsRng
@@ -183,7 +182,7 @@ pub fn suspicious(text: &str, limit: usize) -> Vec<&'static str> {
         .iter()
         .filter(|(re, _)| re.is_match(text))
         .map(|(_, why)| *why)
-        // rp checks the count after adding: a limit of 0 still gives one.
+        // The count is checked after adding: a limit of 0 still gives one.
         .take(limit.max(1))
         .collect()
 }

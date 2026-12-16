@@ -1,10 +1,9 @@
-//! The plain renderer (ui-plan 10): line output for pipes, scripts and
-//! `viy exec`, with no live region, no colour and no escape sequence of its
-//! own: every string goes through the sanitizer (ui-plan 7) as on the
-//! screen, since stdout may still be a terminal. The answer is written as
-//! it streams, everything else on lines of its own; a question has nobody
-//! to ask and takes its unattended answer (no for every approval, as rp's
-//! `_confirm` without a TTY).
+//! The plain renderer (ui-plan 10): line output for pipes, scripts and `viy
+//! exec`, with no live region, no colour and no escape sequence of its own:
+//! every string goes through the sanitizer (ui-plan 7) as on the screen, since
+//! stdout may still be a terminal. The answer is written as it streams,
+//! everything else on lines of its own; a question has nobody to ask and takes
+//! its unattended answer (no for every approval).
 
 use std::io;
 use std::io::Write;
@@ -40,8 +39,8 @@ impl<W: Write> Plain<W> {
         }
     }
 
-    /// Writes the reasoning trace too, as rp's `--think` does: after
-    /// `[thinking] `, then a blank line before the answer.
+    /// Writes the reasoning trace too, with `--think`: after `[thinking] `,
+    /// then a blank line before the answer.
     pub fn show_think(mut self, on: bool) -> Self {
         self.show_think = on;
         self
@@ -79,7 +78,7 @@ impl<W: Write> Plain<W> {
             EventMsg::TurnRefused(e) => self.line(&format!("not sent: {}", e.message))?,
             EventMsg::Notice(notice) => self.line(&notice.message)?,
             EventMsg::ToolCallBegin(e) => self.line(&format!("▸ {}  {}", e.tool, e.summary))?,
-            // rp prints a command's output after it, then its result.
+            // A command's output comes after it, then its result.
             EventMsg::ToolCallOutputDelta(e) => {
                 self.end_line()?;
                 self.text(&e.chunk)?;

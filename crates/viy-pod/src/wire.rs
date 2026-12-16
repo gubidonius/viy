@@ -1,8 +1,8 @@
 //! RunPod's REST v2 shapes, sent and read as the v1 shapes the rest of viy
-//! uses. RunPod retired REST v1 (`rest.runpod.io/v1`) on 2026-08-02 (kb
-//! f150); rpctl's code, and so viy's failover, status, reap and tunnel,
-//! read v1's names. [`crate::api`] speaks v2 on the wire and translates
-//! here, so nothing above it changed (kb d151).
+//! uses. RunPod retired REST v1 (`rest.runpod.io/v1`) on 2026-08-02 (kb f150);
+//! viy's failover, status, reap and tunnel read v1's names. [`crate::api`]
+//! speaks v2 on the wire and translates here, so nothing above it changed (kb
+//! d151).
 //!
 //! Only what viy reads crosses: a v2 pod's `env` and command, which carry
 //! keys, never leave this module.
@@ -11,7 +11,7 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
-/// Where the weights volume is mounted, as rpctl's create body says.
+/// Where the weights volume is mounted, as the v1 create body says.
 const VOLUME_MOUNT: &str = "/workspace";
 
 /// v2's pod status as v1's `desiredStatus`, what the pod is meant to be.
@@ -91,11 +91,11 @@ pub(crate) fn volume(v2: Value) -> Value {
     )
 }
 
-/// The v2 create requests for rpctl's v1 create body, one per GPU type of
-/// its `gpuTypeIds`, in order: v2 places one type per request and never
-/// falls back to another (v1 with `gpuTypePriority: custom` tried them in
-/// this order itself). `computeType`, `gpuTypePriority` and
-/// `volumeMountPath` have no v2 field of their own.
+/// The v2 create requests for the v1 create body, one per GPU type of its
+/// `gpuTypeIds`, in order: v2 places one type per request and never falls back
+/// to another (v1 with `gpuTypePriority: custom` tried them in this order
+/// itself). `computeType`, `gpuTypePriority` and `volumeMountPath` have no v2
+/// field of their own.
 pub(crate) fn pod_requests(v1: &Value) -> Vec<Value> {
     let field = |key: &str| v1.get(key).filter(|v| !v.is_null()).cloned();
     let types: Vec<Option<Value>> = match v1.get("gpuTypeIds").and_then(Value::as_array) {

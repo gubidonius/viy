@@ -6,7 +6,6 @@ use viy_testkit::scratch::ScratchDir;
 
 use super::*;
 
-/// rpctl test_secret_files NameTests.test_file_tool_and_write_gates_use_the_same_set.
 #[test]
 fn file_tool_and_write_gates_use_the_same_set() {
     let ws = Path::new("/ws");
@@ -112,9 +111,9 @@ fn workspaces_that_cannot_be_confined() {
     assert!(inside.unwrap().contains("approval rules file"));
 }
 
-/// rpctl's protected_reason against viy's on generated paths in a scratch
-/// workspace (its answers recorded, kb d226): viy protects
-/// wherever rpctl does, with rpctl's reason, and more only for viy's names.
+/// `protected_reason` against its recorded answers on generated paths in a
+/// scratch workspace (kb d226): viy protects wherever the recording does, with
+/// the recorded reason, and more only for viy's names.
 #[test]
 fn protected_reason_never_less_strict() {
     use serde_json::Value;
@@ -182,7 +181,7 @@ fn protected_reason_never_less_strict() {
         let at = format!("case {case}: {path:?}");
         match (&ours, theirs) {
             (Some(o), Value::String(t)) if o.contains(".viy") || o.starts_with("viy ") => {
-                // viy's own name found first; rpctl's reason is another.
+                // viy's own name found first; the recorded reason is another.
                 assert!(!t.is_empty(), "{at}");
             }
             (_, Value::String(t)) => assert_eq!(ours.as_deref(), Some(t.as_str()), "{at}"),

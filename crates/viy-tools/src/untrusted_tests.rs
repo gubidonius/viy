@@ -2,8 +2,6 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
-// rpctl's NeutralizeTests and CleanTests (test_netaccess.py).
-
 #[test]
 fn every_control_token_spelling_is_defused() {
     for tok in [
@@ -219,8 +217,8 @@ const PIECES: &[&str] = &[
     "_",
 ];
 
-/// rpctl's neutralize, clean, wrap, suspicious and terminal_safe against
-/// viy's (its answers recorded, kb d226).
+/// neutralize, clean, wrap, suspicious and terminal_safe against their recorded
+/// answers (kb d226).
 #[test]
 fn untrusted_matches_rpctl() {
     use serde_json::json;
@@ -249,7 +247,7 @@ fn untrusted_matches_rpctl() {
             "clean {}",
             at()
         );
-        // On web text as rp passes it, cleaned: the invisible marks clean
+        // On web text as the chat passes it, cleaned: the invisible marks clean
         // removes are word characters to Rust's `\b` and not to Python's.
         let web = clean(&text);
         assert_eq!(

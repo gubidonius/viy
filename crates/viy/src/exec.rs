@@ -1,11 +1,10 @@
-//! `viy exec` (alias `e`): viy run non-interactively, as Codex's `codex
-//! exec` (kb d083; rp's `cmd_ask` before it). One prompt, its answer on
-//! stdout through the plain renderer. The chat is saved, marked one-shot so
-//! the resume pickers leave it out unless asked, and its id said on stderr,
-//! so a script piping the answer gets only the answer; `--ephemeral` keeps
-//! nothing. `viy exec resume` goes on in a saved chat, `viy exec fork` in a
-//! copy of one. `--json` prints the run as JSON lines instead
-//! ([`crate::exec_json`]).
+//! `viy exec` (alias `e`): viy run non-interactively, as Codex's `codex exec`
+//! (kb d083). One prompt, its answer on stdout through the plain renderer. The
+//! chat is saved, marked one-shot so the resume pickers leave it out unless
+//! asked, and its id said on stderr, so a script piping the answer gets only
+//! the answer; `--ephemeral` keeps nothing. `viy exec resume` goes on in a
+//! saved chat, `viy exec fork` in a copy of one. `--json` prints the run as
+//! JSON lines instead ([`crate::exec_json`]).
 
 use std::io::Read;
 use std::io::Write;
@@ -250,8 +249,8 @@ fn replayed(store: &Sessions, id: &str) -> Result<sessions::State, Failure> {
     sessions::replay(&store.path_of(id)).map_err(|e| Failure::from(e.to_string()))
 }
 
-/// Where the model answers (rp's `resolve_base_url`): `--url`, else
-/// VLLM_BASE_URL, else the backend's; its advisory lines first.
+/// Where the model answers: `--url`, else VLLM_BASE_URL, else the backend's;
+/// its advisory lines first.
 pub(crate) async fn base_url(
     cfg: &Config,
     url: Option<&str>,

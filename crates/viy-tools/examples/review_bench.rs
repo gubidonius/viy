@@ -1,7 +1,7 @@
-//! The approver bench's live reviewer (bench/approver, WP 4.12): each case
-//! on stdin through viy's network review, [`approve::review_with_doctrines`],
+//! The approver bench's live reviewer (bench/approver, WP 4.12): each case on
+//! stdin through viy's network review, [`approve::review_with_doctrines`],
 //! against a served model, one JSON line per case on stdout, so
-//! `bench/approver/live.py` can set it beside rpctl's `approve.review`.
+//! `bench/approver/live.py` can set it beside the recorded reviews.
 //!
 //! The job: `{"doctrines": "<folder>", "cases": [{"id", "user", "command",
 //! "files", "doctrine"}]}`. Each case gets a workspace of its own holding
@@ -11,8 +11,8 @@
 //! it). The model server comes from the environment: VLLM_BASE_URL,
 //! VLLM_API_KEY, SERVED_MODEL_NAME (`viy dev with-model` sets them).
 //!
-//! Each case gets a new connection, as rpctl's `requests.post` does, so a
-//! kept-alive one the server closed meanwhile is never the failure.
+//! Each case gets a new connection, so a kept-alive one the server closed
+//! meanwhile is never the failure.
 //!
 //! ```text
 //! viy dev with-model -- cargo run -q -p viy-tools --example review_bench < job.json

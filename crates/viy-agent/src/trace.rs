@@ -1,4 +1,4 @@
-//! Tracing and anomaly alarms for chat turns (rpctl trace.py).
+//! Tracing and anomaly alarms for chat turns.
 //!
 //! Three append-only JSONL files under viy's state folder (kb d049):
 //!
@@ -31,7 +31,7 @@
 //! own error, as Codex's trace writer appends best-effort.
 //!
 //! The notes [`TurnMonitor::on_tool`] adds to a result reach the model, so
-//! they keep rpctl's words, the name viy's (`viy_note`; flags F21, kb d131).
+//! their words are fixed (`viy_note`; flags F21, kb d131).
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -96,7 +96,7 @@ pub fn severity(code: &str) -> Severity {
 /// Where an alarm is said: its severity and the line.
 pub type Echo = Arc<dyn Fn(Severity, String) + Send + Sync>;
 
-/// Seconds since the epoch, as rp's `time.time()`.
+/// Seconds since the epoch, with the fraction.
 fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -315,8 +315,7 @@ pub fn tool_error(payload: &str) -> Option<String> {
     None
 }
 
-/// `text` cut after `.`, `!` or `?` and whitespace, and at line breaks
-/// (rp's `(?<=[.!?])\s+|\n+`).
+/// `text` cut after `.`, `!` or `?` and whitespace, and at line breaks.
 fn sentences(text: &str) -> Vec<&str> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let end = |j: usize| chars.get(j).map_or(text.len(), |&(p, _)| p);
@@ -378,8 +377,8 @@ pub fn repeated_sentence(text: &str) -> Option<(String, usize)> {
     best.filter(|(_, n)| *n >= SENTENCE_REPEAT_AT)
 }
 
-/// `payload` with the monitor's note: a JSON object gets it as
-/// `viy_note` (rp's `rpctl_note`, flag F21), anything else on a line of its own (rp's `_with_note`).
+/// `payload` with the monitor's note: a JSON object gets it as `viy_note` (flag
+/// F21), anything else on a line of its own.
 pub fn with_note(payload: &str, note: &str) -> String {
     match serde_json::from_str::<Value>(payload) {
         Ok(Value::Object(mut d)) => {
@@ -749,10 +748,10 @@ fn strings(row: &Map<String, Value>, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// What `viy trace [alarms|stats|SESSION_ID] [-n N]` prints (rp's
-/// `cmd_trace`), from the trace files under `state_dir` (viy's state
-/// folder): the recent turns, the recent alarms, totals over recent turns,
-/// or one chat's timeline. `colour`: rp's colours, for a terminal.
+/// What `viy trace [alarms|stats|SESSION_ID] [-n N]` prints, from the trace
+/// files under `state_dir` (viy's state folder): the recent turns, the recent
+/// alarms, totals over recent turns, or one chat's timeline. `colour`: with
+/// colours, for a terminal.
 pub fn view(state_dir: &Path, what: &str, n: Option<usize>, colour: bool) -> Vec<String> {
     let paint = |c: &str, text: &str| {
         if colour {

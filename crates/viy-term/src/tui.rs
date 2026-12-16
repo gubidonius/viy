@@ -1,13 +1,11 @@
-//! The real terminal for the chat (docs/ui-plan.md 11, Codex's `tui.rs`):
-//! raw mode, so Ctrl-C and Ctrl-Z are keys; the alternate screen, so the
-//! shell's screen and history come back untouched (kb d038), with line wrap
-//! off on it (see [`set_modes`]); bracketed
-//! paste; mouse capture for the wheel unless tmux has `mouse off`; the
-//! kitty keyboard protocol's first and third flags, as Codex's
-//! `keyboard_modes.rs`, so a terminal that has it tells Shift+Enter from
-//! Enter (kb d153; one without it ignores the request); and, when the chat
-//! sets the tab title, the shell's title saved on xterm's
-//! title stack (rpctl `termtitle.py`).
+//! The real terminal for the chat (docs/ui-plan.md 11, Codex's `tui.rs`): raw
+//! mode, so Ctrl-C and Ctrl-Z are keys; the alternate screen, so the shell's
+//! screen and history come back untouched (kb d038), with line wrap off on it
+//! (see [`set_modes`]); bracketed paste; mouse capture for the wheel unless
+//! tmux has `mouse off`; the kitty keyboard protocol's first and third flags,
+//! as Codex's `keyboard_modes.rs`, so a terminal that has it tells Shift+Enter
+//! from Enter (kb d153; one without it ignores the request); and, when the chat
+//! sets the tab title, the shell's title saved on xterm's title stack.
 //!
 //! Every exit path gives the terminal back: [`restore`] runs from
 //! [`Tui`]'s drop (a normal exit and an error), from the panic hook (before

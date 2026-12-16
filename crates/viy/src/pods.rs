@@ -1,12 +1,10 @@
-//! The pod subcommands, rpctl's `cmd_up`, `cmd_status`, `cmd_stop`,
-//! `cmd_down`, `cmd_logs`, `cmd_tunnel`, `cmd_boots`, `cmd_backup`,
-//! `cmd_volume` and `cmd_reap`: each runs the library call of its name
-//! (`viy_pod::commands`, `viy_pod::tunnel`, `viy_pod::regions`,
-//! `viy_pod::idle`) on a tokio runtime and prints what it reports, as rp
-//! prints it, with colour and the clock redrawn in place on a terminal,
-//! and asks its questions there. Ctrl-C ends a command with status 130,
-//! after `up` has recorded an interrupted boot and deleted the volumes its
-//! failover made.
+//! The pod subcommands, `up`, `status`, `stop`, `down`, `logs`, `tunnel`,
+//! `boots`, `backup`, `volume` and `reap`: each runs the library call of its
+//! name (`viy_pod::commands`, `viy_pod::tunnel`, `viy_pod::regions`,
+//! `viy_pod::idle`) on a tokio runtime and prints what it reports, with colour
+//! and the clock redrawn in place on a terminal, and asks its questions there.
+//! Ctrl-C ends a command with status 130, after `up` has recorded an
+//! interrupted boot and deleted the volumes its failover made.
 
 use std::io;
 use std::io::Write;
@@ -60,7 +58,7 @@ use crate::cli::Command;
 use crate::cli::TunnelArgs;
 use crate::cli::VolumeAction as VolumeArg;
 
-/// rpctl's colours, `C_DIM` and the rest, then `C_RST`.
+/// The colours, dim and the rest, then the reset.
 fn colour(tone: Tone) -> &'static str {
     match tone {
         Tone::Plain => "",
@@ -135,10 +133,9 @@ impl<'w> Printer<'w> {
         let _ = guard.0.flush();
     }
 
-    /// rpctl's `_ask` on a terminal: the question in its colour with the
-    /// default shown, and a line read from stdin; Enter alone, or the end
-    /// of input, is the default. `None` unless stdin and stdout are both
-    /// terminals.
+    /// A question on a terminal: the question in its colour with the default
+    /// shown, and a line read from stdin; Enter alone, or the end of input, is
+    /// the default. `None` unless stdin and stdout are both terminals.
     fn ask(&self, question: &Question) -> Option<Asking> {
         if !(self.terminal.stdin_tty && self.terminal.tty) {
             return None;
@@ -390,8 +387,8 @@ pub(crate) async fn work(
     }
 }
 
-/// The commands for a backend other than RunPod, or rpctl's
-/// NotSupported for one it lacks.
+/// The commands for a backend other than RunPod, or not supported for one it
+/// lacks.
 async fn other_backend(
     command: &Command,
     backend: Backend,
@@ -430,7 +427,7 @@ async fn other_backend(
     }
 }
 
-/// After Ctrl-C, rpctl's `main` prints a newline before it exits 130.
+/// After Ctrl-C, a newline before the exit with 130.
 fn ended(failure: Failure, printer: &Printer<'_>) -> Failure {
     if failure.code == 130 {
         printer.newline();
@@ -438,7 +435,7 @@ fn ended(failure: Failure, printer: &Printer<'_>) -> Failure {
     failure
 }
 
-/// How a command's error ends viy, as rpctl's `main` ends it.
+/// How a command's error ends viy.
 fn failure(error: CommandError, printer: &Printer<'_>) -> Failure {
     match error {
         CommandError::Exit(message) => Failure::from(message),
@@ -456,7 +453,7 @@ fn failure(error: CommandError, printer: &Printer<'_>) -> Failure {
     }
 }
 
-/// `viy tunnel`, the first of its flags in rpctl's order winning.
+/// `viy tunnel`, the first of its flags in their order winning.
 async fn tunnel_command(
     env: &Env<'_>,
     cfg: &Config,

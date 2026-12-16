@@ -1,19 +1,19 @@
-//! The tokenizer rpctl's extractor reads pages with: Python 3.10.12's
+//! The tokenizer the extractor reads pages with: Python 3.10.12's
 //! `html.parser.HTMLParser(convert_charrefs=True)` as Ubuntu ships it
 //! (3.10.12-1~22.04.18, with the 2025 security backports: comments,
 //! `<![CDATA[`, raw text in `<script>`, `<style>`, `<xmp>`, `<iframe>`,
-//! `<noembed>`, `<noframes>` and `<plaintext>`, escapable raw text in
-//! `<title>` and `<textarea>`, `<noscript>` parsed), and `html.unescape`.
+//! `<noembed>`, `<noframes>` and `<plaintext>`, escapable raw text in `<title>`
+//! and `<textarea>`, `<noscript>` parsed), and `html.unescape`.
 //!
-//! The extractor decides what is hidden on these tokens, so they are
-//! Python's, not a browser's: a page then hides in viy at least what it
-//! hides in rpctl (kb d115). A browser's tokenizer (html5gum, d017's
-//! first choice) differed on markup inside attributes, `<!-->`,
-//! `<![CDATA[` and `<noscript>`, each a way to show text rpctl hides.
+//! The extractor decides what is hidden on these tokens, so they are Python's,
+//! not a browser's: a page then hides in viy at least what it hides in the
+//! recording (kb d115). A browser's tokenizer (html5gum, d017's first choice)
+//! differed on markup inside attributes, `<!-->`, `<![CDATA[` and `<noscript>`,
+//! each a way to show text the recording hides.
 //!
-//! rpctl feeds the whole page and closes the parser, which is one pass
-//! with the end of input known; the regular expressions are written out
-//! as code with the same backtracking outcome.
+//! Feeding the whole page and closing the parser is one pass with the end of
+//! input known; the regular expressions are written out as code with the same
+//! backtracking outcome.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -48,8 +48,8 @@ fn tag_space(b: u8) -> bool {
     matches!(b, b'\t' | b'\n' | b'\r' | b'\x0c' | b' ')
 }
 
-/// Python raised, and rpctl's parser stops reading the page there: a
-/// decimal reference of more than 4300 digits is past `int()`'s limit
+/// Python raised, and the parser stops reading the page there: a decimal
+/// reference of more than 4300 digits is past `int()`'s limit
 /// (`sys.get_int_max_str_digits()`), the text being decoded included; the
 /// extractor stops on a link `urljoin` refuses.
 #[derive(Debug, PartialEq, Eq)]

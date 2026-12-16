@@ -1,7 +1,6 @@
 //! `viy migrate`: copies rp's global config and model profiles to viy's,
-//! leaving rp's in place (`viy_config::migrate`); with `--finish`, the
-//! cutover from rp ([`crate::finish`], kb d135). rpctl's `cmd_migrate`
-//! copied an old in-repo `.env` instead; viy keeps its message shape.
+//! leaving rp's in place (`viy_config::migrate`); with `--finish`, the cutover
+//! from rp ([`crate::finish`], kb d135).
 
 use std::io::Write;
 use std::path::Path;

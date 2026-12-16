@@ -16,7 +16,7 @@ fn run_capture(args: &[&str]) -> (i32, String, String) {
     )
 }
 
-/// Not in rp, which has no --version.
+/// `--version` and `-V`.
 #[test]
 fn version_long_and_short() {
     for flag in ["--version", "-V"] {

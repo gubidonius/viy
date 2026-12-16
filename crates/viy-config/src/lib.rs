@@ -1,9 +1,8 @@
 //! Configuration: the tool, global and project scopes, the `.viy/` marker
 //! (`.rpctl/` still recognised), layering from DEFAULTS through the global
 //! file, the model profile, the secret store, the project file and the
-//! environment, model profiles, `viy init` and `viy migrate`, viy's secrets
-//! (kb d215), and redaction. Ported from rpctl's `config.py` and `redact.py`
-//! (ROADMAP phase 1).
+//! environment, model profiles, `viy init` and `viy migrate`, viy's secrets (kb
+//! d215), and redaction.
 
 pub mod accounts;
 pub mod atomic;

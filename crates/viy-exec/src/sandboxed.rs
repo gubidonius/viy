@@ -1,8 +1,7 @@
-//! The one way viy starts a sandboxed command (flags F14): the child keeps
-//! no descriptor but its standard streams and the ones passed on purpose,
-//! runs in a session and process group of its own, and the whole group is
-//! killed on timeout, when the command ends (`reap_group`) and when the
-//! caller goes away (rpctl sandbox.py `run_process`).
+//! The one way viy starts a sandboxed command (flags F14): the child keeps no
+//! descriptor but its standard streams and the ones passed on purpose, runs in
+//! a session and process group of its own, and the whole group is killed on
+//! timeout, when the command ends (`reap_group`) and when the caller goes away.
 //!
 //! Python's `subprocess` closes every descriptor but `pass_fds`
 //! (`close_fds=True`); Rust's `Command` closes only those marked CLOEXEC,

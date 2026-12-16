@@ -1,8 +1,8 @@
-//! The system prompt with its instruction files against rpctl's own, for
-//! the synthetic trees of `tests/fixtures/prompt/system.json`: every case
-//! is laid out again in a scratch directory, at viy's config directory in
-//! place of rp's, and the prompt, the workspace, the files loaded and what
-//! `/instructions` prints must be rp's.
+//! The system prompt with its instruction files against the recorded prompts,
+//! for the synthetic trees of `tests/fixtures/prompt/system.json`: every case
+//! is laid out again in a scratch directory, at viy's config directory, and the
+//! prompt, the workspace, the files loaded and what `/instructions` prints must
+//! be the recorded ones.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -126,7 +126,7 @@ fn replay(case: &Value) -> Value {
         skills: None,
     }
     .render();
-    // viy's own config directory is where rp names its own: the one
+    // viy's own config directory is where the recording names its own: the one
     // difference in what the model reads (kb d071).
     let shown = |text: &str| {
         text.replace(t.to_str().unwrap(), "$T")
@@ -160,7 +160,7 @@ fn every_case_equals_rpctl() {
     for case in &fixture.cases {
         let name = case["name"].as_str().unwrap();
         // A cut file's size counts the marker, whose name is viy's: two
-        // characters shorter than rp's (flags F21, kb d131).
+        // characters shorter than in the recording (flags F21, kb d131).
         let shrink = "rpctl".len() - "viy".len();
         let loaded: Vec<Value> = case["loaded"]
             .as_array()

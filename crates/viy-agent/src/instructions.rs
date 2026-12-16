@@ -1,9 +1,9 @@
-//! Standing instruction files (AGENTS.md, QWEN.md, CLAUDE.md) pasted into
-//! the system prompt on every request: rpctl's `instructions.py`. Files come
-//! from viy's config directory, then from every directory between the
-//! filesystem root and the workspace, outermost first, so the most specific
-//! file sits last, closest to the conversation. They are re-read for each
-//! request, so an edit takes effect on the next message.
+//! Standing instruction files (AGENTS.md, QWEN.md, CLAUDE.md) pasted into the
+//! system prompt on every request. Files come from viy's config directory, then
+//! from every directory between the filesystem root and the workspace,
+//! outermost first, so the most specific file sits last, closest to the
+//! conversation. They are re-read for each request, so an edit takes effect on
+//! the next message.
 //!
 //! The character budget (INSTRUCTIONS_MAX_CHARS) is spent innermost first:
 //! if something has to give, it is the broad, far-away files.
@@ -17,8 +17,7 @@ use viy_config::Config;
 const DEFAULT_NAMES: &str = "AGENTS.md,QWEN.md,CLAUDE.md";
 const DEFAULT_MAX_CHARS: usize = 32000;
 
-/// What ends a file cut to the budget; rpctl's words with viy's name
-/// (flags F21, kb d131).
+/// What ends a file cut to the budget (flags F21, kb d131).
 const TRUNCATED: &str = "\n\n[... truncated by viy ...]";
 
 const HEADER: &str = "# Project instructions\n\nThe files below were loaded automatically \

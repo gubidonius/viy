@@ -1,12 +1,12 @@
-//! vLLM, the engine of the Qwen3.8-27B profile, one side of the engine seam
-//! (kb d171; viy-engine): what the pod runs to serve with vLLM, built as
-//! rpctl's boot.py builds it. This is the pod side (kb d003): the boot
-//! script is byte for byte rpctl's, `startup.py` is embedded verbatim, and
-//! nothing here may make a boot slower (kb d004). Nothing in this crate
-//! knows about any other engine. viy-pod builds the pod body through
-//! [`VLLM`] and the seam; the local backend's arguments and the boot
-//! report's [`stages`] it still reads from here directly, until Strata's
-//! needs shape the seam for them (WP 9.24-9.25, docs/strata-engine.md 4.1).
+//! vLLM, the engine of the Qwen3.8-27B profile, one side of the engine seam (kb
+//! d171; viy-engine): what the pod runs to serve with vLLM. This is the pod
+//! side, viy's own (kb d222): the boot script stays byte for byte as recorded,
+//! `startup.py` is embedded verbatim, and nothing here may make a boot slower
+//! (kb d004). Nothing in this crate knows about any other engine. viy-pod
+//! builds the pod body through [`VLLM`] and the seam; the local backend's
+//! arguments and the boot report's [`stages`] it still reads from here
+//! directly, until Strata's needs shape the seam for them (WP 9.24-9.25,
+//! docs/strata-engine.md 4.1).
 
 use viy_config::Config;
 use viy_engine::BadValue;

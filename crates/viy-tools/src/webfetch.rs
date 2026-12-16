@@ -1,5 +1,4 @@
-//! fetch_url's pages (rpctl webfetch.py): a web page as text the model can
-//! use.
+//! fetch_url's pages: a web page as text the model can use.
 //!
 //! The direct read comes first: [`netguard::get`] on this machine, then
 //! the page as the text a reader sees ([`html`]), with its links numbered
@@ -180,7 +179,7 @@ pub async fn fetch(url: &str, net: &Net<'_>, opts: &Options) -> Result<Doc, Fetc
             (Some(doc), err)
         }
         Err(FetchError::Failed(why)) => (None, why),
-        // A refusal, or what rpctl raises: never retried.
+        // A refusal, or what Python raises: never retried.
         Err(other) => return Err(other),
     };
     if let Some(key) = key {
@@ -362,7 +361,7 @@ static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\]\((https?://[^)\s\x1c-\x1f]+)\)").unwrap_or_else(|e| panic!("bad pattern: {e}"))
 });
 
-/// `requests`' exception class for a failure, as rp names it.
+/// `requests`' exception class for a failure.
 pub(crate) fn class_name(error: &HttpError) -> &'static str {
     match error {
         HttpError::Timeout => "Timeout",
@@ -582,7 +581,7 @@ pub fn window(text: &str, start: i64, max_chars: usize) -> (String, usize) {
     let at = byte_at(text, start);
     let mut to = at + byte_at(&text[at..], end - start);
     if end < n {
-        // `int(max_chars * 0.7)`, as rpctl computes it.
+        // `int(max_chars * 0.7)`.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let from = start.saturating_add((max_chars as f64 * 0.7) as usize);
         if from < end {
@@ -604,8 +603,8 @@ fn byte_at(s: &str, n: usize) -> usize {
     s.char_indices().nth(n).map_or(s.len(), |(i, _)| i)
 }
 
-/// The `[n]` links `part` shows, as `[n] url` lines, at most `limit`.
-/// An error where rpctl's `int()` raises on a marker past its digit limit.
+/// The `[n]` links `part` shows, as `[n] url` lines, at most `limit`. An error
+/// where Python's `int()` raises on a marker past its digit limit.
 pub fn links_in(part: &str, links: &[Option<String>], limit: usize) -> Result<Vec<String>, String> {
     let mut numbers = html::markers(part)?;
     numbers.sort_unstable();

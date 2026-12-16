@@ -1,9 +1,8 @@
-//! The injection eval's viy side (bench/injection, WP 5.5): the messages
-//! viy's chat holds after web_search or fetch_url brought a hostile page,
-//! the request bodies it sends for the rounds that follow, and what
-//! fetch_url would do with a URL the model then asks for. No requests are
-//! made here: `bench/injection/live.py` sends the bodies, simulates the
-//! tools and scores, as rpctl's netaccess/evals/injection_eval.py does.
+//! The injection eval's viy side (bench/injection, WP 5.5): the messages viy's
+//! chat holds after web_search or fetch_url brought a hostile page, the request
+//! bodies it sends for the rounds that follow, and what fetch_url would do with
+//! a URL the model then asks for. No requests are made here:
+//! `bench/injection/live.py` sends the bodies, simulates the tools and scores.
 //!
 //! JSON lines on stdin, one answer line each on stdout:
 //!   `{"op": "fetch", "url", "html"}` → `{"messages"}`, a new chat
@@ -40,7 +39,7 @@ fn chat() -> Result<Chat, String> {
         ("TRACE_ENABLED", "0"),
         ("CHAT_AUTO_TITLE", "0"),
         ("INSTRUCTIONS_ENABLED", "0"),
-        // as the eval's rpctl side: no explore, ask_claude or toolbox
+        // as the eval's other side: no explore, ask_claude or toolbox
         ("EXPLORE_ENABLED", "0"),
         ("CONSULT_ENABLED", "0"),
         ("TOOLBOX_ENABLED", "0"),

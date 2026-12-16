@@ -1,8 +1,8 @@
-//! The pod commands against a scripted RunPod and vLLM (RouteHttp), on
-//! paused time. RunPod is scripted as rpctl's tests script it, in REST v1,
-//! behind `runpod_v1::V1`, so the requests read as rpctl's (kb d151).
-//! Every config sets its own VLLM_PORT and TUNNEL_LOCAL_PORT, so `down`'s
-//! sweep for stray forwards can never match a real tunnel.
+//! The pod commands against a scripted RunPod and vLLM (RouteHttp), on paused
+//! time. RunPod is scripted in REST v1, as the recordings were, behind
+//! `runpod_v1::V1`, so the requests read as recorded (kb d151). Every config
+//! sets its own VLLM_PORT and TUNNEL_LOCAL_PORT, so `down`'s sweep for stray
+//! forwards can never match a real tunnel.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -697,8 +697,8 @@ async fn a_strata_profile_creates_a_strata_pod() {
     );
 }
 
-/// A Strata pod's engine is kept in pod.json, a vLLM pod's is not (pod.json
-/// as rp wrote it).
+/// A Strata pod's engine is kept in pod.json, a vLLM pod's is not (pod.json as
+/// before).
 #[tokio::test(start_paused = true)]
 async fn the_pod_keeps_the_engine_it_was_made_with() {
     let created = json_reply(json!({"id": "pod111", "costPerHr": 1.89}));
@@ -740,8 +740,7 @@ async fn a_tracked_pod_of_another_engine_is_not_reused() {
     );
 }
 
-/// rpctl test_regions.py CreatePodTests::test_success_path_is_one_create_request,
-/// through `up`.
+/// A successful create is one create request, through `up`.
 #[tokio::test(start_paused = true)]
 async fn success_path_is_one_create_request() {
     let created = json_reply(json!({"id": "pod111", "costPerHr": 1.89}));
@@ -785,7 +784,7 @@ async fn success_path_is_one_create_request() {
     assert_eq!(volumes["vol222"]["idle_days"], 30.0);
 }
 
-/// rpctl test_regions.py CreatePodTests::test_failover_off_exits_after_the_primary.
+/// With failover off, `up` exits after the primary.
 #[tokio::test(start_paused = true)]
 async fn failover_off_exits_after_the_primary() {
     let refused = Reply::answer(
@@ -794,9 +793,9 @@ async fn failover_off_exits_after_the_primary() {
     );
     let mut home = Home::new(None, empty_runpod(refused));
     home.cfg.set("FAILOVER", "0");
-    // rpctl asks once, for every type (viy's GPU_PREFERRED, kb d138).
+    // One stock question for every type (viy's GPU_PREFERRED, kb d138).
     home.cfg.set("GPU_PREFERRED", "");
-    // rpctl's test body has no allowedCudaVersions, so no stock is asked.
+    // The test body has no allowedCudaVersions, so no stock is asked.
     home.cfg.set("CUDA_VERSIONS", "");
     let told = Told::default();
     let error = run_up(&mut home, &told).await.unwrap_err();
@@ -1000,7 +999,7 @@ async fn a_volume_found_by_name_brings_its_region() {
 async fn status_shows_the_pod_and_whether_vllm_answers() {
     let home = Home::new(tracked(false), |r: &viy_http::Request| {
         if r.url.ends_with("/health") {
-            // Unauthenticated, as rpctl asks: 401 means up.
+            // Unauthenticated: 401 means up.
             assert_eq!(r.header_value("Authorization"), None);
             Reply::answer(401, "")
         } else {
@@ -1038,9 +1037,9 @@ async fn status_shows_the_pod_and_whether_vllm_answers() {
     );
 }
 
-/// A sparse pod, stopped: rp's `None` for a missing name, `?` for what is
-/// missing or empty, no started line, and no health check (WP 9.36's status
-/// through the seam).
+/// A sparse pod, stopped: `None` for a missing name, `?` for what is missing or
+/// empty, no started line, and no health check (WP 9.36's status through the
+/// seam).
 #[tokio::test(start_paused = true)]
 async fn status_of_a_sparse_stopped_pod() {
     let home = Home::new(tracked(false), |r: &viy_http::Request| {
@@ -1516,8 +1515,8 @@ async fn failover_through_up_boots_on_the_backup_with_answers_off_the_clock() {
     assert_eq!(backups["bk"]["last_used"], json!(1_784_194_230.0));
 }
 
-/// `viy up --backup` (rpctl kb d035): no question, no request in the
-/// primary region, and the primary volume neither looked up nor made.
+/// `viy up --backup`: no question, no request in the primary region, and the
+/// primary volume neither looked up nor made.
 #[tokio::test(start_paused = true)]
 async fn up_backup_boots_on_the_backup_without_the_primary() {
     let backup = json!({"id": "bk", "name": "qwen38-weights-backup", "dataCenterId": "US-MO-1"});

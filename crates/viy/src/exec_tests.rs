@@ -1,6 +1,5 @@
-//! `viy exec` (kb d083): rpctl test_features.py AskSaveTests turned
-//! around, as Codex's `exec` saves unless `--ephemeral`; `exec resume` and
-//! `exec fork`.
+//! `viy exec` (kb d083): saved unless `--ephemeral`, as Codex's `exec`; `exec
+//! resume` and `exec fork`.
 
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -97,8 +96,8 @@ fn ephemeral_keeps_nothing() {
     assert_eq!(r.store().list(None), vec![]);
 }
 
-/// Not in rp's tests: `--think` writes the trace before the answer, as
-/// rp's chat does off a terminal.
+/// `--think` writes the trace before the answer, as the chat does off a
+/// terminal.
 #[test]
 fn think_writes_the_trace_first() {
     let r = rig();

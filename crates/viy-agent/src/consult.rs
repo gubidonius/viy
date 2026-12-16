@@ -1,4 +1,4 @@
-//! ask_claude: the chat hands a task to Claude Code (rpctl consult.py).
+//! ask_claude: the chat hands a task to Claude Code.
 //!
 //! The model calls ask_claude when a task is beyond it. viy starts
 //! `claude -p` on this machine as the full agent (the user's settings,
@@ -285,8 +285,8 @@ fn stat_key(p: &Path) -> Option<(u64, i64, i64)> {
     Some((st.len(), st.mtime(), st.mtime_nsec()))
 }
 
-/// `git -C dir args` within `secs` (rpctl's timeouts): its stdout and
-/// whether it succeeded; `None` when it could not run or ran over.
+/// `git -C dir args` within `secs`: its stdout and whether it succeeded; `None`
+/// when it could not run or ran over.
 fn git(dir: &Path, args: &[&str], secs: u64) -> Option<(bool, String)> {
     let child = std::process::Command::new("git")
         .arg("-C")
@@ -304,12 +304,11 @@ fn git(dir: &Path, args: &[&str], secs: u64) -> Option<(bool, String)> {
     ))
 }
 
-/// The workspace's state (rp's `snapshot`): in a git repository HEAD and
-/// the stat of every dirty or untracked file, else the stat of every file
-/// (capped). A repository with no commits yet stays in git mode, its
-/// HEAD git's unresolved `HEAD`, as rpctl's; git failing to run or
-/// running over falls back to the walk. Blocking: run it off the async
-/// runtime.
+/// The workspace's state: in a git repository HEAD and the stat of every dirty
+/// or untracked file, else the stat of every file (capped). A repository with
+/// no commits yet stays in git mode, its HEAD git's unresolved `HEAD`; git
+/// failing to run or running over falls back to the walk. Blocking: run it off
+/// the async runtime.
 pub fn snapshot(ws: &Path) -> Snapshot {
     let ws = std::fs::canonicalize(ws).unwrap_or_else(|_| ws.to_path_buf());
     let top = git(&ws, &["rev-parse", "--show-toplevel"], 10)
@@ -386,9 +385,8 @@ pub fn snapshot(ws: &Path) -> Snapshot {
     }
 }
 
-/// The paths, relative to the workspace, that differ between two
-/// snapshots (rp's `changed_files`). Blocking: run it off the async
-/// runtime.
+/// The paths, relative to the workspace, that differ between two snapshots.
+/// Blocking: run it off the async runtime.
 pub fn changed_files(before: &Snapshot, after: &Snapshot, ws: &Path) -> Vec<String> {
     let keys: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
     let mut changed: BTreeSet<String> = keys
@@ -504,10 +502,9 @@ pub struct RunFacts {
     pub cost_usd: Option<Value>,
 }
 
-/// The tool result the model sees (rp's `shape_result`). A decline is a
-/// status and a few words: everything else Claude wrote with it is dropped,
-/// so a decline costs one task and never reaches the model as advice that
-/// pulls it off other work.
+/// The tool result the model sees. A decline is a status and a few words:
+/// everything else Claude wrote with it is dropped, so a decline costs one task
+/// and never reaches the model as advice that pulls it off other work.
 #[allow(clippy::too_many_arguments)]
 pub fn shape_result(
     cid: &str,
@@ -649,11 +646,10 @@ struct Streamed {
     tools_used: u64,
 }
 
-/// A run the turn dropped, recorded as rpctl records a cancelled one: the
-/// run's row in meta.json (`how` "cancelled", "cancelled by the user",
-/// the files changed) and the trace's consult_end. Written on a thread of
-/// its own, as a drop cannot wait; Claude's group is killed by
-/// [`Group`] already.
+/// A run the turn dropped, recorded as a cancelled one: the run's row in
+/// meta.json (`how` "cancelled", "cancelled by the user", the files changed)
+/// and the trace's consult_end. Written on a thread of its own, as a drop
+/// cannot wait; Claude's group is killed by [`Group`] already.
 struct Cancelled {
     armed: Option<CancelRecord>,
     st: Streamed,
@@ -765,8 +761,8 @@ async fn run_claude(
         .spawn()
         .map_err(|e| e.to_string())?;
     let mut group = Group(child.id().and_then(|p| i32::try_from(p).ok()));
-    // Fed alongside the reading, as rpctl starts its reader first: a claude
-    // that writes before it has read the whole prompt never blocks on us.
+    // Fed alongside the reading, the reader started first: a claude that writes
+    // before it has read the whole prompt never blocks on us.
     if let Some(mut stdin) = child.stdin.take() {
         let prompt = prompt.to_string();
         tokio::spawn(async move {
@@ -795,8 +791,8 @@ async fn run_claude(
         match waited {
             Ok(status) => {
                 group.0 = None; // exited: nothing left to kill
-                // rpctl gives its reader 10 s more: a process Claude left
-                // behind may hold the stream open.
+                // The reader gets 10 s more: a process Claude left behind may
+                // hold the stream open.
                 if !done {
                     let _ = tokio::time::timeout(Duration::from_secs(10), &mut reading).await;
                 }
@@ -820,8 +816,8 @@ async fn run_claude(
             }
         }
     };
-    // What the stream said is kept on a timeout too (the session id a
-    // follow-up resumes), as rpctl's reader keeps it.
+    // What the stream said is kept on a timeout too (the session id a follow-up
+    // resumes).
     Ok((how, rc))
 }
 
@@ -905,8 +901,7 @@ fn stderr_tail(folder: &Path) -> String {
 
 // ---- the chat's side --------------------------------------------------------------
 
-/// The chat's ask_claude settings (rp's `consult_*`), which `/consult`
-/// changes per chat.
+/// The chat's ask_claude settings, which `/consult` changes per chat.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConsultSettings {
     pub on: bool,
@@ -968,7 +963,7 @@ impl ConsultSettings {
         }
     }
 
-    /// The claude command (rp's `consult_bin`).
+    /// The claude command.
     pub fn bin(&self) -> Option<PathBuf> {
         self.bin.clone()
     }
@@ -1097,7 +1092,7 @@ impl Chat {
     }
 
     /// Drops consult folders older than CONSULT_KEEP_DAYS, with the session
-    /// entry Claude Code keeps for each (rp's `prune`).
+    /// entry Claude Code keeps for each.
     pub(crate) fn prune_consults(&self) -> usize {
         let keep = self.consult.keep_days;
         let root = &self.consult.root;
@@ -1140,8 +1135,8 @@ impl Chat {
         n
     }
 
-    /// The user's yes to a consult, unless approval is `auto` (rp's
-    /// `_approve`); "always" makes it `auto` for the rest of the chat.
+    /// The user's yes to a consult, unless approval is `auto`; "always" makes
+    /// it `auto` for the rest of the chat.
     async fn approve_consult(
         &mut self,
         ctx: &TurnContext,
@@ -1210,7 +1205,7 @@ impl Chat {
         }
     }
 
-    /// One ask_claude call (rp's `ConsultRunner.run`).
+    /// One ask_claude call.
     pub(crate) async fn run_consult(&mut self, ctx: &TurnContext, raw: &str) -> Value {
         let args = match super::tools::parse_args(raw) {
             Ok(a) => a,

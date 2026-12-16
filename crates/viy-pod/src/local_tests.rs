@@ -1,6 +1,6 @@
-//! rpctl's local backend tests (the lifecycle, a crash), and the rest of
-//! `viy up/status/down/logs` with BACKEND=local, against a scripted
-//! /health and stand-in processes: no vllm runs.
+//! The local backend's lifecycle and a crash, and the rest of `viy
+//! up/status/down/logs` with BACKEND=local, against a scripted /health and
+//! stand-in processes: no vllm runs.
 
 use std::sync::Arc;
 use std::sync::Mutex;

@@ -8,19 +8,19 @@ use viy_testkit::scratch::ScratchDir;
 
 use super::*;
 
-/// rp's names as viy's: the marker and the config directory.
+/// The recorded names as viy's: the marker and the config directory.
 fn as_viy(text: &str) -> String {
     text.replace(".rpctl", ".viy")
         .replace("$T/config/rpctl/", "$T/config/viy/")
 }
 
-/// rp's transcripts folder, which viy does not make (kb d082).
+/// The recorded transcripts folder, which viy does not make (kb d082).
 fn is_rps_transcripts(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     parts.windows(2).any(|w| w == [".rpctl", "transcripts"])
 }
 
-/// rp's `.gitignore` without its transcripts line (kb d082).
+/// The recorded `.gitignore` without its transcripts line (kb d082).
 fn without_transcripts_line(text: &str) -> String {
     text.replace("transcripts/\n", "")
 }
@@ -122,8 +122,8 @@ fn viy_init_does_what_rp_init_does() {
                 );
             assert_eq!(String::from_utf8(out).unwrap(), expected, "{name}");
         } else {
-            // rp fails with a Python traceback; viy with the path and the
-            // OS error, nothing written.
+            // The recording fails with a Python traceback; viy with the path
+            // and the OS error, nothing written.
             let err = result.unwrap_err();
             assert!(err.contains("Not a directory"), "{name}: {err}");
             assert_eq!(out, b"", "{name}");
@@ -131,8 +131,8 @@ fn viy_init_does_what_rp_init_does() {
     }
 }
 
-/// Not in rp: a folder rp marked gets viy's own marker beside it, and
-/// rp's is left as it was (kb d039).
+/// A folder rp marked gets viy's own marker beside it, and rp's is left as it
+/// was (kb d039).
 #[test]
 fn an_rp_project_gets_viys_marker_and_rps_is_untouched() {
     let scratch = ScratchDir::new("init").unwrap();
@@ -154,7 +154,7 @@ fn an_rp_project_gets_viys_marker_and_rps_is_untouched() {
     assert_eq!(files[".viy/.gitignore"], "history\n");
 }
 
-/// Not in rp: without viy's config but with rp's, the hint is migrate.
+/// Without viy's config but with rp's, the hint is migrate.
 #[test]
 fn the_hint_names_migrate_when_rp_has_a_config() {
     let scratch = ScratchDir::new("init").unwrap();

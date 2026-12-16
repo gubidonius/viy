@@ -1,12 +1,10 @@
-//! Moving auto-running paths out of the workspace (rpctl approve.py
-//! `AUTORUN_NAMES`, `autorun_paths`, `is_bare_repo`, `bare_repo_ancestors`,
-//! `quarantine`): what git, editors, direnv and the clients run or read
-//! when someone opens or cd's into the folder. The sandbox binds the
-//! existing ones read-only; one a command creates, or puts in the place of
-//! another, is found by comparing [`autorun_snapshot`]s from before and
-//! after it ([`autorun_new`]), and moved out. The file tools
-//! catch a bare repository assembled one file at a time (HEAD, objects/,
-//! refs/) with [`bare_repo_ancestors`].
+//! Moving auto-running paths out of the workspace: what git, editors, direnv
+//! and the clients run or read when someone opens or cd's into the folder. The
+//! sandbox binds the existing ones read-only; one a command creates, or puts in
+//! the place of another, is found by comparing [`autorun_snapshot`]s from
+//! before and after it ([`autorun_new`]), and moved out. The file tools catch a
+//! bare repository assembled one file at a time (HEAD, objects/, refs/) with
+//! [`bare_repo_ancestors`].
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -21,7 +19,7 @@ use crate::resolve::resolve;
 /// tools' config folders (kb d014).
 pub const AUTORUN_NAMES: [&str; 6] = [".git", ".rpctl", ".viy", ".vscode", ".idea", ".envrc"];
 
-/// How many folders [`autorun_paths`] walks at most, as rpctl.
+/// How many folders [`autorun_paths`] walks at most.
 pub const MAX_DIRS: usize = 200_000;
 
 /// Every auto-running path in workspace `ws`: an entry with one of
@@ -99,11 +97,10 @@ fn kind(p: &Path) -> Kind {
     }
 }
 
-/// [`autorun_paths`] with what each one is (rpctl approve.py
-/// `autorun_snapshot`), so that a path replaced by something else counts
-/// as new: a `.git` that was a link to the user's repository is bound
-/// read-only at the link's target, so the link itself can be swapped for a
-/// real `.git` with hooks (flags F52).
+/// [`autorun_paths`] with what each one is, so that a path replaced by
+/// something else counts as new: a `.git` that was a link to the user's
+/// repository is bound read-only at the link's target, so the link itself can
+/// be swapped for a real `.git` with hooks (flags F52).
 pub fn autorun_snapshot(ws: &Path) -> BTreeMap<PathBuf, Kind> {
     autorun_paths(ws)
         .into_iter()
@@ -114,8 +111,7 @@ pub fn autorun_snapshot(ws: &Path) -> BTreeMap<PathBuf, Kind> {
         .collect()
 }
 
-/// The paths of snapshot `after` that `before` lacks or knew as something
-/// else (rpctl approve.py `autorun_new`).
+/// The paths of snapshot `after` that `before` lacks or knew as something else.
 pub fn autorun_new(
     before: &BTreeMap<PathBuf, Kind>,
     after: &BTreeMap<PathBuf, Kind>,

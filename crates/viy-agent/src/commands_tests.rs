@@ -1,6 +1,5 @@
-//! The slash commands (WP 3.12): rpctl's RewindTests and
-//! ResumeShowsWholeChatTests (test_sessions.py) where they run without
-//! tools, and each command's words.
+//! The slash commands (WP 3.12): rewind and showing a whole resumed chat where
+//! they run without tools, and each command's words.
 
 use std::path::PathBuf;
 
@@ -193,8 +192,8 @@ async fn a_summary_is_not_a_rewind_point() {
     assert_eq!(d.chat.messages().len(), 2);
 }
 
-/// The images go back to the input box with the message (kb d191); one an
-/// older chat gave by address (rp's `/image <url>`) does not.
+/// The images go back to the input box with the message (kb d191); one an older
+/// chat gave by address does not.
 #[tokio::test]
 async fn rewound_images_are_attached_again() {
     let mut d = direct(ok(0), &[]);
@@ -291,8 +290,8 @@ fn call(id: &str, name: &str, args: &Value) -> Value {
 
 impl Direct {
     /// A turn in which the model reads `path` (unless `read` is false) and
-    /// writes `content` there, as the tool loop runs them (rp's
-    /// `write_turn`): call `cid` writes, `cid`+"r" reads.
+    /// writes `content` there, as the tool loop runs them: call `cid` writes,
+    /// `cid`+"r" reads.
     async fn write_turn(&mut self, text: &str, path: &str, content: &str, read: bool, cid: &str) {
         self.chat
             .messages
@@ -465,7 +464,7 @@ async fn a_fork_can_still_restore() {
 
 #[tokio::test]
 async fn archiving_takes_the_file_history_along() {
-    // rp's test_trash_takes_the_file_history_along; viy archives (kb d083).
+    // Archiving takes the file history along (kb d083).
     let mut d = direct(ok(0), &[]);
     let (_s, ws) = workspace(&mut d);
     std::fs::write(ws.join("a.txt"), "v1").unwrap();
@@ -498,8 +497,8 @@ async fn the_pick_counts_each_messages_writes() {
 
 #[tokio::test]
 async fn a_link_put_in_a_written_path_is_left_alone() {
-    // rp's RewindTests.test_a_link_put_in_a_written_path_is_left_alone
-    // (d9d678f): undoing never writes through a link made since.
+    // A link put in a written path is left alone: undoing never writes through
+    // a link made since.
     let mut d = direct(ok(0), &[]);
     let (s, ws) = workspace(&mut d);
     let outside = s.path().join("outside.txt");
@@ -730,7 +729,7 @@ async fn settings_commands_say_what_they_set() {
         // Images are pasted or dropped into the input box (kb d191).
         ("/image x.png", "unknown command: /image  (try /help)"),
         ("/images", "unknown command: /images  (try /help)"),
-        // nobody at a terminal to answer for each command (rp's no TTY)
+        // nobody at a terminal to answer for each command (no TTY)
         (
             "/ssh host",
             "not lent: /ssh needs you at a terminal to answer for each command",
@@ -740,7 +739,7 @@ async fn settings_commands_say_what_they_set() {
             "/up",
             "/up: this chat talks to the address it was given; viy chat runs the pod commands",
         ),
-        // rp's transcripts are not kept (kb d082).
+        // No transcript is kept (kb d082).
         ("/save", "unknown command: /save  (try /help)"),
         ("/load x", "unknown command: /load  (try /help)"),
         ("/frobnicate", "unknown command: /frobnicate  (try /help)"),
@@ -890,10 +889,9 @@ async fn opening_without_a_chat_named_picks_one() {
     assert_eq!(asked.unwrap().options.len(), 2);
 }
 
-/// rpctl test_modes CarouselTests.test_mode_command: `/mode <name>` picks
-/// one (case and spaces ignored), an unknown name changes nothing, `/mode`
-/// lists them with the current one marked. rp's auto-yes is viy's auto, and
-/// its name is no mode (kb d200).
+/// `/mode <name>` picks one (case and spaces ignored), an unknown name changes
+/// nothing, `/mode` lists them with the current one marked. The old auto-yes is
+/// viy's auto, and its name is no mode (kb d200).
 #[tokio::test]
 async fn mode_command() {
     let mut d = direct(ok(0), &[]);
@@ -953,8 +951,8 @@ async fn mode_command() {
     assert_eq!(d.ctx.mode().name, "normal");
 }
 
-/// kb d200: a CHAT_MODE that names no mode starts normal, and the chat
-/// says so when it opens; rp's auto-yes gets the rename.
+/// kb d200: a CHAT_MODE that names no mode starts normal, and the chat says so
+/// when it opens; the old auto-yes gets the rename.
 #[tokio::test]
 async fn a_chat_mode_that_names_no_mode_is_said_at_the_start() {
     let mut d = direct(ok(0), &[("CHAT_MODE", "auto-yes")]);
@@ -980,7 +978,7 @@ async fn a_chat_mode_that_names_no_mode_is_said_at_the_start() {
 }
 
 // ------------------------------------------------------------ /mount
-// rpctl tests/test_mounts.py ChatTests: the command, the note to the model
+// The command, the note to the model
 // and the taint (the file tools' half is files_tests.rs).
 
 struct Drive {

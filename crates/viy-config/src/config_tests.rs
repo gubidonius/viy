@@ -91,7 +91,7 @@ fn replay(case: &Value, marker: &str) -> Config {
 
 #[test]
 fn the_layers_merge_as_rpctl_merges_them() {
-    // Each case with the project's file under rp's marker and under viy's.
+    // Each case with the project's file under the old `.rpctl/` marker and under viy's.
     let fixture = fixtures::load("config/layering").unwrap();
     for case in &fixture.cases {
         let name = case["name"].as_str().unwrap();
@@ -100,14 +100,14 @@ fn the_layers_merge_as_rpctl_merges_them() {
             .unwrap()
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
-            // rp's default only: no case sets it, and viy always saves
-            // chats, as Codex (kb d083).
+            // The recording's default only: no case sets it, and viy always
+            // saves chats, as Codex (kb d083).
             .filter(|(k, _)| k != "CHAT_AUTOSAVE")
-            // rp reads a Tavily key from its vault by this name; viy reads
-            // its secrets from its own store (kb d215).
+            // The recording reads a Tavily key from a vault by this name; viy
+            // reads its secrets from its own store (kb d215).
             .filter(|(k, _)| k != "TAVILY_VAULT_TOKEN")
-            // viy keeps a backup volume a week, rp a month; no case sets it
-            // (kb d178).
+            // viy keeps a backup volume a week, the recording a month; no case
+            // sets it (kb d178).
             .map(|(k, v)| {
                 let v = if k == "BACKUP_IDLE_DAYS" && v == "30" {
                     "7".to_string()
@@ -127,7 +127,7 @@ fn the_layers_merge_as_rpctl_merges_them() {
             }
         }
         for marker in [".rpctl", ".viy"] {
-            // viy's own keys, which rp's config lacks.
+            // viy's own keys, which the recorded config lacks.
             let mut ours = as_map(&replay(case, marker));
             ours.retain(|(k, _)| {
                 ![
@@ -150,14 +150,14 @@ fn the_layers_merge_as_rpctl_merges_them() {
     }
 }
 
-/// rpctl's 112 keys (111 plus MTP_DRAFT_HEAD_QUANTIZATION at d528c14) but
+/// The recorded defaults' 112 keys (111 plus MTP_DRAFT_HEAD_QUANTIZATION) but
 /// CHAT_AUTOSAVE: viy always saves chats, as Codex (kb d083), and
 /// TAVILY_VAULT_TOKEN: viy has its own secret store (kb d215); and viy's own
-/// CHAT_HEADER, the chat's header art, and CLIENT_TAG (kb d137),
-/// GPU_PREFERRED (kb d138), BACKUP_VOLUME_TYPE (kb d139), PRIMARY_IDLE_DAYS
-/// (kb d178), TOOLS_FILE_READ_MAX_CHARS, CODEX_BIN (kb d204), CLAUDE_BIN
-/// (kb d206), NEBIUS_SERVICE_KEY and SANDBOX_GIT_PASSWORD (kb d215) and the
-/// serving engine's ENGINE_KEYS (kb d162).
+/// CHAT_HEADER, the chat's header art, and CLIENT_TAG (kb d137), GPU_PREFERRED
+/// (kb d138), BACKUP_VOLUME_TYPE (kb d139), PRIMARY_IDLE_DAYS (kb d178),
+/// TOOLS_FILE_READ_MAX_CHARS, CODEX_BIN (kb d204), CLAUDE_BIN (kb d206),
+/// NEBIUS_SERVICE_KEY and SANDBOX_GIT_PASSWORD (kb d215) and the serving
+/// engine's ENGINE_KEYS (kb d162).
 #[test]
 fn defaults_are_rpctls_keys_but_chat_autosave() {
     assert_eq!(DEFAULTS.len(), 120 + ENGINE_KEYS.len());
@@ -186,7 +186,6 @@ fn consult_guarded_is_what_the_guard_restores() {
     assert_eq!(keys, CONSULT_GUARDED);
 }
 
-// rpctl tests/test_consult.py ConfigGuardTests
 #[test]
 fn project_config_cannot_loosen_consult() {
     let tree = Tree::new();
@@ -216,7 +215,6 @@ fn project_config_cannot_loosen_consult() {
     );
 }
 
-// rpctl tests/test_features.py ConfigGuardTests
 #[test]
 fn project_config_cannot_start_auto_yes() {
     let tree = Tree::new();
@@ -239,7 +237,7 @@ fn a_project_may_only_step_the_chat_mode_down() {
     let cases = [
         ("yolo", "auto", "auto"),
         ("yolo", "normal", "normal"),
-        // rp's guard compares the project's name exactly (`config/layering`
+        // The guard compares the project's name exactly (`config/layering`
         // project_chat_mode_case_is_not_normalised)
         ("yolo", "Normal", "yolo"),
         ("Yolo ", "auto", "auto"),
@@ -261,7 +259,6 @@ fn a_project_may_only_step_the_chat_mode_down() {
     }
 }
 
-// rpctl tests/test_features.py ConfigGuardTests
 #[test]
 fn profile_blank_volume_id_clears_the_global_one() {
     // viy model add writes NETWORK_VOLUME_ID= so the new model gets its own
@@ -281,7 +278,6 @@ fn profile_blank_volume_id_clears_the_global_one() {
     assert_eq!(cfg.get("TAVILY_API_KEY"), Some("k")); // not a profile key: blank skipped
 }
 
-// rpctl tests/test_egress.py ChatEgressTests
 #[test]
 fn project_config_cannot_widen_the_network() {
     let tree = Tree::new();

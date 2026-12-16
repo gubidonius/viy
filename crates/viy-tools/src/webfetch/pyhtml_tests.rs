@@ -1,7 +1,7 @@
-//! The tokenizer against Python 3.10.12-1~22.04.18's `HTMLParser` on
-//! pages chosen for its edges; the expected events are what a subclass
-//! recording each handler printed (2026-07-26). The extractor's oracle
-//! fuzz (html_tests.rs) checks the rest through rpctl.
+//! The tokenizer against Python 3.10.12-1~22.04.18's `HTMLParser` on pages
+//! chosen for its edges; the expected events are what a subclass recording each
+//! handler printed (2026-07-26). The extractor's oracle fuzz (html_tests.rs)
+//! checks the rest against the recording.
 
 use pretty_assertions::assert_eq;
 
@@ -98,8 +98,8 @@ fn references_as_html_unescape() {
     );
 }
 
-/// Past 4300 digits Python's `int()` raises and rpctl's parser stops
-/// there, the text it was decoding included; hex has no such limit.
+/// Past 4300 digits Python's `int()` raises and the parser stops there, the
+/// text it was decoding included; hex has no such limit.
 #[test]
 fn a_reference_past_int_digits_ends_the_page() {
     let digits = |n: usize| format!("{}65;", "0".repeat(n - 2));

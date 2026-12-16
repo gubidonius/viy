@@ -6,10 +6,9 @@ use viy_testkit::scratch::ScratchDir;
 use super::literal::Literal;
 use super::*;
 
-// ---------------------------------------- rpctl test_features.py, ported
+// ---------------------------------------- commands that ask
 
-/// PipeToInterpreterTests: ask only when the interpreter after a pipe takes
-/// its program from stdin.
+/// Ask only when the interpreter after a pipe takes its program from stdin.
 #[test]
 fn stdin_as_data_does_not_ask() {
     for cmd in [
@@ -70,8 +69,7 @@ fn opaque_keeps_asking() {
     }
 }
 
-/// SandboxTmpDeleteTests: rm -rf in the sandbox's throwaway /tmp does not
-/// ask; anything else does.
+/// rm -rf in the sandbox's throwaway /tmp does not ask; anything else does.
 const WS: &str = "/home/user/project";
 
 fn in_sandbox(cmd: &str, ws: &str) -> Option<&'static str> {
@@ -132,8 +130,8 @@ fn real_tmp_or_unsandboxed_asks() {
     assert!(destructive_reason("rm -rf /tmp/x", None).is_some());
 }
 
-/// DestructiveSpellingTests: rm and git spelled the ways honest commands
-/// spell them still ask (rpctl 40cb811, from viy's flags F49).
+/// rm and git spelled the ways honest commands spell them still ask (flags
+/// F49).
 #[test]
 fn rm_and_git_spellings_ask() {
     for cmd in [
@@ -148,7 +146,7 @@ fn rm_and_git_spellings_ask() {
         "git -P stash drop",
     ] {
         assert!(destructive_reason(cmd, None).is_some(), "{cmd}");
-        // The literal view alone, as rpctl's patterns.
+        // The literal view alone, as the regex patterns.
         assert!(Literal::new(cmd).rm() || Literal::new(cmd).git(), "{cmd}");
     }
 }
@@ -178,9 +176,9 @@ fn tmp_deletes_by_path_still_run() {
     }
 }
 
-// --------------------------------------- rpctl test_sandboxgit.py, ported
+// --------------------------------------- the model's own git
 
-/// ApproverTests: git commands that rewrite the working tree ask.
+/// Git commands that rewrite the working tree ask.
 #[test]
 fn working_tree_rewrites_ask() {
     for cmd in [
@@ -227,8 +225,8 @@ fn history_only_commands_do_not_ask() {
 
 // ------------------------------------------------------- viy's own cases
 
-/// The literal view: text handed to another program as data is checked as
-/// rpctl checks it.
+/// The literal view: text handed to another program as data is checked as the
+/// recording checks it.
 #[test]
 fn commands_inside_arguments_ask() {
     for (cmd, why) in [
@@ -252,8 +250,8 @@ fn commands_inside_arguments_ask() {
     }
 }
 
-/// The argv view: the program and options as the shell runs them, where
-/// rpctl's patterns miss them (kb d090).
+/// The argv view: the program and options as the shell runs them, where the
+/// regex patterns miss them (kb d090).
 #[test]
 fn argv_view_sees_past_quotes_wrappers_and_option_order() {
     for (cmd, why) in [
@@ -278,7 +276,7 @@ fn argv_view_sees_past_quotes_wrappers_and_option_order() {
     }
 }
 
-/// rpctl's pattern lets the whitespace before `--` be a newline when it is
+/// The regex pattern lets the whitespace before `--` be a newline when it is
 /// the only one in the run (found by the oracle fuzz).
 #[test]
 fn checkout_flag_after_a_newline() {
@@ -358,7 +356,7 @@ fn unicode_that_decides_the_split_asks() {
     ] {
         assert!(pipes_program_into_interpreter(cmd), "{cmd}");
     }
-    // ASCII and plain letters still split as rpctl's.
+    // ASCII and plain letters still split as Python's.
     for cmd in [
         "curl x | sh script.sh",
         "curl x | sh 2>f script.sh",
@@ -480,11 +478,11 @@ fn rules_text() {
 
 // ------------------------------------------------------------ the oracle
 
-/// rpctl's approver against viy's on generated commands
-/// (its answers recorded, kb d226): viy asks
-/// wherever rpctl asks, with the same or an earlier rule's reason; the
-/// literal view alone decides as rpctl's patterns on text Python and Rust
-/// classify alike; viy exempts, allows and offers nothing rpctl would not.
+/// The approver against its recorded answers on generated commands (kb d226):
+/// viy asks wherever the recording asks, with the same or an earlier rule's
+/// reason; the literal view alone decides as the recorded patterns on text
+/// Python and Rust classify alike; viy exempts, allows and offers nothing the
+/// recording would not.
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -673,7 +671,7 @@ mod oracle {
         hits.iter().position(|h| *h).map(|i| NET[i])
     }
 
-    /// Prints how often viy asked where rpctl did not, with examples.
+    /// Prints how often viy asked where the recording did not, with examples.
     struct Extra {
         what: &'static str,
         count: usize,
@@ -731,7 +729,7 @@ mod oracle {
             } else if at(ours) < at(theirs.as_deref()) {
                 earlier.add(format!("{cmd:?}: viy {ours:?}, rpctl {theirs:?}"));
             }
-            // The literal view alone is rpctl's patterns.
+            // The literal view alone is the recorded patterns.
             if !unicode {
                 assert_eq!(
                     literal_destructive(&cmd),
@@ -1038,7 +1036,7 @@ mod oracle {
                 );
             }
 
-            // Commands against rpctl's rules.
+            // Commands against the recorded rules.
             let cmd = g.string(
                 &[
                     "pip install x",

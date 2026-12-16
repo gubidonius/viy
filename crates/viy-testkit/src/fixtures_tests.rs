@@ -21,9 +21,9 @@ fn every_fixture_has_cases_from_one_rpctl_commit() {
 
 #[test]
 fn config_layering_cases_keep_the_defaults_order() {
-    // Not the layering itself, which arrives with viy-config (WP 1.2): this
-    // checks that the replayed data carries what that replay needs, an
-    // ordered map per case that starts with DEFAULTS in rpctl's order.
+    // Not the layering itself, which viy-config tests: this checks that the
+    // replayed data carries what that replay needs, an ordered map per case
+    // that starts with DEFAULTS in the recorded order.
     let fixture = load("config/layering").unwrap();
     let defaults: Vec<&String> = fixture.case("defaults_only").unwrap()["config"]
         .as_object()

@@ -1,5 +1,5 @@
-//! rpctl's CommandHostTests and ConnectTests' IDNA test (test_egress.py),
-//! and the policy fuzzed against rpctl's.
+//! The hosts a command names, the IDNA case, and the policy fuzzed against its
+//! recorded answers.
 
 use pretty_assertions::assert_eq;
 
@@ -95,21 +95,21 @@ fn parse_allow_keeps_hosts_and_subdomain_wildcards() {
     assert_eq!(suffixes.into_iter().collect::<Vec<_>>(), [".b.test"]);
 }
 
-/// rpctl's test_unicode_spellings_are_checked_after_idna, and where UTS 46
-/// differs from rpctl's IDNA 2003 (flags F53).
+/// Unicode spellings are checked after IDNA, and where UTS 46 differs from
+/// Python's IDNA 2003 (flags F53).
 #[test]
 fn unicode_spellings_are_checked_after_idna() {
     for raw in ["ⓛocalhost", "１２７.０.０.１", "nas.ⓛocal"] {
         assert!(canonical_host(raw).is_err(), "{raw}");
     }
     assert_eq!(canonical_host("Bücher.DE.").unwrap(), "xn--bcher-kva.de");
-    // UTS 46 where rpctl's codec gives strasse.de, xn--4xa.gr, ab.de and
+    // UTS 46 where Python's codec gives strasse.de, xn--4xa.gr, ab.de and
     // xn--xy-g4b.de.
     assert_eq!(canonical_host("straße.de").unwrap(), "xn--strae-oqa.de");
     assert_eq!(canonical_host("ς.gr").unwrap(), "xn--3xa.gr");
     assert!(canonical_host("a\u{200d}b.de").is_err());
     assert!(canonical_host("x\u{378}y.de").is_err());
-    // An ASCII name as rpctl's codec takes it: labels 1-63 characters, an
+    // An ASCII name as Python's codec takes it: labels 1-63 characters, an
     // `xn--` label unchecked.
     assert_eq!(canonical_host("XN--ZZ.test").unwrap(), "xn--zz.test");
     assert!(canonical_host("a..b").is_err());
@@ -117,10 +117,9 @@ fn unicode_spellings_are_checked_after_idna() {
     assert!(canonical_host(&format!("{}.test", "a".repeat(63))).is_ok());
 }
 
-/// Where a non-ASCII character decides whether a scheme starts, viy counts
-/// only what both readings of it find: matches do not overlap, so reading
-/// `ⓛ` as rpctl's Python may not would count `other.test`, which rp never
-/// counts.
+/// Where a non-ASCII character decides whether a scheme starts, viy counts only
+/// what both readings of it find: matches do not overlap, so reading `ⓛ` as
+/// Python may not would count `other.test`, which the recording never counts.
 #[test]
 fn an_unsure_word_boundary_counts_only_what_both_readings_find() {
     assert_eq!(hosts("ⓛa://b.c-d://evil.test:x://other.test"), want(&[]));
@@ -206,10 +205,10 @@ const HOST_PIECES: &[&str] = &[
     "2130706433",
 ];
 
-/// The policy against rpctl's: canonical hosts and their refusals, the
-/// hosts a command names, SANDBOX_NET_ALLOW, `why_not` and `describe`
-/// (its answers recorded, kb d226). ASCII only where IDNA
-/// decides: non-ASCII names are UTS 46 here (flags F53).
+/// The policy against its recorded answers: canonical hosts and their refusals,
+/// the hosts a command names, SANDBOX_NET_ALLOW, `why_not` and `describe` (kb
+/// d226). ASCII only where IDNA decides: non-ASCII names are UTS 46 here (flags
+/// F53).
 #[test]
 fn policy_matches_rpctl() {
     use serde_json::Value;
@@ -289,7 +288,7 @@ fn policy_matches_rpctl() {
         };
         let theirs = call("egress.canonical_host", json!([raw]));
         if raw.contains('%') {
-            // A scope id: rpctl may read an address, viy refuses a name
+            // A scope id: Python may read an address, viy refuses a name
             // (netguard::parse_ip).
             assert!(
                 matches!(mine, Outcome::Raised { .. }) || theirs == mine,
@@ -382,8 +381,7 @@ fn policy_matches_rpctl() {
     }
 }
 
-/// The proxy's answers as rpctl writes them, for every status and odd
-/// reasons.
+/// The proxy's answers as recorded, for every status and odd reasons.
 #[test]
 fn responses_match_rpctl() {
     use serde_json::json;
@@ -402,7 +400,7 @@ fn responses_match_rpctl() {
             };
             let want = String::from_utf8(response(status, reason)).unwrap();
             assert_eq!(got["$bytes"].is_string(), true);
-            // rpctl's response names it; viy's names viy (flags F21, kb d131)
+            // The recorded response names it; viy's names viy (flags F21, kb d131)
             assert_eq!(
                 viy_testkit::rp_names::http_response_to_viy(&decode64(
                     got["$bytes"].as_str().unwrap()
@@ -432,8 +430,7 @@ fn decode64(s: &str) -> Vec<u8> {
     out
 }
 
-// rpctl's ConnectTests.test_a_trailing_unicode_full_stop_is_still_a_local_name
-// (flags F54, fixed in rpctl 728277d).
+// A trailing Unicode full stop is still a local name (flags F54).
 #[test]
 fn a_trailing_unicode_full_stop_is_still_a_local_name() {
     for raw in [

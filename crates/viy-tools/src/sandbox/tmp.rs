@@ -1,9 +1,8 @@
-//! The sandbox's /tmp for one chat (rpctl chat.py `_sandbox_tmp`,
-//! `_drop_sandbox_tmp`). It was a fresh tmpfs per command (netaccess kb
-//! f006), so a download in one command was gone in the next; now it lasts
-//! until the chat ends (netaccess kb f010): a folder under the state
-//! folder's `sandbox-tmp/`, bound at /tmp, removed with the chat. Folders
-//! a crashed chat left there are removed after a day.
+//! The sandbox's /tmp for one chat. It was a fresh tmpfs per command (netaccess
+//! kb f006), so a download in one command was gone in the next; now it lasts
+//! until the chat ends (netaccess kb f010): a folder under the state folder's
+//! `sandbox-tmp/`, bound at /tmp, removed with the chat. Folders a crashed chat
+//! left there are removed after a day.
 
 use std::fs;
 use std::io;

@@ -1,5 +1,4 @@
-//! Masks API tokens before a chat is written to disk, when CHAT_REDACT=1
-//! (rpctl's `redact.py`).
+//! Masks API tokens before a chat is written to disk, when CHAT_REDACT=1.
 //!
 //! Two sources of truth: the token formats providers publish (prefix and
 //! length), and the literal values of secrets this process can see: viy's
@@ -22,10 +21,9 @@ use crate::Config;
 
 pub const MASK: &str = "[redacted]";
 
-/// The token formats, which netguard also refuses to send out. Word
-/// boundaries are ASCII: a token is ASCII, and a boundary that any other
-/// character satisfies masks wherever rpctl's Unicode one does, and more
-/// (kb d042).
+/// The token formats, which netguard also refuses to send out. Word boundaries
+/// are ASCII: a token is ASCII, and a boundary that any other character
+/// satisfies masks wherever Python's Unicode one does, and more (kb d042).
 pub static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
@@ -89,11 +87,10 @@ pub fn literal_secrets<'a>(vars: impl IntoIterator<Item = (&'a str, &'a str)>) -
     values
 }
 
-/// [`literal_secrets`] of `cfg` and this process's environment (rp's
-/// `literal_secrets(cfg)`).
+/// [`literal_secrets`] of `cfg` and this process's environment.
 pub fn config_secrets(cfg: &Config) -> Vec<String> {
-    // A name that is not UTF-8 is still read for its ending, as rpctl
-    // reads it; a value that is not UTF-8 can't occur in a chat's text.
+    // A name that is not UTF-8 is still read for its ending; a value that is
+    // not UTF-8 can't occur in a chat's text.
     let env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(name, value)| {
             Some((

@@ -507,8 +507,7 @@ async fn an_interrupt_with_nothing_running_changes_nothing() {
 }
 
 // ------------------------------------------------------- the modes
-// rpctl tests/test_modes.py ConfirmTests, ported to the engine: the mode
-// answers before a question reaches the UI.
+// The mode answers before a question reaches the UI.
 
 fn auto() -> &'static Mode {
     modes::get("auto").unwrap()
@@ -627,9 +626,9 @@ async fn normal_asks_everything() {
     assert!(notices_coded(&events, "auto_yes").is_empty());
 }
 
-/// rp's `_confirm` is no without a terminal, whatever the mode: viy's
-/// engine says yes for no one then, and the question goes to the UI, whose
-/// plain renderer answers its unattended answer, no for every approval.
+/// Without a terminal a question is no, whatever the mode: viy's engine says
+/// yes for no one then, and the question goes to the UI, whose plain renderer
+/// answers its unattended answer, no for every approval.
 #[tokio::test]
 async fn no_terminal_means_no() {
     let mut unattended = Engine::spawn_with(Arc::new(StandIn), auto(), false);
@@ -937,8 +936,8 @@ async fn shift_tab_without_a_question_only_changes_the_mode() {
     assert!(msgs(&rest).contains(&delta("answered No")));
 }
 
-/// A chat started in a mode other than normal says so first, so the
-/// footer shows it (rp's prompt label).
+/// A chat started in a mode other than normal says so first, so the footer
+/// shows it.
 #[tokio::test]
 async fn a_chat_started_in_auto_yes_says_so() {
     let mut engine = Engine::spawn_with(Arc::new(StandIn), auto(), true);
@@ -1204,7 +1203,7 @@ async fn a_secret_is_a_request_answered_by_its_op() {
     })
     .await;
     let m = msgs(&events);
-    // trimmed, as rp's getpass().strip()
+    // trimmed
     assert!(
         m.iter()
             .any(|m| matches!(m, EventMsg::SecretRequest(r) if r.prompt == "  PIN?"))

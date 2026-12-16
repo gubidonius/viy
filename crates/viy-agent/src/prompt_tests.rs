@@ -1,6 +1,6 @@
-//! rpctl's SystemGuideTests and the web-tool guide rule, the system prompt
-//! against what rp sent in the recorded scenarios, and the workspace. The
-//! whole prompt against rpctl's for many trees is in instructions_tests.
+//! The system guide and the web-tool guide rule, the system prompt against what
+//! the recorded scenarios sent, and the workspace. The whole prompt against the
+//! recorded one for many trees is in instructions_tests.
 
 use std::path::Path;
 
@@ -17,7 +17,7 @@ fn recorded_system(name: &str) -> String {
         .to_string()
 }
 
-/// DEFAULTS as rpctl's SystemGuideTests make a chat: build tools, guide and
+/// DEFAULTS as the system-guide tests make a chat: build tools, guide and
 /// explore on, search off, no instruction files.
 fn make() -> SystemPrompt<'static> {
     SystemPrompt {
@@ -92,8 +92,7 @@ fn without_tools_only_the_answer_rules() {
 
 #[test]
 fn tools_and_guide() {
-    // rpctl's ChatWebTests: the untrusted-text rule follows web search, not
-    // SYSTEM_GUIDE.
+    // The untrusted-text rule follows web search, not SYSTEM_GUIDE.
     let guide_off = SystemPrompt {
         search_on: true,
         guide_on: false,

@@ -1,13 +1,11 @@
-//! What write_file overwrote, so `/rewind` can put files back (rpctl
-//! filehistory.py, with chat.py's `_file_actions`).
+//! What write_file overwrote, so `/rewind` can put files back.
 //!
 //! Every write_file call records the file as it was before the write, keyed
 //! by the tool call's id. The id is in the history, so the turns `/rewind`
 //! drops name exactly the writes to undo, and compaction or a resume
 //! changes nothing.
 //!
-//! A saved chat keeps its records next to its log, in `<id>.files/`, the
-//! layout rp reads and writes:
+//! A saved chat keeps its records next to its log, in `<id>.files/`:
 //!
 //! - `writes.jsonl`: one line per write, `{id, path, before, after, ts}`;
 //!   `before` and `after` are SHA-1s of the content, `before` null when
@@ -238,11 +236,10 @@ impl FileHistory {
         files
     }
 
-    /// What undoing each of `files` takes (rp's `_file_actions`): restore,
-    /// delete (write_file created it), same (already as it was), changed
-    /// (something else wrote it since: left alone) or lost (its old content
-    /// is gone). With `apply`, does it; a failure becomes
-    /// [`Action::Failed`]. The caller holds the workspace lock.
+    /// What undoing each of `files` takes: restore, delete (write_file created
+    /// it), same (already as it was), changed (something else wrote it since:
+    /// left alone) or lost (its old content is gone). With `apply`, does it; a
+    /// failure becomes [`Action::Failed`]. The caller holds the workspace lock.
     ///
     /// The paths were resolved when written. One that no longer resolves
     /// to itself (a link put in its place or in a folder above it since)

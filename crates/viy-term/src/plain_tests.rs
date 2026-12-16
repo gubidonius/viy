@@ -184,7 +184,7 @@ fn hostile_strings_write_no_escape_and_reach_no_terminal_feature() {
     assert!(text.contains("invoice_<U+202E>fdp.exe"), "{text}");
 }
 
-/// rp prints a command, its output, then `[exit 1]`.
+/// A command, its output, then `[exit 1]`.
 #[test]
 fn a_tool_call_shows_its_output_and_result() {
     use viy_protocol::ToolCallBeginEvent;

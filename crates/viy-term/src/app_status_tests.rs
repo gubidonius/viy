@@ -120,8 +120,8 @@ fn titles(f: &Fixture) -> Vec<String> {
         .collect()
 }
 
-/// rp's `test_untouched_until_opened`: a chat that did not turn the tab
-/// title on never writes one, through a whole turn.
+/// A chat that did not turn the tab title on never writes one, through a whole
+/// turn.
 #[test]
 fn the_tab_title_is_untouched_unless_turned_on() {
     let mut f = fixture(40, 6);
@@ -136,9 +136,8 @@ fn the_tab_title_is_untouched_unless_turned_on() {
     assert_eq!(titles(&f), Vec::<String>::new());
 }
 
-/// rp's `test_spins_while_busy_and_restores_on_close`: idle before, a
-/// spinner frame per frame drawn during the turn, idle after, each
-/// written once. (Its pause at a box is the title asking for you, below.)
+/// Idle before, a spinner frame per frame drawn during the turn, idle after,
+/// each written once. (Its pause at a box is the title asking for you, below.)
 #[test]
 fn the_tab_title_spins_during_a_turn() {
     let mut f = fixture(40, 6);
@@ -199,10 +198,9 @@ fn spins(title: &str, name: &str) -> bool {
         && chars.as_str() == format!(" {name}")
 }
 
-/// rp's `test_turn_spins_and_approval_prompt_pauses`, as kb d199 has it:
-/// a box mid-turn stops the spinner and the title asks for you, its mark
-/// changing once a second from the frame that first showed it; once the
-/// box is answered the spinner is back.
+/// As kb d199 has it: a box mid-turn stops the spinner and the title asks for
+/// you, its mark changing once a second from the frame that first showed it;
+/// once the box is answered the spinner is back.
 #[test]
 fn the_tab_title_asks_for_you_while_a_box_waits() {
     let mut f = fixture(60, 12);

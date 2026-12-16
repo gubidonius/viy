@@ -1,20 +1,17 @@
-//! The schemas of the four build tools, `write_file`, `read_file`,
-//! `list_dir` and `run_shell`, as rpctl's `BUILD_TOOLS_SANDBOXED` and
-//! `BUILD_TOOLS_SANDBOXED_HOST_NET` offer them (chat.py 126-238). Key order
-//! is kept: the chat template renders them with `tojson`.
+//! The schemas of the four build tools, `write_file`, `read_file`, `list_dir`
+//! and `run_shell`, with and without the host's network. Key order is kept: the
+//! chat template renders them with `tojson`.
 //!
 //! When `.git` is the model's own repository ([`crate::sandboxgit`],
-//! SANDBOX_GIT), run_shell says so ([`tools_for`]), as rpctl's
-//! `BUILD_TOOLS_SANDBOXED_GIT` and `_HOST_NET_GIT` do.
+//! SANDBOX_GIT), run_shell says so ([`tools_for`]).
 
 use serde_json::Value;
 use serde_json::json;
 
-/// The build tools' names, as rpctl's `BUILD_TOOL_NAMES`.
+/// The build tools' names.
 pub const NAMES: [&str; 4] = ["write_file", "read_file", "list_dir", "run_shell"];
 
-/// The tools a round may run side by side: they only read (rpctl's
-/// `PARALLEL_SAFE`).
+/// The tools a round may run side by side: they only read.
 pub const PARALLEL_SAFE: [&str; 6] = [
     "read_file",
     "list_dir",
@@ -172,14 +169,14 @@ fn run_shell(host_net: bool) -> Value {
     })
 }
 
-/// The build tools in rpctl's order; `host_net` for SANDBOX_NET=host,
-/// whose run_shell does not describe the proxy.
+/// The build tools in their order; `host_net` for SANDBOX_NET=host, whose
+/// run_shell does not describe the proxy.
 pub fn tools(host_net: bool) -> Vec<Value> {
     vec![write_file(), read_file(), list_dir(), run_shell(host_net)]
 }
 
 /// What run_shell says about .git when it is read-only, and what it says
-/// instead when it is the model's own repository (rp's `_with_private_git`).
+/// instead when it is the model's own repository.
 const GIT_READ_ONLY: &str = ".git and the tool's own code are read-only, ";
 const GIT_PRIVATE: &str = "the tool's own code is read-only, .git is your own private \
     repository on this machine (commit and branch freely: it is not the user's repository, \
@@ -196,7 +193,7 @@ pub fn tools_for(host_net: bool, private_git: bool) -> Vec<Value> {
             .and_then(|t| t.pointer_mut("/function/description"))
         && let Some(text) = desc.as_str()
     {
-        // rp asserts it: a wording without it would hide the repository
+        // The wording must say it: one without it would hide the repository
         debug_assert!(
             text.contains(GIT_READ_ONLY),
             "run_shell's .git wording moved"

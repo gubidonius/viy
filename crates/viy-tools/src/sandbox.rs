@@ -1,8 +1,6 @@
-//! The bubblewrap sandbox run_shell's commands run in (rpctl sandbox.py
-//! `bwrap_argv`, `_protected_existing`, `net_mode`, `sandbox_available`,
-//! `run`). The sandbox is the security boundary for run_shell: what the
-//! approval layer decides on top of it is about intent; this is what a
-//! command physically cannot do.
+//! The bubblewrap sandbox run_shell's commands run in. The sandbox is the
+//! security boundary for run_shell: what the approval layer decides on top of
+//! it is about intent; this is what a command physically cannot do.
 //!
 //! What a sandboxed command sees:
 //! - /usr, /etc, /opt read-only; nothing else from the host filesystem;
@@ -29,15 +27,15 @@
 //!   In every mode the seccomp filter ([`seccomp`]) refuses Unix and vsock
 //!   sockets.
 //!
-//! That is the narrow view ([`View::Narrow`], rpctl's), which the client's
-//! own helpers keep. run_shell's commands get one of two others (kb d195,
-//! [`view`]): without network the whole machine read-only with private
-//! places hidden ([`View::Host`]), with network the narrow view plus the
-//! toolchains ([`View::Toolchains`]); both with the sandbox's own caches.
+//! That is the narrow view ([`View::Narrow`]), which the client's own helpers
+//! keep. run_shell's commands get one of two others (kb d195, [`view`]):
+//! without network the whole machine read-only with private places hidden
+//! ([`View::Host`]), with network the narrow view plus the toolchains
+//! ([`View::Toolchains`]); both with the sandbox's own caches.
 //!
-//! Where rpctl names itself, viy protects both tools' names and code (kb
-//! d014); the names a command sees are viy's (`VIY_SANDBOX`,
-//! `/run/viy/host.git`, the launcher's `viy:` lines; flags F21, kb d131).
+//! viy protects both tools' names and code (kb d014); the names a command sees
+//! are viy's (`VIY_SANDBOX`, `/run/viy/host.git`, the launcher's `viy:` lines;
+//! flags F21, kb d131).
 
 pub mod launch;
 pub mod seccomp;
@@ -98,7 +96,7 @@ pub const PROXY_ENV: [(&str, &str); 11] = [
     ("NODE_USE_ENV_PROXY", "1"),
 ];
 
-/// How many secret files are masked in one tree, as rpctl.
+/// How many secret files are masked in one tree.
 pub const SECRET_LIMIT: usize = 200;
 
 /// A sandboxed command's network.
@@ -112,9 +110,8 @@ pub enum Net {
     Host,
 }
 
-/// The network a SANDBOX_NET value asks for (rp's `net_mode`): empty is
-/// none, `host` the host's, anything else the proxy, so an unknown value
-/// never widens access.
+/// The network a SANDBOX_NET value asks for: empty is none, `host` the host's,
+/// anything else the proxy, so an unknown value never widens access.
 pub fn net_mode(value: &str) -> Net {
     match value {
         "" => Net::Off,
@@ -159,8 +156,8 @@ impl Host {
 /// What a command sees of the machine beyond the workspace (kb d195).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
-    /// /usr, /etc, /opt and an empty `$HOME`: rpctl's view, for the
-    /// client's own helpers.
+    /// /usr, /etc, /opt and an empty `$HOME`: the narrow view, for the client's
+    /// own helpers.
     #[default]
     Narrow,
     /// The narrow view with the toolchains read-only and the sandbox's own
@@ -240,12 +237,11 @@ fn entries(dir: &Path) -> Vec<(PathBuf, String, Entry)> {
         .collect()
 }
 
-/// The existing paths in workspace `ws` to bind read-only (rp's
-/// `_protected_existing`): the clients' code inside it; at the workspace
-/// root, and at the project root when that is inside the workspace, every
-/// protected name, git's hooks folder and `*.egg-info`; and a protected
-/// folder anywhere below (a vendored repository's `.git`, a subproject's
-/// venv). Resolved, parents before children.
+/// The existing paths in workspace `ws` to bind read-only: the clients' code
+/// inside it; at the workspace root, and at the project root when that is
+/// inside the workspace, every protected name, git's hooks folder and
+/// `*.egg-info`; and a protected folder anywhere below (a vendored repository's
+/// `.git`, a subproject's venv). Resolved, parents before children.
 pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) -> Vec<PathBuf> {
     let ws = resolve(ws);
     let project_dir = resolve(project_dir);
@@ -321,9 +317,8 @@ pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) ->
     sorted
 }
 
-/// bwrap's command line up to the `--` before the command (rp's
-/// `bwrap_argv`). `seccomp_fd` is the descriptor bwrap reads the filter
-/// from.
+/// bwrap's command line up to the `--` before the command. `seccomp_fd` is the
+/// descriptor bwrap reads the filter from.
 pub fn bwrap_argv(host: &Host, jail: &Jail<'_>, seccomp_fd: i32) -> Vec<OsString> {
     let ws = resolve(jail.workspace);
     let views = host.view.as_deref();
@@ -614,7 +609,7 @@ pub fn effective_view(jail: &Jail<'_>, views: Option<&HostView>) -> View {
     }
 }
 
-/// What a sandboxed command left (rp's result dict).
+/// What a sandboxed command left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ran {
     /// `None` when it timed out or did not run.
@@ -627,7 +622,7 @@ pub struct Ran {
     pub net_error: Option<String>,
 }
 
-/// The launcher a proxied sandbox runs first: rpctl's, or a test's.
+/// The launcher a proxied sandbox runs first: the real one, or a test's.
 #[derive(Debug, Clone, Copy)]
 pub struct Launcher<'a> {
     pub argv: &'a [&'a str],
@@ -658,11 +653,10 @@ fn seccomp_pipe() -> io::Result<OwnedFd> {
     Ok(r)
 }
 
-/// Runs `argv` in the sandbox `jail` describes, for at most `timeout`
-/// (rp's `run`). A proxied jail's port is served by `proxy` for exactly as
-/// long as the command runs; if the handover fails the command does not
-/// run and [`Ran::net_error`] says why. Fails only when the sandbox could
-/// not be started at all.
+/// Runs `argv` in the sandbox `jail` describes, for at most `timeout`. A
+/// proxied jail's port is served by `proxy` for exactly as long as the command
+/// runs; if the handover fails the command does not run and [`Ran::net_error`]
+/// says why. Fails only when the sandbox could not be started at all.
 pub async fn run(
     host: &Host,
     jail: &Jail<'_>,
@@ -692,8 +686,7 @@ pub async fn run_with(
         }
         _ => None,
     };
-    // Closes the proxy however this ends, Ctrl-C (a dropped future)
-    // included, as rpctl's `finally`.
+    // Closes the proxy however this ends, Ctrl-C (a dropped future) included.
     let _closing = proxy.clone().map(Closing::new);
     let seccomp = seccomp_pipe()?;
     // The walks and `git config` behind the argv block: off the runtime.
@@ -860,8 +853,8 @@ fn on_path(program: &str) -> bool {
     })
 }
 
-/// `Ok(())` when commands can be sandboxed here, else why not (rp's
-/// `sandbox_available`): x86_64, bwrap on PATH, and `true` running in it.
+/// `Ok(())` when commands can be sandboxed here, else why not: x86_64, bwrap on
+/// PATH, and `true` running in it.
 pub async fn available(host: &Host) -> Result<(), String> {
     let arch = std::env::consts::ARCH;
     if arch != "x86_64" {

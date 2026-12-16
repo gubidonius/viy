@@ -16,7 +16,7 @@ use super::*;
 /// The fixtures' synthetic key.
 const API_KEY: &str = "rpa_SYNTHETICKEY0000";
 
-/// Headers rp's `requests` sends that viy drops (kb d046): no
+/// Headers Python's `requests` sends that viy drops (kb d046): no
 /// decompression, and HTTP/1.1's default keep-alive.
 const NOT_SENT_BY_VIY: [&str; 2] = ["Accept-Encoding", "Connection"];
 
@@ -94,7 +94,7 @@ async fn call(rp: &RunPod, call: &[Value]) -> Result<Value, RunPodError> {
     })
 }
 
-/// A log entry as rpctl's dict: only the keys the line had.
+/// A log entry as recorded: only the keys the line had.
 fn as_rpctl_entry(entry: LogEntry) -> Value {
     let mut map = Map::new();
     if let Some(ts) = entry.ts {
@@ -107,7 +107,7 @@ fn as_rpctl_entry(entry: LogEntry) -> Value {
     Value::Object(map)
 }
 
-/// Calls whose result rpctl returns and viy drops: nothing reads it.
+/// Calls whose result the recording returns and viy drops: nothing reads it.
 fn viy_discards_the_result(call: &str) -> bool {
     matches!(call, "start_pod")
 }
@@ -141,7 +141,7 @@ fn check_request(name: &str, sent: &Request, rp_sent: &Value) {
             continue;
         }
         if header == "User-Agent" {
-            // rp's is python-requests'; viy's is the provider marker (kb d137).
+            // The recording's is python-requests'; viy's is the provider marker (kb d137).
             assert_eq!(value, viy_http::user_agent::PROVIDER_API, "{name}");
             continue;
         }
@@ -169,8 +169,8 @@ fn check_request(name: &str, sent: &Request, rp_sent: &Value) {
     );
 }
 
-/// rp's message where `requests` named an exception class, viy's where it
-/// names its own error kind (module docs).
+/// The recorded message where `requests` named an exception class, viy's where
+/// it names its own error kind (module docs).
 fn viy_message(name: &str, rp_message: &str) -> String {
     let rp_message = &runpod_v1::v2_paths(rp_message);
     match name {
@@ -198,7 +198,7 @@ fn viy_message(name: &str, rp_message: &str) -> String {
     }
 }
 
-/// What rpctl returned, as far as RunPod's v2 API still says it: the
+/// What the recording returned, as far as RunPod's v2 API still says it: the
 /// script's answer as v2 gives it, read back as viy reads v2.
 fn as_v2_tells_it(call: &str, rp_ok: &Value) -> Value {
     let pod = |p: &Value| crate::wire::pod(runpod_v1::v2_pod(p.clone()));
@@ -279,7 +279,7 @@ async fn each_call_sends_and_reads_what_rpctls_does() {
             Err(error) => check_error(name, &error, case),
         }
     }
-    // Every public call of rpctl's RunPod and proxy_url.
+    // Every public call of the recorded RunPod client and proxy_url.
     assert_eq!(seen.len(), 14, "{seen:?}");
 }
 
@@ -305,8 +305,8 @@ fn logs_rp(body: Vec<Piece>) -> RunPod {
     RunPod::new(API_KEY, Arc::new(http))
 }
 
-/// rpctl checks its budget only when a line arrives, so a stream that keeps
-/// sending keepalives ends there; viy ends at the budget itself.
+/// The recording checks its budget only when a line arrives, so a stream that
+/// keeps sending keepalives ends there; viy ends at the budget itself.
 #[tokio::test(start_paused = true)]
 async fn the_log_read_ends_at_the_budget_while_lines_keep_coming() {
     let mut body = vec![Piece::Data(log_line("1", "in time"))];
@@ -383,7 +383,7 @@ fn the_key_is_not_in_debug_output() {
     assert!(!shown.contains(API_KEY), "{shown}");
 }
 
-/// rpctl's `_req` turns JSON `null` into None, as it does an empty body.
+/// The recording turns JSON `null` into None, as it does an empty body.
 #[tokio::test]
 async fn a_null_answer_is_no_value() {
     let http = FakeHttp::new([Reply::answer(200, "null"), Reply::answer(200, "")]);
@@ -392,8 +392,8 @@ async fn a_null_answer_is_no_value() {
     assert_eq!(rp.get_pod("pod111").await, Ok(None));
 }
 
-/// The budget ends while the stream is quiet and nothing has come: rpctl
-/// waits out the 2 s gap and fails, so the boot report says "unavailable".
+/// The budget ends while the stream is quiet and nothing has come: wait out the
+/// 2 s gap and fail, so the boot report says "unavailable".
 #[tokio::test(start_paused = true)]
 async fn a_budget_that_ends_in_a_quiet_gap_with_nothing_read_is_an_error() {
     let rp = logs_rp(vec![Piece::Data(b": keepalive\n".to_vec()), Piece::Hang]);
@@ -448,7 +448,7 @@ async fn bodiless_calls_other_than_get_declare_a_zero_length() {
     assert_eq!(lengths, [Some("0"), Some("0"), None]);
 }
 
-/// The same text rpctl's `api.log_time` sorts by.
+/// The same text log entries sort by.
 #[test]
 fn log_entries_sort_by_rpctls_key() {
     let entry = |ts: &str| LogEntry {
@@ -620,8 +620,8 @@ async fn a_refusal_not_about_capacity_ends_the_search() {
     }
 }
 
-/// rpctl's own create body, built from viy's defaults, fits under v2's
-/// request limit of 102400 bytes (api.runpod.io/v2/openapi.json, 413).
+/// The v1 create body, built from viy's defaults, fits under v2's request limit
+/// of 102400 bytes (api.runpod.io/v2/openapi.json, 413).
 #[test]
 fn the_real_create_requests_fit_v2s_size_limit() {
     let mut cfg = viy_config::Config::defaults();

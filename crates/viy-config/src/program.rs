@@ -16,9 +16,8 @@ use std::time::Instant;
 
 /// The first executable file called `name` in the absolute directories of
 /// `path` (a `PATH` value), as `shutil.which` finds one. Empty and relative
-/// entries name the working directory, which in a project folder may hold
-/// a program the model wrote, so they are skipped, as rpctl's main drops
-/// them from PATH (7fe286b).
+/// entries name the working directory, which in a project folder may hold a
+/// program the model wrote, so they are skipped.
 pub fn find_executable(path: Option<&OsStr>, name: &str) -> Option<PathBuf> {
     std::env::split_paths(path?)
         .filter(|dir| dir.is_absolute())

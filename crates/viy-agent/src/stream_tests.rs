@@ -342,7 +342,7 @@ async fn a_rate_limit_on_a_subscription_is_waited_out() {
         assert!(out.is_none());
         assert_eq!(sent, 1);
     }
-    // The pod's request is rp's: not sent again.
+    // The pod's request is not sent again.
     let seen = Seen::new();
     let (out, sent) = limited_round("runpod", vec![(429, Some("0"))], &mock.uri(), &seen).await;
     assert!(out.is_none());

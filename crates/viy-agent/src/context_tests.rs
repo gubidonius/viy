@@ -1,7 +1,7 @@
-//! The accounting against rpctl's own numbers for the cases of
-//! `tests/fixtures/chat/context.json`: estimates, calibration runs and
-//! budgets. The context state with the system prompt is checked in
-//! chat_tests, where the chat builds it.
+//! The accounting against the recorded numbers for the cases of
+//! `tests/fixtures/chat/context.json`: estimates, calibration runs and budgets.
+//! The context state with the system prompt is checked in chat_tests, where the
+//! chat builds it.
 
 use pretty_assertions::assert_eq;
 use serde_json::json;

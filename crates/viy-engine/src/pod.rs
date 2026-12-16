@@ -1,11 +1,10 @@
-//! What every engine's pod has in common: the pod request around the
-//! engine's image and start script ([`request`], the provider seam's
-//! `PodRequest`, kb d182), the pod's environment (the API key, the
-//! watchdog's limits and keys), the ports, and the shell quoting and number
-//! checks they need; and RunPod's create body for a request
-//! ([`runpod_body`]), kept here beside the engines so vLLM's body is still
-//! rpctl's byte for byte (kb d003; the `pod/boot` fixture checks it in
-//! viy-vllm), and viy-pod's RunPod provider sends that same body.
+//! What every engine's pod has in common: the pod request around the engine's
+//! image and start script ([`request`], the provider seam's `PodRequest`, kb
+//! d182), the pod's environment (the API key, the watchdog's limits and keys),
+//! the ports, and the shell quoting and number checks they need; and RunPod's
+//! create body for a request ([`runpod_body`]), kept here beside the engines so
+//! vLLM's body stays byte for byte as recorded (kb d222; the `pod/boot` fixture
+//! checks it in viy-vllm), and viy-pod's RunPod provider sends that same body.
 
 use serde_json::Map;
 use serde_json::Value;
@@ -30,10 +29,10 @@ pub fn at<'a>(cfg: &'a Config, key: &str) -> &'a str {
     cfg.get(key).unwrap_or("")
 }
 
-/// A word as Python's `shlex.quote` writes it, which rpctl's script uses:
-/// bare when it is only ASCII letters, digits and `_@%+=:,./-`, else in
-/// single quotes with each `'` as `'"'"'`. Not the `shlex` crate's quoting,
-/// which differs, because the script must be rpctl's byte for byte.
+/// A word as Python's `shlex.quote` writes it, which the boot script uses: bare
+/// when it is only ASCII letters, digits and `_@%+=:,./-`, else in single
+/// quotes with each `'` as `'"'"'`. Not the `shlex` crate's quoting, which
+/// differs, because the script must stay byte for byte as recorded.
 pub fn quote(word: &str) -> String {
     let safe = |b: u8| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b);
     if word.is_empty() {
@@ -56,7 +55,7 @@ pub fn whole(cfg: &Config, key: &'static str) -> Result<i64, BadValue> {
 }
 
 /// `key` (a count of `unit`s, empty for 0) in whole seconds, rounded toward
-/// zero, as rpctl's `str(int(float(v or 0) * unit))` writes it.
+/// zero, as Python's `str(int(float(v or 0) * unit))` writes it.
 pub fn seconds(cfg: &Config, key: &'static str, unit: f64) -> Result<String, BadValue> {
     let value = at(cfg, key);
     let bad = || BadValue {
@@ -163,9 +162,9 @@ pub fn request(
     })
 }
 
-/// RunPod's create-pod body (REST `POST /pods`, in v1's shapes) for
-/// `request`, keys in rpctl's order, with RunPod's own settings: its cloud
-/// tier (CLOUD_TYPE) and how it reads the GPU list (GPU_TYPE_PRIORITY).
+/// RunPod's create-pod body (REST `POST /pods`, in v1's shapes) for `request`,
+/// keys in the recorded order, with RunPod's own settings: its cloud tier
+/// (CLOUD_TYPE) and how it reads the GPU list (GPU_TYPE_PRIORITY).
 pub fn runpod_body(cloud: &str, gpu_priority: &str, request: &PodRequest) -> Value {
     let env: Map<String, Value> = request
         .env

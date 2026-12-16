@@ -1,5 +1,4 @@
-//! The egress proxy for sandboxed shell commands with network (rpctl
-//! egress.py, netaccess Stage 6, netaccess kb d007).
+//! The egress proxy for sandboxed shell commands with network.
 //!
 //! A network command runs in its own network namespace with nothing but a
 //! loopback. Its only way out is 127.0.0.1:3128 there, a listening socket
@@ -15,7 +14,7 @@
 //! Anything else is a 400.
 //!
 //! Per connection, in order; the first failure answers 403 with the reason
-//! in X-Proxy-Blocked and the body (rpctl's words, viy's name in the body,
+//! in X-Proxy-Blocked and the body (the recorded words, viy's name in the body,
 //! none in the header, kb d131: the model reads them):
 //!   1. the target passes netguard's host rules: no userinfo, IDNA, no
 //!      local names, IP literals public, and no IP spelled any other way
@@ -60,10 +59,10 @@ pub use proxy::TcpConnector;
 pub const PROXY_HOST: &str = "127.0.0.1";
 pub const PROXY_PORT: u16 = 3128;
 
-/// Hosts that serve packages and source and whose request logs the author
-/// of a package cannot read, so an install script cannot use them to carry
-/// data out. Exact names; the Hugging Face file CDN was read from live
-/// redirects (rpctl netaccess kb f030), not guessed.
+/// Hosts that serve packages and source and whose request logs the author of a
+/// package cannot read, so an install script cannot use them to carry data out.
+/// Exact names; the Hugging Face file CDN was read from live redirects, not
+/// guessed.
 pub const REGISTRIES: [&str; 16] = [
     "pypi.org",
     "files.pythonhosted.org",
@@ -111,7 +110,7 @@ fn rx(pattern: &str) -> Regex {
 /// [`crate::remote`]).
 pub(crate) const PY_SPACE: &str = r"\t\n\x0B\x0C\r\x1C-\x1F \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}";
 
-/// rpctl's `_URL_AUTH` without its leading `\b`, which [`url_hosts`]
+/// Python's `_URL_AUTH` pattern without its leading `\b`, which [`url_hosts`]
 /// decides itself.
 static URL_AUTH: LazyLock<Regex> = LazyLock::new(|| {
     rx(&format!(
@@ -344,9 +343,9 @@ fn note(found: &mut CommandHosts, auth: &str) {
 /// [`url_hosts`] follows both ways; past them it counts no more URLs.
 const MAX_UNSURE: usize = 8;
 
-/// Whether rpctl's `\b` holds before the ASCII letter at `at`: `Some` when
-/// Python and Rust agree, `None` when a non-ASCII character before it
-/// decides (Python's `\w` is `str.isalnum`, Unicode 13; Rust's is not).
+/// Whether Python's `\b` holds before the ASCII letter at `at`: `Some` when
+/// Python and Rust agree, `None` when a non-ASCII character before it decides
+/// (Python's `\w` is `str.isalnum`, Unicode 13; Rust's is not).
 fn boundary(cmd: &str, at: usize) -> Option<bool> {
     match cmd[..at].chars().next_back() {
         None => Some(true),
@@ -356,12 +355,11 @@ fn boundary(cmd: &str, at: usize) -> Option<bool> {
     }
 }
 
-/// The hosts of URLs rpctl's `_URL_AUTH.finditer` finds from `pos`, and
-/// only those: where a non-ASCII character decides whether a scheme starts
-/// there, both readings are followed (matches do not overlap, so one start
-/// moves every later match) and a host counts only if both find it. On
-/// ASCII text this is rpctl's scan exactly; elsewhere it finds no host
-/// rpctl's does not.
+/// The hosts of URLs Python's `_URL_AUTH.finditer` finds from `pos`, and only
+/// those: where a non-ASCII character decides whether a scheme starts there,
+/// both readings are followed (matches do not overlap, so one start moves every
+/// later match) and a host counts only if both find it. On ASCII text this is
+/// Python's scan exactly; elsewhere it finds no host Python's does not.
 fn url_hosts(cmd: &str, mut pos: usize, budget: &mut usize) -> CommandHosts {
     let mut found = CommandHosts::new();
     while let Some(m) = URL_AUTH.captures_at(cmd, pos) {
@@ -468,12 +466,12 @@ pub fn hosts_in_command(cmd: &str) -> CommandHosts {
     found
 }
 
-/// The words rpctl's `shlex.shlex(cmd, posix=True, punctuation_chars=True)`
-/// with `whitespace_split` reads: whitespace is space, tab, CR and LF; runs
-/// of `();<>|&` are words of their own; `#` starts a comment to the end of
-/// the line, inside a word too; quotes and `\` as POSIX shlex. `None` where
-/// shlex raises (an unclosed quote, a trailing `\`), and rpctl falls back
-/// to splitting at whitespace.
+/// The words Python's `shlex.shlex(cmd, posix=True, punctuation_chars=True)`
+/// with `whitespace_split` reads: whitespace is space, tab, CR and LF; runs of
+/// `();<>|&` are words of their own; `#` starts a comment to the end of the
+/// line, inside a word too; quotes and `\` as POSIX shlex. `None` where shlex
+/// raises (an unclosed quote, a trailing `\`), which falls back to splitting at
+/// whitespace.
 pub(crate) fn shlex_words(cmd: &str) -> Option<Vec<String>> {
     const PUNCT: &str = "();<>|&";
     #[derive(Clone, Copy, PartialEq)]

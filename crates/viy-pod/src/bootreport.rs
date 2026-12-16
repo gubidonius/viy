@@ -1,12 +1,11 @@
-//! The per-boot timing report, checked against the boot budget: rpctl's
-//! `bootreport.py`. Every fresh `viy up` ends with a stage-by-stage
-//! breakdown read from the pod's platform log, appends it to `boots.jsonl`
-//! and leaves a record of the boot in the boots directory, shared with rp
-//! (kb d006): `<boot_id>.json` (stages, facts, `up`'s own timeline, the
+//! The per-boot timing report, checked against the boot budget. Every fresh
+//! `viy up` ends with a stage-by-stage breakdown read from the pod's platform
+//! log, appends it to `boots.jsonl` and leaves a record of the boot in the
+//! boots directory: `<boot_id>.json` (stages, facts, `up`'s own timeline, the
 //! boot-relevant config, the file list), and the logs a detached process
 //! collects afterwards, `<boot_id>.platform.log` and `<boot_id>.vllm.log`
-//! (`crate::wait::capture_boot`; `<boot_id>.strata.log` for a Strata
-//! boot, whose stages are Strata's, kb d171). Secrets are masked before anything is
+//! (`crate::wait::capture_boot`; `<boot_id>.strata.log` for a Strata boot,
+//! whose stages are Strata's, kb d171). Secrets are masked before anything is
 //! written, and recording never adds boot time.
 
 use std::fs;
@@ -611,7 +610,7 @@ impl<'a> Records<'a> {
             .collect();
         row.insert("stages".to_string(), Value::Object(stages));
         boot.details.insert_into(&mut row);
-        // vLLM's rows stay as rp wrote them; another engine's says which.
+        // vLLM's rows stay as before; another engine's says which.
         if table.engine != EngineName::Vllm {
             row.insert("engine".to_string(), json!(table.engine.as_str()));
         }

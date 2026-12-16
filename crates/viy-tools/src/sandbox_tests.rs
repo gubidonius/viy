@@ -18,9 +18,9 @@ fn arity(flag: &str) -> usize {
 }
 
 /// `argv` as options, each run of self-binds (`--ro-bind p p`) and of masks
-/// (`--ro-bind /dev/null p`) in (depth, path) order: rpctl's protected
-/// paths come out of a set, its masks in the walk's order, and neither
-/// order means anything beyond parents before children.
+/// (`--ro-bind /dev/null p`) in (depth, path) order: the recorded protected
+/// paths come out of a set, its masks in the walk's order, and neither order
+/// means anything beyond parents before children.
 fn normalized(argv: &[String]) -> Vec<Vec<String>> {
     let mut opts: Vec<Vec<String>> = Vec::new();
     let mut i = 0;
@@ -119,8 +119,8 @@ fn strings(argv: &[OsString], root: &Path) -> Vec<String> {
 fn bwrap_argv_equals_rpctls() {
     let fixture = viy_testkit::fixtures::load("sandbox/bwrap").unwrap();
     assert!(fixture.cases.len() >= 20);
-    // The fixture was made with no global git config; git_hooks_dir reads
-    // this machine's, as rpctl's does. Say so rather than compare wrongly.
+    // The fixture was made with no global git config; git_hooks_dir reads this
+    // machine's. Say so rather than compare wrongly.
     let global = Command::new("git")
         .args(["config", "--global", "--get", "core.hooksPath"])
         .output()
@@ -245,11 +245,6 @@ fn the_clients_code_in_the_workspace_is_read_only() {
     );
 }
 
-// rpctl's SandboxProxyTests.test_argv_shares_the_network_only_in_host_mode
-// (test_egress.py), SandboxTmpTests.test_argv_binds_the_chat_tmp
-// (test_netaccess.py) and SandboxReadOnlyTests.
-// test_readonly_mounts_the_workspace_read_only (test_workflows.py).
-
 fn windows(a: &[OsString], n: usize) -> Vec<Vec<String>> {
     let a: Vec<String> = a.iter().map(|s| s.to_string_lossy().into_owned()).collect();
     a.windows(n).map(<[String]>::to_vec).collect()
@@ -308,7 +303,6 @@ fn readonly_binds_the_workspace_read_only() {
     assert!(windows(&rw, 3).contains(&vec!["--bind".into(), s.clone(), s]));
 }
 
-// rpctl's test_mounts ChatTests.test_argv_binds_mounts.
 #[test]
 fn argv_binds_mounts() {
     let scratch = ScratchDir::new("bwrap-mounts").unwrap();

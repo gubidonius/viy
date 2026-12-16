@@ -1,7 +1,6 @@
-//! The network reviewer (rpctl approve.py `review`, `parse_verdict`,
-//! `files_for_review`): the served model rates a command that asked for the
-//! network, before it runs. The prompt, the request body and the verdict
-//! format are rpctl's; the request goes through the [`HttpClient`] seam.
+//! The network reviewer: the served model rates a command that asked for the
+//! network, before it runs. The prompt, the request body and the verdict format
+//! are the recorded ones; the request goes through the [`HttpClient`] seam.
 //!
 //! A failure of any kind is a `Err` with its text, never a panic: the caller
 //! treats it as "ask the user".
@@ -142,7 +141,7 @@ pub struct Review<'a> {
     pub user_requests: &'a [String],
     pub command: &'a str,
     pub workspace: &'a Path,
-    /// How long to wait for each read of the answer (rpctl's 90 s).
+    /// How long to wait for each read of the answer (90 s).
     pub timeout: Duration,
     /// Where the command can connect (egress `Policy::describe`); `None`
     /// is the host's whole network.
@@ -154,9 +153,8 @@ pub struct Review<'a> {
     /// no workspace files are attached, since it does not run here.
     pub server: Option<&'a str>,
     /// The user's doctrines as the system message's last section
-    /// ([`crate::doctrines::policy`]), new in viy; `None` leaves the
-    /// request rpctl's. [`review_with_doctrines`] sets it for its second
-    /// request.
+    /// ([`crate::doctrines::policy`]), new in viy; `None` leaves the request as
+    /// recorded. [`review_with_doctrines`] sets it for its second request.
     pub policy: Option<&'a str>,
 }
 
@@ -196,7 +194,7 @@ impl<'a> Review<'a> {
             })
             .collect();
         parts.push(format!("<command>\n{}\n</command>", self.command));
-        // rpctl tests both for truth: an empty text is none.
+        // Both are tested for truth: an empty text is none.
         let system = if let Some(server) = self.server.filter(|s| !s.is_empty()) {
             parts.push(format!("<server>\n{server}\n</server>"));
             REVIEW_REMOTE_SYSTEM.to_string()
@@ -216,7 +214,7 @@ impl<'a> Review<'a> {
             };
             format!("{REVIEW_SYSTEM}{git}")
         };
-        // After rpctl's prompt, so every review still shares its prefix.
+        // After the recorded prompt, so every review still shares its prefix.
         let system = system + self.policy.unwrap_or_default();
         Ok(json!({
             "model": self.model,
@@ -285,12 +283,12 @@ impl<'a> Review<'a> {
     }
 }
 
-/// The verdict with the user's doctrines (new in viy, kb d109): the
-/// command reviewed as rpctl reviews it, then, when there are doctrines,
-/// again with their section, and the higher rating holds. So a doctrine,
-/// which may come with a repository someone else wrote, can make the
-/// review stricter and never weaker, whatever it tells the reviewer. A
-/// failure of either review is the failure (the user is asked).
+/// The verdict with the user's doctrines (new in viy, kb d109): the command
+/// reviewed as it always was, then, when there are doctrines, again with their
+/// section, and the higher rating holds. So a doctrine, which may come with a
+/// repository someone else wrote, can make the review stricter and never
+/// weaker, whatever it tells the reviewer. A failure of either review is the
+/// failure (the user is asked).
 pub async fn review_with_doctrines(
     review: &Review<'_>,
     policy: Result<Option<String>, String>,
@@ -399,12 +397,11 @@ fn without_think(text: &str) -> String {
     out
 }
 
-/// Workspace files the command names (scripts it runs, requirement files
-/// it installs from), so the reviewer judges their contents, not just a
-/// name. Secret files are never attached. `Err`, so the user is asked,
-/// where rpctl's lookup raises (a NUL in a name, a symlink loop) and where
-/// viy will not guess: a chain of more than 40 links, a file name that is
-/// not UTF-8.
+/// Workspace files the command names (scripts it runs, requirement files it
+/// installs from), so the reviewer judges their contents, not just a name.
+/// Secret files are never attached. `Err`, so the user is asked, where Python's
+/// lookup raises (a NUL in a name, a symlink loop) and where viy will not
+/// guess: a chain of more than 40 links, a file name that is not UTF-8.
 pub fn files_for_review(cmd: &str, workspace: &Path) -> Result<Vec<(String, String)>, String> {
     const LOOP: &str = "review failed (RuntimeError)";
     let ws = resolve_checked(workspace).map_err(|_| LOOP.to_string())?;
@@ -461,15 +458,14 @@ pub fn files_for_review(cmd: &str, workspace: &Path) -> Result<Vec<(String, Stri
     Ok(out)
 }
 
-/// rpctl's `shlex.split(cmd)`: Python's POSIX lexer, which the reviewer's
-/// file lookup depends on word for word (the request must equal rpctl's,
-/// kb d031), and which the `shlex` crate does not follow (it splits only
-/// at space, tab and newline, reads `#` as a comment, joins lines at a
-/// backslash-newline and unescapes `\$` in double quotes). Whitespace is
-/// space, tab, CR and LF; `\` escapes the next character outside quotes
-/// and only `"` or `\` inside double quotes; `''` is an empty word. `None`
-/// for an unclosed quote or a trailing `\`, where rpctl falls back to
-/// `cmd.split()`.
+/// Python's `shlex.split(cmd)`: its POSIX lexer, which the reviewer's file
+/// lookup depends on word for word (the request must equal the recorded one, kb
+/// d031), and which the `shlex` crate does not follow (it splits only at space,
+/// tab and newline, reads `#` as a comment, joins lines at a backslash-newline
+/// and unescapes `\$` in double quotes). Whitespace is space, tab, CR and LF;
+/// `\` escapes the next character outside quotes and only `"` or `\` inside
+/// double quotes; `''` is an empty word. `None` for an unclosed quote or a
+/// trailing `\`, which fall back to `cmd.split()`.
 fn posix_words(cmd: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();

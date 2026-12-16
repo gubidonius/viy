@@ -1,5 +1,5 @@
-//! Replacing a file in one step, as Codex's `write_atomically` does: the
-//! config and profile writes (kb d040) and rp's shared `pod.json`.
+//! Replacing a file in one step, as Codex's `write_atomically` does: the config
+//! and profile writes (kb d040) and the pod state's `pod.json`.
 
 use std::collections::HashSet;
 use std::fs;

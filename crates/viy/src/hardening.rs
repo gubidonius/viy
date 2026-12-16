@@ -1,6 +1,6 @@
 //! Process hardening, the first thing `main` does (kb d025): Codex's
-//! `process-hardening` (codex-rs/process-hardening/src/lib.rs) for Linux,
-//! and rpctl 7fe286b's `drop_relative_path_entries`.
+//! `process-hardening` (codex-rs/process-hardening/src/lib.rs) for Linux, and
+//! dropping relative PATH entries.
 //!
 //! - Not dumpable (`PR_SET_DUMPABLE` 0): no core dump, and a process of the
 //!   same user can neither ptrace viy nor read its `/proc/<pid>/environ` or
@@ -13,7 +13,7 @@
 //!   starts. They name the working directory, which in a project folder may
 //!   hold files the model wrote: a `gocryptfs`, `bwrap` or `ssh` planted there
 //!   would run in place of the real one, with viy's environment. With
-//!   nothing left, `/bin:/usr/bin` (Python's `os.defpath`, as rpctl).
+//!   nothing left, `/bin:/usr/bin` (Python's `os.defpath`).
 //!
 //! Called as `main`'s first statement, as Codex's voice-host does, rather
 //! than from a `ctor` as its responses-api-proxy: viy runs no code of its

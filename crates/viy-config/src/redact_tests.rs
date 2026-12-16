@@ -63,9 +63,9 @@ fn ordinary_text_and_images_untouched() {
     );
 }
 
-/// Not in rpctl's tests: a token right after a letter rpctl's Unicode `\b`
-/// counts as a word character is masked too (kb d042), and one inside a
-/// longer ASCII word still is not.
+/// Not in the recording: a token right after a letter Python's Unicode `\b`
+/// counts as a word character is masked too (kb d042), and one inside a longer
+/// ASCII word still is not.
 #[test]
 fn a_token_next_to_a_non_ascii_letter_is_masked() {
     let r = Redactor::default();
@@ -100,15 +100,14 @@ fn longer_literal_masked_whole_and_short_or_unnamed_skipped() {
     assert_eq!(r.text("x abcdefghijkl-and-more y"), "x [redacted] y");
 }
 
-/// rpctl's answers for generated text, literals and names
-/// (its answers recorded, kb d226).
+/// The recorded answers for generated text, literals and names (kb d226).
 ///
 /// - The token formats, which netguard refuses to send out, match wherever
-///   rpctl's do (the ASCII boundaries can only add matches, kb d042).
-/// - Masking equals rpctl's for ASCII text without U+001C-U+001F; other text
+///   the recording's do (the ASCII boundaries can only add matches, kb d042).
+/// - Masking equals the recording's for ASCII text without U+001C-U+001F; other text
 ///   differs where Python's `re` and the regex crate do (kb d042), and the
 ///   cases are counted.
-/// - Secret names equal rpctl's but for the two kinds Python's `re` alone
+/// - Secret names equal the recording's but for the two kinds Python's `re` alone
 ///   accepts: a dotless or dotted i for `I` (`CREDENTıAL`) and a newline
 ///   after the name.
 mod oracle {
@@ -324,8 +323,8 @@ mod oracle {
             let mut theirs: Vec<String> = serde_json::from_value(theirs).unwrap();
             let pairs = cfg.iter().map(|(k, v)| (k.as_str(), v.as_str().unwrap()));
             let mut ours = literal_secrets(pairs);
-            // rpctl orders equal lengths as a set iterates; compare those as
-            // sets.
+            // The recording orders equal lengths as a set iterates; compare
+            // those as sets.
             let lens = |v: &[String]| v.iter().map(|s| s.chars().count()).collect::<Vec<_>>();
             assert_eq!(lens(&ours), lens(&theirs), "{cfg:?}");
             ours.sort();

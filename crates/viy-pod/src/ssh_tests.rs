@@ -42,7 +42,7 @@ fn http_replies(case: &Value) -> Vec<Reply> {
         .collect()
 }
 
-/// rpctl's text with viy's commands in it (notice.rs).
+/// The recorded text with viy's commands in it (notice.rs).
 fn as_viy(text: &str) -> String {
     text.replace("rp down && TUNNEL=1 rp up", "viy down && TUNNEL=1 viy up")
         .replace("rp down && rp up", "viy down && viy up")
@@ -101,8 +101,8 @@ struct Stage {
     closed: Option<ClosedPort>,
 }
 
-/// rpctl's ssh and tunnel functions, case by case: the commands, the
-/// requests, the notices, the result and the files after.
+/// The recorded ssh and tunnel cases, one by one: the commands, the requests,
+/// the notices, the result and the files after.
 async fn replay(only: impl Fn(&str) -> bool) {
     let fixture = fixtures::load("pod/ssh").unwrap();
     let mut played = 0;
@@ -356,7 +356,7 @@ async fn replay(only: impl Fn(&str) -> bool) {
             case["known_hosts_after"],
             "{name}: known_hosts"
         );
-        // rpctl signalled the ssh: the live one or the stand-in is gone.
+        // The ssh was signalled: the live one or the stand-in is gone.
         if case["signals"].as_array().is_some_and(|s| !s.is_empty())
             && let Some(child) = &mut stage.live
         {
@@ -372,7 +372,7 @@ async fn ssh_and_tunnel_do_what_rpctls_do() {
     replay(|name| name != "start_never_listens").await;
 }
 
-/// The one case that waits out rpctl's 60 checks, 15 s of them.
+/// The one case that waits out all 60 checks, 15 s of them.
 #[tokio::test(start_paused = true)]
 async fn a_tunnel_that_never_listens_is_ended() {
     replay(|name| name == "start_never_listens").await;
@@ -385,8 +385,7 @@ fn scratch_ssh_state(dir: &ScratchDir, state: Value) -> Paths {
     paths
 }
 
-// test_regions.py HostKeyAliasTests: the key lives on the volume, so each
-// volume is its own identity.
+// The key lives on the volume, so each volume is its own identity.
 
 fn alias_for(state: Value) -> String {
     let dir = ScratchDir::new("ssh-alias").unwrap();
@@ -414,8 +413,8 @@ fn backup_volume_gets_its_own_alias() {
     assert_eq!(alias_for(json!({"volume_id": "bk"})), "rpctl-p-bk");
 }
 
-// test_regions.py FirstContactTests: a new volume's host key is pinned only
-// if it matches the fingerprint the pod printed in its boot log.
+// A new volume's host key is pinned only if it matches the fingerprint the pod
+// printed in its boot log.
 
 const LINE: &str =
     "sshd host key: 256 SHA256:4K6Kzir7pOvKk/6zcIBgF6hYkPIkyH5L0GTIdscicOo root@f7fa (ED25519)";
@@ -513,8 +512,8 @@ async fn mismatch_pins_nothing() {
     );
 }
 
-/// rpctl 5a76e0e: an endpoint offering only RSA or ECDSA, or a scan that
-/// timed out, would otherwise have ssh pin whatever it is shown next.
+/// An endpoint offering only RSA or ECDSA, or a scan that timed out, would
+/// otherwise have ssh pin whatever it is shown next.
 #[tokio::test]
 async fn no_ed25519_key_against_a_logged_fingerprint_pins_nothing() {
     let rsa_only = [Run::stdout("[1.2.3.4]:22 ssh-rsa AAAArsa\n")];
@@ -523,7 +522,7 @@ async fn no_ed25519_key_against_a_logged_fingerprint_pins_nothing() {
     assert!(said[0].contains("no ed25519 host key"), "{said:?}");
 }
 
-/// rpctl 5a76e0e: the pod's sshd has only an ed25519 key (boot.py).
+/// The pod's sshd has only an ed25519 key.
 #[test]
 fn ssh_accepts_only_an_ed25519_host_key() {
     let dir = ScratchDir::new("ssh-key-type").unwrap();
@@ -572,8 +571,8 @@ async fn no_logged_fingerprint_falls_back_to_first_use() {
     assert!(!paths.known_hosts_file().exists());
 }
 
-/// test_startup.py test_ssh_refreshes_mapping: a starting pod can change
-/// its mapping, and the probe never sticks to the first endpoint.
+/// A starting pod can change its mapping, and the probe never sticks to the
+/// first endpoint.
 #[tokio::test]
 async fn ssh_refreshes_mapping() {
     let open = TcpListener::bind(("127.0.0.1", 0)).unwrap();

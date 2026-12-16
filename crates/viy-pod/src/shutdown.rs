@@ -1,7 +1,6 @@
-//! `viy shutdown`: after a timeout, close every open chat, run `viy stop`
-//! (`viy down` while another up, stop or down holds the pod lock, kb d177),
-//! and once that has finished, power off this machine. rpctl's
-//! `shutdown.py`, which runs `rp down`.
+//! `viy shutdown`: after a timeout, close every open chat, run `viy stop` (`viy
+//! down` while another up, stop or down holds the pod lock, kb d177), and once
+//! that has finished, power off this machine.
 //!
 //! The countdown runs in a detached process (`viy shutdown --run-at`, which
 //! survives the terminal closing), so a chat can go on in the same
@@ -295,10 +294,10 @@ pub fn notify_problems(host: &Host<'_>) -> Vec<String> {
 
 // --------------------------------------------------------------- open chats
 
-/// Whether a command line is an `rp chat` or a viy chat: the first
-/// argument naming rp or viy is followed, past its options, by `chat`; for
-/// viy also by `resume` or `fork`, or by nothing, as bare `viy` opens the
-/// chat (kb d067, d083), where rp's `_is_chat` knows only `viy chat`.
+/// Whether a command line is an `rp chat` or a viy chat: the first argument
+/// naming rp or viy is followed, past its options, by `chat`; for viy also by
+/// `resume` or `fork`, or by nothing, as bare `viy` opens the chat (kb d067,
+/// d083).
 pub fn is_chat(argv: &[Vec<u8>]) -> bool {
     let is_viy = |a: &[u8]| a.ends_with(b"/viy") || a == b"viy";
     let names_tool =
@@ -501,7 +500,7 @@ pub async fn take_down(env: &Env<'_>, cfg: &Config, report: Reporter<'_>) -> Res
         backend if !backend.manages_server() => Ok(Down::Nothing(backend.name())),
         backend => match backend_down(env, cfg, backend, report).await {
             Ok(()) => Ok(Down::Done),
-            // rp's SystemExit(1), everything said already.
+            // Exit status 1, everything said already.
             Err(CommandError::Failed) => Err("1".into()),
             Err(error) => Err(error.to_string()),
         },

@@ -1,6 +1,5 @@
-//! rpctl tests/test_toolbox.py: ManifestTests, IndexTests, SearchTests
-//! and CliTests (the chat's and the sandbox's are in
-//! `toolbox_chat_tests.rs`), and the oracle fuzz of the pure functions.
+//! The toolbox's manifests, index, search and CLI (the chat's and the sandbox's
+//! are in `toolbox_chat_tests.rs`), and the oracle fuzz of the pure functions.
 
 use std::os::unix::fs::PermissionsExt;
 
@@ -26,8 +25,8 @@ pub(crate) fn manifest(
     )
 }
 
-/// rp's `make_tool`, its defaults overridden by `over` (summary,
-/// use_when, tags, author, status, created, script, executable).
+/// A tool with the defaults, overridden by `over` (summary, use_when, tags,
+/// author, status, created, script, executable).
 pub(crate) fn make_tool(root: &Path, name: &str, over: &[(&str, &str)]) -> PathBuf {
     let get = |k: &str, d: &'static str| {
         over.iter()
@@ -557,7 +556,7 @@ fn toolbox_matches_rpctl() {
             "search {at}: {query:?} {manifests:?}"
         );
         for (w, (s, t)) in want.iter().zip(&got) {
-            // rpctl sums over a set, in hash order: equal to the last bits
+            // the recording sums over a set, in hash order: equal to the last bits
             let ws = w[0].as_f64().unwrap();
             assert!((ws - s).abs() < 1e-9, "search {at}: {ws} vs {s}");
             if w[1] != json!(t.name) {

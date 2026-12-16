@@ -1,6 +1,6 @@
-//! rpctl's ExtractTests (test_netaccess.py), the pages where viy hides
-//! what a browser hides and rpctl shows (kb d115), and the extractor
-//! against rpctl's over generated pages.
+//! Extraction, the pages where viy hides what a browser hides and the recording
+//! shows (kb d115), and the extractor against its recorded answers over
+//! generated pages.
 
 use pretty_assertions::assert_eq;
 
@@ -79,9 +79,9 @@ fn layout_classes_and_missing_head_end() {
     assert!(!page.text.contains("gone"));
 }
 
-/// rpctl shows text a browser hides on these pages (rpctl bugs, reported
-/// 2026-07-26, kb d115); viy shows what rpctl shows until they are fixed
-/// there and ported.
+/// The recording shows text a browser hides on these pages (bugs, reported
+/// 2026-07-26, kb d115); viy shows what the recording shows until they are
+/// fixed.
 #[test]
 fn rpctl_bugs_are_kept_until_fixed_there() {
     for page in [
@@ -98,11 +98,11 @@ fn rpctl_bugs_are_kept_until_fixed_there() {
     }
 }
 
-/// What Python's tokenizer reads differently from a browser is read as
-/// rpctl reads it: markup inside an attribute, `<!-->`, `<![CDATA[`,
-/// `<noscript>`, `<noframes>`, a reference without `;` in an attribute
-/// (the review of 2026-07-26 found each one showing text rpctl hides
-/// while viy used a browser's tokenizer).
+/// What Python's tokenizer reads differently from a browser is read as the
+/// recording reads it: markup inside an attribute, `<!-->`, `<![CDATA[`,
+/// `<noscript>`, `<noframes>`, a reference without `;` in an attribute (the
+/// review of 2026-07-26 found each one showing text the recording hides while
+/// viy used a browser's tokenizer).
 #[test]
 fn pages_are_tokenized_as_rpctl_tokenizes_them() {
     for page in [
@@ -119,8 +119,8 @@ fn pages_are_tokenized_as_rpctl_tokenizes_them() {
     }
 }
 
-/// A link marker past Python's `int()` digits: rpctl's `extract_html`
-/// raises (the tool call fails).
+/// A link marker past Python's `int()` digits: `extract_html` raises (the tool
+/// call fails).
 #[test]
 fn a_marker_past_int_digits_fails_the_page() {
     let page = format!("<p>a [{}] b</p>", "1".repeat(4301));
@@ -143,8 +143,7 @@ fn an_unclosed_comment_hides_the_rest() {
     assert_eq!(text, "kept");
 }
 
-/// A link Python's urljoin refuses ends the page, as rpctl's parser
-/// stops there.
+/// A link Python's urljoin refuses ends the page.
 #[test]
 fn a_bad_link_ends_the_page() {
     let page = extract(
@@ -157,7 +156,7 @@ fn a_bad_link_ends_the_page() {
 }
 
 /// Python's case-insensitive match takes `ı` and `İ` for `i`; a ZWJ or a
-/// combining mark before `width` is a boundary for rpctl's `\w`; an escape
+/// combining mark before `width` is a boundary for Python's `\w`; an escape
 /// sequence that starts in a left-out piece still takes what follows it.
 #[test]
 fn hiding_as_rpctl_reads_it_beyond_ascii() {
@@ -235,11 +234,11 @@ fn tidy_keeps_code_and_one_blank_line() {
     );
 }
 
-/// The extractor against rpctl's `extract_html` over generated pages,
-/// tag soup with markup inside attributes, raw text, non-ASCII, controls,
-/// long references and bad links included: the same title, text and
-/// links on every page. Words written inside a hidden element that rpctl
-/// shows anyway are counted (its bugs, kept until fixed there).
+/// The extractor against its recorded answers over generated pages, tag soup
+/// with markup inside attributes, raw text, non-ASCII, controls, long
+/// references and bad links included: the same title, text and links on every
+/// page. Words written inside a hidden element that the recording shows anyway
+/// are counted (its bugs, kept until fixed).
 #[test]
 fn extract_matches_rpctl() {
     use serde_json::Value;
@@ -353,7 +352,7 @@ impl<'g> Page<'g> {
             "&#00000000065",
         ]);
         if self.soup && self.g.below(200) == 0 {
-            // Past Python's int() digit limit: rpctl stops reading here.
+            // Past Python's int() digit limit: reading stops here.
             return format!("&#{}65;{word}", "0".repeat(4300));
         }
         format!("{pick}{word}{}", self.g.pick(&["", " ", "\n", ". "]))
@@ -566,9 +565,9 @@ impl<'g> Page<'g> {
     }
 }
 
-/// A link's URL against rpctl's `_link` (`urljoin`, `urldefrag`, the
-/// http(s) and length rules) over generated hrefs; where Python raises,
-/// both stop reading the page.
+/// A link's URL against the recorded `_link` (`urljoin`, `urldefrag`, the
+/// http(s) and length rules) over generated hrefs; where Python raises, both
+/// stop reading the page.
 #[test]
 fn links_match_rpctl() {
     use serde_json::Value;
@@ -654,9 +653,8 @@ fn links_match_rpctl() {
     assert!(kept * 5 > 20000, "too few links kept: {kept}");
 }
 
-/// Character references against Python's `html.unescape` (through
-/// rpctl's `extract_html`, as page text and as a hiding class) over
-/// generated text.
+/// Character references against Python's `html.unescape` (through the recorded
+/// `extract_html`, as page text and as a hiding class) over generated text.
 #[test]
 fn references_match_rpctl() {
     use serde_json::json;

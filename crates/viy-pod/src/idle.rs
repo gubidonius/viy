@@ -1,5 +1,4 @@
-//! This machine's backup for the pod's own idle watchdog: rpctl's
-//! `idle.py`.
+//! This machine's backup for the pod's own idle watchdog.
 //!
 //! The pod stops itself after IDLE_TTL_MIN without tokens flowing, which
 //! works while this machine sleeps. This covers the pod's watchdog
@@ -108,16 +107,15 @@ pub fn last_activity(paths: &Paths) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp_micros((seconds * 1e6) as i64)
 }
 
-/// [`last_activity`] as rp's files hold times, seconds since the epoch.
+/// [`last_activity`] as the state files hold times, seconds since the epoch.
 fn activity_seconds(paths: &Paths) -> Option<f64> {
     last_activity(paths).map(|at| at.timestamp_micros() as f64 / 1e6)
 }
 
 // -------------------------------------------------------------------- reap
 
-/// `reap.json`, for the pod reap is watching: when it first saw it, and
-/// the activity time it last warned about (new activity re-arms the
-/// warning). Shared with rp's reap.
+/// `reap.json`, for the pod reap is watching: when it first saw it, and the
+/// activity time it last warned about (new activity re-arms the warning).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
     pub pod_id: String,
@@ -318,8 +316,8 @@ pub async fn reap(
         print("no pod running".into());
         return Ok(());
     };
-    // The pod through the seam: its state in RunPod's word, which
-    // `decide` reads as rp's `idle.decide` does.
+    // The pod through the seam: its state in RunPod's word, which `decide`
+    // reads.
     let desired = if pod.state == Some(viy_provider::PodState::Stopped) {
         Some("EXITED")
     } else {
@@ -407,10 +405,10 @@ Persistent=true
 WantedBy=timers.target
 ";
 
-/// `viy reap --install`: a systemd user timer that runs `viy reap --quiet`
-/// with `viy` (the one on PATH) every 5 minutes. Refused while rp's timer
-/// is installed: it reaps the shared pod already, and two reapers would
-/// warn twice; viy's replaces it at cutover (ROADMAP phase 8).
+/// `viy reap --install`: a systemd user timer that runs `viy reap --quiet` with
+/// `viy` (the one on PATH) every 5 minutes. Refused while rp's timer is
+/// installed: it reaps the shared pod already, and two reapers would warn
+/// twice; viy's replaces it at cutover.
 pub async fn install(
     paths: &Paths,
     exec: &dyn ExecBackend,

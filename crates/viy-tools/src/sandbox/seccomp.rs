@@ -1,8 +1,7 @@
 //! The sandbox's seccomp filter: classic BPF assembled by hand, so no
-//! libseccomp (rpctl sandbox.py `_seccomp_program`), with one refusal rpctl
-//! lacks: `socket(AF_VSOCK)`, as Codex's filter (linux-sandbox/src/seccomp.rs;
-//! kb d025). vsock reaches the hypervisor and other VMs, and no network
-//! namespace confines it.
+//! libseccomp, refusing `socket(AF_VSOCK)` too, as Codex's filter
+//! (linux-sandbox/src/seccomp.rs; kb d025). vsock reaches the hypervisor and
+//! other VMs, and no network namespace confines it.
 //!
 //! Refused, with an errno so programs fail cleanly:
 //! - `socket(AF_UNIX, ...)`, the only way to reach a named or abstract Unix
@@ -83,7 +82,7 @@ pub fn instructions() -> Vec<Insn> {
         stmt(LD_W_ABS, OFF_NR),
         jump(JGE_K, X32_BIT, 0, 1),
         stmt(RET_K, errno(EPERM)),
-        // [6-11] socket: AF_UNIX and AF_VSOCK refused (rpctl: AF_UNIX only)
+        // [6-11] socket: AF_UNIX and AF_VSOCK refused
         jump(JEQ_K, NR_SOCKET, 0, 5),
         stmt(LD_W_ABS, OFF_ARG0),
         jump(JEQ_K, AF_UNIX, 1, 0),

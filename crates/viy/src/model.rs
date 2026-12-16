@@ -1,4 +1,4 @@
-//! `viy model list|show|use|add`: the model profiles (rpctl's `cmd_model`).
+//! `viy model list|show|use|add`: the model profiles.
 
 use std::io::Write;
 

@@ -1,16 +1,15 @@
-//! The explore workflow (rpctl workflows.py `ExploreRunner`, `Helper`):
-//! work the chat hands to helpers that run side by side on the GPU.
+//! The explore workflow: work the chat hands to helpers that run side by side
+//! on the GPU.
 //!
 //! The pod is rented by the hour, so requests that run side by side cost
-//! nothing extra, and each keeps its own speed (rpctl kb f074). The main
-//! model asks 1-EXPLORE_MAX_TASKS independent questions about the
-//! workspace; each goes to a helper with a fresh context and read-only
-//! tools (read_file, list_dir, and run_shell in a sandbox where the
-//! workspace is mounted read-only, with no network). Each ends with a short
-//! report citing file:line, and only the reports reach the main chat, so it
-//! fills up more slowly. Every helper is traced: its rounds and calls go to
-//! the chat's trace, its whole transcript beside it, and failures, loops
-//! and empty reports raise alarms.
+//! nothing extra, and each keeps its own speed. The main model asks
+//! 1-EXPLORE_MAX_TASKS independent questions about the workspace; each goes to
+//! a helper with a fresh context and read-only tools (read_file, list_dir, and
+//! run_shell in a sandbox where the workspace is mounted read-only, with no
+//! network). Each ends with a short report citing file:line, and only the
+//! reports reach the main chat, so it fills up more slowly. Every helper is
+//! traced: its rounds and calls go to the chat's trace, its whole transcript
+//! beside it, and failures, loops and empty reports raise alarms.
 //!
 //! Helpers are futures joined in order, at most EXPLORE_PARALLEL at a time
 //! (one at a time while a background summary runs); a turn interrupted
@@ -109,8 +108,8 @@ struct Shared {
     settings: Settings,
     files: FileTools,
     host: sandbox::Host,
-    /// The model's own repository once the chat has it, read-only like
-    /// the rest (rp's `getattr(c, "_sbgit", None)`).
+    /// The model's own repository once the chat has it, read-only like the
+    /// rest.
     git_dir: Option<std::path::PathBuf>,
     shell_ok: bool,
     touch: crate::chat::Touch,
@@ -382,7 +381,7 @@ impl Helper<'_> {
         cut
     }
 
-    /// The helper's status and report (rp's `Helper.run`).
+    /// The helper's status and report.
     async fn run(&mut self) -> Result<(&'static str, String), String> {
         let s = self.shared;
         let ceiling = s.ceiling;
@@ -555,7 +554,7 @@ fn tasks_of(args: &Map<String, Value>, max: usize) -> Result<(Vec<Task>, usize),
 }
 
 impl Chat {
-    /// Whether bubblewrap works here, probed once (rp's `_sandbox_ok`).
+    /// Whether bubblewrap works here, probed once.
     async fn sandbox_ok(&mut self) -> bool {
         if self.sandbox_check.is_none() {
             self.sandbox_check = Some(sandbox::available(&self.sandbox_host()).await);
@@ -563,8 +562,8 @@ impl Chat {
         matches!(self.sandbox_check, Some(Ok(())))
     }
 
-    /// One explore call (rp's `ExploreRunner.run`): the tasks fanned out
-    /// to helpers, their reports collected.
+    /// One explore call: the tasks fanned out to helpers, their reports
+    /// collected.
     pub(crate) async fn run_explore(&mut self, ctx: &TurnContext, raw: &str) -> Value {
         let args = match super::tools::parse_args(raw) {
             Ok(a) => a,
@@ -579,7 +578,7 @@ impl Chat {
         let mut parallel = es.parallel;
         if self.background_running() {
             // A background compaction holds much of a long history in the KV
-            // cache (rpctl kb f051); helpers on top would make vLLM preempt.
+            // cache; helpers on top would make vLLM preempt.
             parallel = 1;
         }
         let turn_n = self.turn_n;

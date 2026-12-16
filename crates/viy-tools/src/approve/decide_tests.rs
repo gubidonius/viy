@@ -11,11 +11,11 @@ use super::*;
 use crate::modes;
 use crate::modes::Mode;
 
-/// A hearing that answers as the chat would for one table row: the mode
-/// answers the kinds it says yes to (the engine's rule, only with a
-/// terminal), the user's scripted answers the rest, one letter per question,
-/// the last repeated, `-` for no terminal (every question no); it records
-/// what was said, asked and reviewed as rp's steps, and the rules saved.
+/// A hearing that answers as the chat would for one table row: the mode answers
+/// the kinds it says yes to (the engine's rule, only with a terminal), the
+/// user's scripted answers the rest, one letter per question, the last
+/// repeated, `-` for no terminal (every question no); it records what was said,
+/// asked and reviewed, step by step, and the rules saved.
 struct Script {
     mode: &'static Mode,
     answers: Vec<char>,
@@ -60,7 +60,7 @@ impl Hearing for Script {
         let (answer, shown) = if attended && self.mode.answers_question(&question) {
             (Answer::Yes, "auto")
         } else {
-            // rp's `_confirm`: "a" is always only when offered.
+            // "a" is always only when offered.
             match (letter, always) {
                 ('y', _) => (Answer::Yes, "y"),
                 ('a', true) => (Answer::Always, "always"),
@@ -109,10 +109,10 @@ fn verdict(name: &str) -> Verdict {
     }
 }
 
-/// `viy up` with the network: viy is in NET_ALWAYS_ASK (kb d014, flags
-/// F49), rpctl reviews it. viy must never run where rpctl does not, refuses
-/// with rpctl's refusal where rpctl refuses, reviews where rpctl reviews,
-/// never offers or saves "always" for viy, and says why it asks.
+/// `viy up` with the network: viy is in NET_ALWAYS_ASK (kb d014, flags F49),
+/// the recording reviews it. viy must never run where the recording does not,
+/// refuses with the recorded refusal where the recording refuses, reviews where
+/// it reviews, never offers or saves "always" for viy, and says why it asks.
 fn viy_is_stricter(script: &Script, go: bool, payload: &Value, want: &Value, at: &str) {
     let steps = &script.steps;
     if want["go"] == false {
@@ -145,10 +145,11 @@ fn viy_is_stricter(script: &Script, go: bool, payload: &Value, want: &Value, at:
 
 /// A network command under taint that can reach a host nobody trusted (kb
 /// d196): viy says why no mode answers it, once; apart from that line its
-/// run is rpctl's step for step, except that the network question's answer
-/// is the user's where rpctl's mode said yes. So viy never runs what rpctl
-/// refuses, drops no question, reviews where rpctl reviews and saves what
-/// rpctl saves.
+/// d196): viy says why no mode answers it, once; apart from that line its run
+/// is the recording's step for step, except that the network question's answer
+/// is the user's where the recorded mode said yes. So viy never runs what the
+/// recording refuses, drops no question, reviews where it reviews and saves
+/// what it saves.
 fn waits_under_taint(
     script: &mut Script,
     reach: &str,
@@ -195,11 +196,10 @@ fn waits_under_taint(
 /// The approval decision table's runs that [`waits_under_taint`] checks.
 const WAITS: usize = 420;
 
-/// The approval decision table (implementation plan 2.3): every run rpctl
-/// recorded, replayed through viy's decision with the same inputs, gives
-/// the same lines, reviewer calls, questions, answers, decision, refusal and
-/// saved rules; the runs of `viy up` with the network are checked as
-/// stricter.
+/// The approval decision table (implementation plan 2.3): every recorded run,
+/// replayed through viy's decision with the same inputs, gives the same lines,
+/// reviewer calls, questions, answers, decision, refusal and saved rules; the
+/// runs of `viy up` with the network are checked as stricter.
 #[tokio::test]
 async fn the_decision_table_replays_clean() {
     let fixture = viy_testkit::fixtures::load("approve/decisions").unwrap();
@@ -226,7 +226,7 @@ async fn the_decision_table_replays_clean() {
             rules_path: "{RULES}",
         };
         let d196 = facts.needs_network && facts.web_taint.is_some() && !reach.is_empty();
-        // rpctl's auto-yes is viy's auto (kb d200).
+        // The recorded auto-yes is viy's auto (kb d200).
         let mode = modes::get(&case["mode"].as_str().unwrap().replace("auto-yes", "auto")).unwrap();
         for (key, index) in case["by"].as_object().unwrap() {
             let (v, answers) = key.split_once('/').unwrap();
@@ -294,8 +294,8 @@ async fn always_reads_the_rules_again_and_reports_a_failed_save() {
     assert_eq!(last["say"], "  could not save net-allow npm i: disk full");
 }
 
-// rpctl test_modes.py ConfirmTests that need `_approve_auto`, ported
-// through the decision; the engine's own answering is engine_tests.rs's.
+// Mode confirmations that need the decision; the engine's own answering is
+// engine_tests.rs's.
 
 fn script(mode: &str, answer: &'static str) -> Script {
     Script::new(modes::get(mode).unwrap(), answer, verdict("low"), &[])
@@ -345,8 +345,6 @@ async fn network_with_internet_text_in_normal_asks() {
     assert_eq!(answered(&s), ["n"]);
 }
 
-/// rpctl test_netaccess.py
-/// test_network_commands_under_taint_ask_and_skip_the_reviewer.
 #[tokio::test]
 async fn network_commands_under_taint_ask_and_skip_the_reviewer() {
     let rules = vec![vec!["pip".to_string(), "install".to_string()]];

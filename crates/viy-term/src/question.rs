@@ -1,29 +1,26 @@
 //! Question boxes (ui-plan 6, flag F37): every question the engine asks is
 //! a box above the input, oldest first, the rest waiting behind it.
 //!
-//! Type-ahead never answers. A box takes a key only while it is drawn
-//! whole, reason and all, and once [`GUARD`] has passed since it was and
-//! since the last key that went to the input box: keys typed before it
-//! appeared, in the first 300 ms, or while the user is still typing go to
-//! the input box, and each one starts the guard again, so a message being
-//! typed when a box comes up cannot answer it, however long it is. A box
-//! cut short by a resize or a growing draft stops taking keys, and starts
-//! its guard again once it is whole. Then `y`, `n`, `a` (when "always" is
-//! offered) answer, and Enter alone takes the default, which is no except
-//! where rp's is yes (`[Y/n]`), but only with the input box empty: with a
-//! draft, Enter sends the draft. Shift+Tab at the box asks for the next
-//! mode naming the question, which only the new mode may answer (rp's
-//! `_shift_tab`). Ctrl-C at a box that takes keys answers no, as rp's
-//! `_confirm` takes a Ctrl-C; the turn goes on, and a second Ctrl-C stops
-//! it (F13: rpctl's Ctrl-C table).
+//! Type-ahead never answers. A box takes a key only while it is drawn whole,
+//! reason and all, and once [`GUARD`] has passed since it was and since the
+//! last key that went to the input box: keys typed before it appeared, in the
+//! first 300 ms, or while the user is still typing go to the input box, and
+//! each one starts the guard again, so a message being typed when a box comes
+//! up cannot answer it, however long it is. A box cut short by a resize or a
+//! growing draft stops taking keys, and starts its guard again once it is
+//! whole. Then `y`, `n`, `a` (when "always" is offered) answer, and Enter alone
+//! takes the default, which is no except where it is yes (`[Y/n]`), but only
+//! with the input box empty: with a draft, Enter sends the draft. Shift+Tab at
+//! the box asks for the next mode naming the question, which only the new mode
+//! may answer. Ctrl-C at a box that takes keys answers no; the turn goes on,
+//! and a second Ctrl-C stops it (F13).
 //!
-//! A pick (rp's numbered lists: `/rewind`, `/resume`) lists its options
-//! with one chosen, the default at first, marked `›` and reversed: Up,
-//! Down, Home, End and a digit choose, Enter picks the one chosen, `q` or
-//! Esc picks none, with the same guard, except that Up and Down choose
-//! from the moment the box is drawn whole while the input box is empty
-//! (choosing answers nothing), each one in the guard starting it again
-//! (kb d136).
+//! A pick (numbered lists: `/rewind`, `/resume`) lists its options with one
+//! chosen, the default at first, marked `›` and reversed: Up, Down, Home, End
+//! and a digit choose, Enter picks the one chosen, `q` or Esc picks none, with
+//! the same guard, except that Up and Down choose from the moment the box is
+//! drawn whole while the input box is empty (choosing answers nothing), each
+//! one in the guard starting it again (kb d136).
 //!
 //! A secret (the tok PIN for the model's git repository) takes hidden
 //! text: nothing typed is shown, not even how much. While it is the front
@@ -427,9 +424,9 @@ impl QuestionBox {
     }
 
     /// What the transcript keeps once the box is gone: the reason and the
-    /// question as rp leaves them on screen, with the answer after it, or
-    /// nothing after it when nobody answered.
-    /// The question as the mode answered it: `y (auto)` after it.
+    /// question as left on screen, with the answer after it, or nothing after
+    /// it when nobody answered. The question as the mode answered it: `y
+    /// (auto)` after it.
     pub fn cell_by(&self, answer: Answer, mode: &str) -> Cell {
         self.cell_with(Some(answer), Some(mode))
     }
@@ -472,8 +469,7 @@ impl QuestionBox {
     }
 }
 
-/// What the box is titled with, by the question's kind (rpctl
-/// `modes.KINDS`).
+/// What the box is titled with, by the question's kind.
 pub fn kind_label(kind: Option<QuestionKind>) -> &'static str {
     match kind {
         Some(QuestionKind::Destructive) => "destructive command",
@@ -488,7 +484,7 @@ pub fn kind_label(kind: Option<QuestionKind>) -> &'static str {
     }
 }
 
-/// What a typed answer shows as: rp's `y`, `n`, `a`, a pick's number.
+/// What a typed answer shows as: `y`, `n`, `a`, a pick's number.
 pub fn answer_word(answer: Answer) -> String {
     match answer {
         Answer::Yes => "y".into(),
@@ -500,7 +496,7 @@ pub fn answer_word(answer: Answer) -> String {
     }
 }
 
-/// The question as rp asks it: the prompt and its choices, in yellow.
+/// The question as asked: the prompt and its choices, in yellow.
 fn prompt_spans(question: &Question) -> Vec<Span<'static>> {
     vec![Span::styled(
         format!("{} {}", question.prompt, question.hint()),

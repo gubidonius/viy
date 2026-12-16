@@ -1,5 +1,4 @@
-//! Doctrines: the user's own rules for the network reviewer, new in viy
-//! (kb d013; rpctl has none, kb f017).
+//! Doctrines: the user's own rules for the network reviewer (kb d013).
 //!
 //! Every `*.md` file in four folders, in this order: `~/.config/viy/doctrines/`,
 //! `~/.config/rpctl/doctrines/`, `<project>/.viy/doctrines/`,
@@ -10,14 +9,13 @@
 //! into its `# Security Policy` section
 //! (prompts/templates/guardian/policy_template.md).
 //!
-//! A doctrine can only make a review stricter, and that is the code's
-//! doing, not the prompt's: the command is reviewed as rpctl reviews it,
-//! then again with the doctrines, and the higher rating holds
+//! A doctrine can only make a review stricter, and that is the code's doing,
+//! not the prompt's: the command is reviewed as it always is, then again with
+//! the doctrines, and the higher rating holds
 //! (`approve::review_with_doctrines`). A project's doctrines may come with a
-//! repository someone else wrote; at worst they make the reviewer ask more
-//! (kb d109). The model cannot write one: `.viy/` and `.rpctl/` are
-//! protected and quarantined, and the sandbox does not show the home
-//! folder.
+//! repository someone else wrote; at worst they make the reviewer ask more (kb
+//! d109). The model cannot write one: `.viy/` and `.rpctl/` are protected and
+//! quarantined, and the sandbox does not show the home folder.
 //!
 //! What is not read, each named by `/doctrines`: symbolic links (a
 //! project's doctrines folder, the `.viy` or `.rpctl` holding it, or any
@@ -67,8 +65,8 @@ pub struct Source {
     pub project: bool,
 }
 
-/// The four folders, in reading order: global before project, viy's
-/// before rpctl's. Global ones are shown from `~` when under `home`.
+/// The four folders, in reading order: global before project, viy's before the
+/// old `rpctl` ones. Global ones are shown from `~` when under `home`.
 pub fn sources(viy_config: &Path, rpctl_config: &Path, project: &Path, home: &Path) -> Vec<Source> {
     let global = |config: &Path| {
         let dir = config.join(DIR);

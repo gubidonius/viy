@@ -70,8 +70,8 @@ pub struct PodRequest {
     pub env: Vec<(String, String)>,
     /// GPU types in the order wanted.
     pub gpu_types: Vec<String>,
-    /// As the config says it, sent as it is (rp sends what it reads): a
-    /// provider checks it is at least 1 before it asks for a pod.
+    /// As the config says it, sent as it is: a provider checks it is at least 1
+    /// before it asks for a pod.
     pub gpu_count: i64,
     pub region: String,
     /// The persistent volume, mounted at `/workspace`.

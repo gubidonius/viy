@@ -1,16 +1,14 @@
-//! What a request to the model carries: rpctl's `_payload` (chat.py
-//! 1032-1061), the message repairs it applies, the one-request notices, and
-//! the background title request (chat.py 2777-2822, `clean_title`).
-//! Messages are JSON objects as the server takes them, `role` and `content`
-//! first, with rp's own marks (`thought`, `reasoning`) removed where rp
-//! removes them.
+//! What a request to the model carries: the body, the message repairs it
+//! applies, the one-request notices, and the background title request. Messages
+//! are JSON objects as the server takes them, `role` and `content` first, with
+//! the chat's own marks (`thought`, `reasoning`) removed.
 
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 use viy_config::Config;
 
-/// Sent on a turn's last allowed request (rpctl kb f064, f065).
+/// Sent on a turn's last allowed request.
 pub const TOOL_BUDGET_NOTICE: &str = "[viy: tool-call budget for this turn is used up. Do not \
     call any more tools. Give your final answer now from what you already have, and say briefly \
     what you could not verify.]";
@@ -25,7 +23,7 @@ const TITLE_PROMPT: &str = "Write a title of 3 to 6 words for the conversation b
     with the title only: no quotes, no trailing punctuation, no preamble.\n\nUser: {user}\n\n\
     Assistant: {assistant}";
 
-/// How long a title may be, rpctl `sessions.TITLE_CHARS`.
+/// How long a title may be.
 pub const TITLE_CHARS: usize = 60;
 
 /// How a request offers the tools.
@@ -66,8 +64,8 @@ pub struct Settings {
 
 impl Settings {
     /// From TEMPERATURE, TOP_P, TOP_K, REASONING_EFFORT, MAX_TOKENS and
-    /// MAX_IMAGES_PER_PROMPT; a value that is not a number is an error, as
-    /// it ends rp's chat.
+    /// MAX_IMAGES_PER_PROMPT; a value that is not a number is an error that
+    /// ends the chat.
     pub fn from_config(cfg: &Config, model: String, is_vllm: bool) -> Result<Self, String> {
         fn number<T: std::str::FromStr>(
             cfg: &Config,

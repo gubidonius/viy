@@ -1,5 +1,4 @@
-//! Request heads: what the proxy reads from a command and what it answers
-//! (rpctl egress.py `_parse_head`, `_response`, `_origin_form`, `_safe`).
+//! Request heads: what the proxy reads from a command and what it answers.
 
 use std::sync::LazyLock;
 
@@ -47,7 +46,7 @@ pub(super) fn safe(text: &str, n: usize) -> String {
         .collect()
 }
 
-/// The proxy's answer for `status`, rpctl's words and header.
+/// The proxy's answer for `status`, its words and header.
 pub fn response(status: u16, reason: &str) -> Vec<u8> {
     let text = match status {
         400 => "Bad Request",

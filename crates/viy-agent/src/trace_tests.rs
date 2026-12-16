@@ -1,4 +1,4 @@
-//! rpctl's MonitorTests (test_workflows.py), and the tracer's files.
+//! The turn monitor, and the tracer's files.
 
 use std::sync::Arc;
 
@@ -297,10 +297,10 @@ fn files_and_rows() {
 
 // ------------------------------------------------------------------- oracle
 
-/// Generated turns through rpctl's TurnMonitor and viy's: the notes the
-/// model reads, the alarms and what they said. Spacing is ASCII and the
-/// usual Unicode: Python's `str.split` also splits at U+001C-U+001F, which
-/// Rust's does not (a command differing only there is a repeat in rp).
+/// Generated turns through the recorded turn monitor and viy's: the notes the
+/// model reads, the alarms and what they said. Spacing is ASCII and the usual
+/// Unicode: Python's `str.split` also splits at U+001C-U+001F, which Rust's
+/// does not (a command differing only there is a repeat in the recording).
 #[test]
 fn monitor_matches_rpctl() {
     use viy_testkit::fuzz::Gen;

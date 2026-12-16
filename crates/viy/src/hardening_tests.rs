@@ -9,9 +9,8 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
-/// rpctl's test_tok_planted_in_the_working_directory_is_not_run, its
-/// PATHs; that a planted program is then not found is
-/// viy-config's program_tests.rs.
+/// A tok planted in the working directory is not run: its PATHs; that a planted
+/// program is then not found is viy-config's program_tests.rs.
 #[test]
 fn only_absolute_path_entries_are_kept() {
     for (path, kept) in [

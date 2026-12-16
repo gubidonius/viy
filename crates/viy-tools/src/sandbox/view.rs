@@ -1,5 +1,5 @@
 //! What a sandboxed command sees of this machine beyond the workspace (kb
-//! d195). Two views besides rpctl's narrow one ([`super::View`]):
+//! d195). Two views besides the narrow one ([`super::View`]):
 //!
 //! - **host** (run_shell without network): the whole machine read-only,
 //!   with private places hidden. Under `$HOME` every dot-entry is hidden

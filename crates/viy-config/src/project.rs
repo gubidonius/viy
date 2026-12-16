@@ -1,8 +1,8 @@
-//! The project scope: the nearest ancestor of the working directory that
-//! holds a `.viy/` or a `.rpctl/` directory, or the working directory itself
-//! when none does (rpctl's `config.find_project`, searched as Codex's
-//! `discover_project_root`). viy writes only under `.viy/`; of `.rpctl/` it
-//! reads the project config and never writes there (kb d039).
+//! The project scope: the nearest ancestor of the working directory that holds
+//! a `.viy/` or a `.rpctl/` directory, or the working directory itself when
+//! none does (searched as Codex's `discover_project_root`). viy writes only
+//! under `.viy/`; of `.rpctl/` it reads the project config and never writes
+//! there (kb d039).
 
 use std::io;
 use std::io::Write;
@@ -53,12 +53,12 @@ impl Project {
         })
     }
 
-    /// Marks `dir` as a project (`viy init`, rpctl's `init_project`):
-    /// creates `.viy/` and, when there is none, a `.gitignore` that keeps
-    /// the input history out of version control. viy keeps no transcripts
-    /// (kb d082), so rp's `transcripts/` is neither made nor ignored.
-    /// The project is `dir` itself, not the project it may sit in. Returns
-    /// it and whether `.viy/` is new; `.rpctl/` is left alone (kb d039).
+    /// Marks `dir` as a project (`viy init`): creates `.viy/` and, when there
+    /// is none, a `.gitignore` that keeps the input history out of version
+    /// control. viy keeps no transcripts (kb d082), so rp's `transcripts/` is
+    /// neither made nor ignored. The project is `dir` itself, not the project
+    /// it may sit in. Returns it and whether `.viy/` is new; `.rpctl/` is left
+    /// alone (kb d039).
     pub fn init(dir: &Path) -> io::Result<(Self, bool)> {
         let project = Self {
             root: std::fs::canonicalize(dir)?,
@@ -69,8 +69,7 @@ impl Project {
             io::Error::new(e.kind(), format!("{}: {e}", path.display()))
         };
         if marker.exists() && !marker.is_dir() {
-            // The OS's ENOTDIR, as rp got it making its transcripts folder
-            // inside the marker.
+            // The OS's ENOTDIR, as making a folder inside the marker gets it.
             let e = io::Error::from_raw_os_error(20);
             return Err(with_path(&marker, e));
         }
@@ -97,8 +96,8 @@ impl Project {
         &self.root
     }
 
-    /// Whether the root holds a marker, read from the disk on each call as
-    /// rpctl's `has_project`: a chat that creates `.viy/` makes it true.
+    /// Whether the root holds a marker, read from the disk on each call: a chat
+    /// that creates `.viy/` makes it true.
     pub fn has_marker(&self) -> bool {
         has_marker(&self.root)
     }

@@ -1,7 +1,5 @@
 use super::*;
 
-// rpctl tests/test_secret_files.py NameTests, ported.
-
 const SECRET: [&str; 25] = [
     ".env",
     ".env.prod",
@@ -77,8 +75,7 @@ fn pub_key_is_never_secret() {
     assert_eq!(secret_name_reason("id_rsa.pub"), None);
 }
 
-/// Python's `$` matches before a final newline, so rpctl calls this one
-/// secret too.
+/// Python's `$` matches before a final newline, so this one is secret too.
 #[test]
 fn a_final_newline_keeps_a_secret_name_secret() {
     assert!(is_secret_name("secrets.json\n"));
@@ -108,8 +105,8 @@ fn the_servers_stem_pattern_is_the_local_rule() {
     }
 }
 
-// rpctl 5f2e731: a newline before the stem does not hide it (found by the
-// oracle fuzz, seed 12, 2026-07-28).
+// A newline before the stem does not hide it (found by the oracle fuzz, seed
+// 12, 2026-07-28).
 #[test]
 fn a_newline_in_the_name_does_not_hide_the_stem() {
     for n in ["\n-secrets.yaml", "a\nb_secret.json", "x\n.secrets.toml"] {

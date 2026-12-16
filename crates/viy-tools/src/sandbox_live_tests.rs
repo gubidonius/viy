@@ -1,7 +1,6 @@
-//! The sandbox run for real: bubblewrap, the seccomp filter, the launcher
-//! and the handover (rpctl's SandboxTmpTests, SandboxReadOnlyTests,
-//! SandboxMaskingTests, SandboxProxyTests; netaccess kb f010, f024-f027).
-//! Skipped where bwrap cannot run, as rpctl's are.
+//! The sandbox run for real: bubblewrap, the seccomp filter, the launcher and
+//! the handover (the workspace's tmp, read-only views, masking and the proxy).
+//! Skipped where bwrap cannot run.
 
 use std::io::Read as _;
 use std::io::Write as _;
@@ -412,7 +411,7 @@ async fn a_background_process_cannot_use_the_proxy_afterwards() {
     );
 }
 
-// rpctl's test_launcher_failure_fails_closed (netaccess kb f027).
+// A launcher that fails runs nothing (netaccess kb f027).
 #[tokio::test]
 async fn a_launcher_that_fails_runs_nothing() {
     let Some(b) = sandbox().await else { return };
@@ -526,10 +525,9 @@ fn the_chat_tmp_is_made_once_and_removed() {
     assert!(!dir.exists());
 }
 
-// rpctl's test_mounts ChatTests.test_sandboxed_commands_see_the_mount, at
-// the sandbox's level (run_shell itself is WP 4.10): a read-only drive is
-// readable but its env file is not and nothing can be written; a rw one
-// takes writes, and a .git a command makes there is found and moved out.
+// At the sandbox's level: a read-only drive is readable but its env file is not
+// and nothing can be written; a rw one takes writes, and a .git a command makes
+// there is found and moved out.
 #[tokio::test]
 async fn sandboxed_commands_see_the_mount() {
     let Some(b) = sandbox().await else { return };
@@ -575,8 +573,7 @@ async fn sandboxed_commands_see_the_mount() {
     assert!(!drive.join("docs/.git").exists());
 }
 
-// From the WP 4.7 review: Ctrl-C (the run's future dropped) still closes
-// the proxy, as rpctl's `finally`.
+// Ctrl-C (the run's future dropped) still closes the proxy.
 #[tokio::test]
 async fn a_cancelled_proxied_run_still_closes_the_proxy() {
     let Some(b) = sandbox().await else { return };
@@ -600,7 +597,7 @@ async fn a_cancelled_proxied_run_still_closes_the_proxy() {
     assert!(!b.ws.join("late").exists());
 }
 
-// rpctl's SandboxLinkTests (test_egress.py, 8258e5c and e386614; flags F52).
+// Linked .git folders (flags F52).
 
 #[tokio::test]
 async fn a_linked_git_replaced_by_a_real_one_is_new() {
@@ -770,7 +767,6 @@ fn faked(cmd: &str, up: &Upstream) -> Proxy {
     )
 }
 
-// rpctl's SandboxProxyTests.test_curl_through_the_proxy_reaches_upstream.
 #[tokio::test]
 async fn curl_through_the_proxy_reaches_upstream() {
     let Some(b) = sandbox().await else { return };
@@ -798,10 +794,10 @@ async fn curl_through_the_proxy_reaches_upstream() {
     );
 }
 
-// rpctl's SandboxProxyTests.test_host_loopback_is_unreachable_directly_and_through_the_proxy
-// (netaccess kb f024), through the proxy: the real connector, so only the
-// policy stands between the command and the host's server.
-// rebind.example.com "resolves" to 127.0.0.1.
+// Host loopback is unreachable directly and through the proxy (netaccess kb
+// f024), through the proxy: the real connector, so only the policy stands
+// between the command and the host's server. rebind.example.com "resolves" to
+// 127.0.0.1.
 #[tokio::test]
 async fn host_loopback_is_unreachable_through_the_proxy() {
     let Some(b) = sandbox().await else { return };
@@ -835,8 +831,6 @@ async fn host_loopback_is_unreachable_through_the_proxy() {
     assert_eq!(proxy.report()["reached"], serde_json::json!([]));
 }
 
-// rpctl's SandboxProxyTests.test_background_process_cannot_use_the_proxy_afterwards,
-// with curl and the real proxy.
 #[tokio::test]
 async fn a_background_curl_cannot_use_the_proxy_afterwards() {
     let Some(b) = sandbox().await else { return };

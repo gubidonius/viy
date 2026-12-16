@@ -1,6 +1,5 @@
-//! Other processes by pid, through `/proc` and signals (rpctl's
-//! `pod._cmdline`, `_pid_alive`, `_is_rp_process` and `_kill`): whether a pid
-//! is alive, whether it is rp or viy, and ending it.
+//! Other processes by pid, through `/proc` and signals: whether a pid is alive,
+//! whether it is rp or viy, and ending it.
 
 use std::path::Path;
 use std::thread;
@@ -33,10 +32,9 @@ pub fn cmdline(pid: u32) -> Vec<Vec<u8>> {
     raw.split(|&b| b == 0).map(<[u8]>::to_vec).collect()
 }
 
-/// Which tool a command line is, by rpctl's own test (`_is_rp_process`):
-/// rp or viy when an argument ends in `/rp` or `/viy`, is `rp` or `viy`, or
-/// names `rpctl`; neither otherwise. Of the two, viy when the program itself
-/// is named viy or nothing names rp.
+/// Which tool a command line is: rp or viy when an argument ends in `/rp` or
+/// `/viy`, is `rp` or `viy`, or names `rpctl`; neither otherwise. Of the two,
+/// viy when the program itself is named viy or nothing names rp.
 pub fn tool_of(argv: &[Vec<u8>]) -> Option<Tool> {
     let named = |a: &[u8], name: &[u8]| {
         a == name || (a.ends_with(name) && a[..a.len() - name.len()].ends_with(b"/"))

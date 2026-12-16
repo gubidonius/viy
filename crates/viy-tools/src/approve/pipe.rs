@@ -1,15 +1,15 @@
-//! Piping into an interpreter's stdin (rpctl approve.py,
-//! `pipes_program_into_interpreter`): `curl .. | sh` runs downloaded code,
-//! `curl .. | python3 -c "<code>"` only feeds it data. The question comes
-//! when an interpreter after a pipe takes its *program* from stdin, and
-//! anything this parser cannot follow counts as program-from-stdin.
+//! Piping into an interpreter's stdin: `curl .. | sh` runs downloaded code,
+//! `curl .. | python3 -c "<code>"` only feeds it data. The question comes `curl
+//! .. | python3 -c "<code>"` only feeds it data. The question comes when an
+//! interpreter after a pipe takes its *program* from stdin, and anything this
+//! parser cannot follow counts as program-from-stdin.
 //!
-//! A port of rpctl's hand-written parser, which is already structural: the
-//! command is split at unquoted operators, each piece into words with
-//! redirections dropped, and the interpreter's options are walked. Where a
-//! non-ASCII character decides how the words split (a digit before `>`, a
-//! word character in `NAME=`), Python and Rust may class it differently, so
-//! the command asks rather than guess (`chars`).
+//! A hand-written parser, which is structural: the command is split at unquoted
+//! operators, each piece into words with redirections dropped, and the
+//! interpreter's options are walked. Where a non-ASCII character decides how
+//! the words split (a digit before `>`, a word character in `NAME=`), Python
+//! and Rust may class it differently, so the command asks rather than guess
+//! (`chars`).
 
 use std::path::Path;
 
@@ -87,8 +87,8 @@ pub fn pipes_program_into_interpreter(cmd: &str) -> bool {
 }
 
 /// `[(after a pipe, segment text)]`, split at unquoted `|`, `||`, `&&`, `;`,
-/// `&`, `(`, `)` and newlines, or `None` when quoting is unbalanced or `$(`
-/// or a backtick appears. rpctl's `_split_shell`, which remote.py uses too.
+/// `&`, `(`, `)` and newlines, or `None` when quoting is unbalanced or `$(` or
+/// a backtick appears. The /ssh grant uses it too.
 pub fn split_shell(cmd: &str) -> Option<Vec<(bool, String)>> {
     let s: Vec<char> = cmd.chars().collect();
     let n = s.len();
@@ -167,12 +167,12 @@ pub fn split_shell(cmd: &str) -> Option<Vec<(bool, String)>> {
 
 /// Why `words` gave no words.
 enum Unread {
-    /// Expansions, input redirects or heredocs this check cannot follow:
-    /// rpctl's fallback pattern decides.
+    /// Expansions, input redirects or heredocs this check cannot follow: the
+    /// fallback pattern decides.
     Opaque,
-    /// A non-ASCII character decides how the text splits into words, and
-    /// Python and Rust may class it differently (a digit before `>`): the
-    /// command asks, as rpctl may.
+    /// A non-ASCII character decides how the text splits into words, and Python
+    /// and Rust may class it differently (a digit before `>`): the command
+    /// asks.
     Unsure,
 }
 
@@ -384,10 +384,9 @@ fn interp_reads_stdin(args: &[String], kind: &Interp, shell: bool) -> bool {
     i >= args.len() || STDIN_PATHS.contains(&args[i].as_str())
 }
 
-/// rpctl's `_PIPE_FALLBACK` for text the parser cannot follow: a `|`, then
-/// optional whitespace and `sudo `, then a shell name ending at a word
-/// boundary, or `python[digits.]`, `node`, `perl`, `ruby` followed by
-/// whitespace or the end.
+/// The fallback for text the parser cannot follow: a `|`, then optional
+/// whitespace and `sudo `, then a shell name ending at a word boundary, or
+/// `python[digits.]`, `node`, `perl`, `ruby` followed by whitespace or the end.
 fn pipe_fallback(text: &str) -> bool {
     let s: Vec<char> = text.chars().collect();
     let skip_space = |mut i: usize| {

@@ -1,7 +1,7 @@
-//! LaTeX math as plain Unicode for the terminal: rp's `markdown.latex`
-//! (flags F34). Best effort: Greek letters and symbols by name, `\frac`,
-//! roots, sub- and superscripts where every char has a Unicode form, and
-//! unknown commands lose only their backslash, so nothing is dropped.
+//! LaTeX math as plain Unicode for the terminal (flags F34). Best effort: Greek
+//! letters and symbols by name, `\frac`, roots, sub- and superscripts where
+//! every char has a Unicode form, and unknown commands lose only their
+//! backslash, so nothing is dropped.
 
 /// `\alpha`, `\Gamma`, ...
 const GREEK: &[(&str, &str)] = &[
@@ -241,8 +241,7 @@ fn convert(s: &[char]) -> String {
         match c {
             '\\' => {
                 let Some((name, end)) = command(s, i) else {
-                    // A lone backslash at the end (rp's regex finds no
-                    // command there and raises).
+                    // A lone backslash at the end.
                     out.push('\\');
                     i += 1;
                     continue;

@@ -56,8 +56,8 @@ fn reply(spec: &Value) -> Reply {
     Reply::answer(status, body)
 }
 
-/// rpctl's `approve.review` on the `approve/review` fixture: the same
-/// requests (url, key, body, timeouts) and the same verdict.
+/// The `approve/review` fixture: the recorded requests (url, key, body,
+/// timeouts) and verdicts.
 #[tokio::test]
 async fn review_sends_and_decides_as_rpctl() {
     let fixture = viy_testkit::fixtures::load("approve/review").unwrap();
@@ -67,8 +67,8 @@ async fn review_sends_and_decides_as_rpctl() {
         let ws = scratch.path().join(name);
         std::fs::create_dir(&ws).unwrap();
         build(&ws, &case["files"]);
-        // viy tries a 502-504 once more (RETRY_AFTER), rpctl does not: the
-        // same reply again for viy's second try, the same verdict expected.
+        // viy tries a 502-504 once more (RETRY_AFTER), the recording does not:
+        // the same reply again for viy's second try, the same verdict expected.
         let mut replies: Vec<&Value> = case["replies"].as_array().unwrap().iter().collect();
         let retried = replies
             .first()
@@ -139,8 +139,8 @@ async fn review_sends_and_decides_as_rpctl() {
     }
 }
 
-/// The prompts are rpctl's, byte for byte (the fixture's bodies carry them
-/// too; this names the constants).
+/// The prompts are the recorded ones, byte for byte (the fixture's bodies carry
+/// them too; this names the constants).
 #[test]
 fn prompts_are_rpctls() {
     let fixture = viy_testkit::fixtures::load("approve/review").unwrap();
@@ -159,7 +159,7 @@ fn prompts_are_rpctls() {
 }
 
 /// The doctrines' section (new in viy, kb d109) goes last in the system
-/// message, after rpctl's prompt and the private-git note, local or
+/// message, after the recorded prompt and the private-git note, local or
 /// remote; the user's message is untouched.
 #[test]
 fn a_policy_follows_rpctls_prompt() {
@@ -200,7 +200,7 @@ fn rated(risk: &str, reason: &str) -> Reply {
     ok(&json!({"risk": risk, "reason": reason}).to_string())
 }
 
-/// The review with doctrines (kb d109): rpctl's request first, the
+/// The review with doctrines (kb d109): the recorded request first, the
 /// doctrines' second, the higher rating holds, whatever the doctrine said.
 #[tokio::test]
 async fn doctrines_can_only_make_the_review_stricter() {
@@ -257,9 +257,9 @@ async fn doctrines_can_only_make_the_review_stricter() {
     assert_eq!(got, Err("the doctrines could not be read: no fence".into()));
 }
 
-// ------------------------------------------------- rpctl tests, ported
+// ------------------------------------------------- what the reviewer sees
 
-/// test_egress ChatEgressTests.test_reviewer_sees_the_network
+/// The reviewer sees the network.
 #[tokio::test]
 async fn reviewer_sees_the_network() {
     let none: Vec<String> = Vec::new();
@@ -283,7 +283,7 @@ fn system_of(http: &FakeHttp) -> String {
     body["messages"][0]["content"].as_str().unwrap().to_string()
 }
 
-/// test_sandboxgit ApproverTests.test_reviewer_hears_which_git_the_command_sees
+/// The reviewer hears which .git the command sees.
 #[tokio::test]
 async fn reviewer_hears_which_git_the_command_sees() {
     let scratch = ScratchDir::new("review-git").unwrap();
@@ -302,7 +302,7 @@ async fn reviewer_hears_which_git_the_command_sees() {
     assert!(systems[1].contains("third party"));
 }
 
-/// test_remote ReviewTests.test_server_review_describes_the_server_not_this_machine
+/// A server's review describes the server, not this machine.
 #[tokio::test]
 async fn server_review_describes_the_server_not_this_machine() {
     let scratch = ScratchDir::new("review-remote").unwrap();
@@ -323,7 +323,7 @@ async fn server_review_describes_the_server_not_this_machine() {
     assert!(!user.contains("LOCAL-FILE"));
 }
 
-/// test_features ReviewFilesTests.test_long_inline_program_is_not_a_file
+/// A long inline program is not a file.
 #[test]
 fn long_inline_program_is_not_a_file() {
     let scratch = ScratchDir::new("review-files").unwrap();
@@ -336,7 +336,7 @@ fn long_inline_program_is_not_a_file() {
     }
 }
 
-/// test_features ReviewFilesTests.test_named_script_is_still_read
+/// A named script is still read.
 #[test]
 fn named_script_is_still_read() {
     let scratch = ScratchDir::new("review-files").unwrap();
@@ -348,10 +348,9 @@ fn named_script_is_still_read() {
     );
 }
 
-/// test_features ReviewFilesTests.test_review_never_raises: rpctl patches
-/// files_for_review to raise; viy's lookup cannot panic, so the failures
-/// it can meet are what this checks: a name rpctl's lookup raises on, and
-/// a server that does not answer.
+/// The review never raises: viy's lookup cannot panic, so the failures it can
+/// meet are what this checks: a name Python's lookup raises on, and a server
+/// that does not answer.
 #[tokio::test]
 async fn review_never_raises() {
     let none: Vec<String> = Vec::new();
@@ -367,7 +366,7 @@ async fn review_never_raises() {
     assert_eq!(got, Err("reviewer unreachable (Timeout)".to_string()));
 }
 
-/// test_secret_files WalkTests.test_reviewer_never_sees_secret_file_contents
+/// The reviewer never sees a secret file's contents.
 #[test]
 fn reviewer_never_sees_secret_file_contents() {
     let scratch = ScratchDir::new("review-secret").unwrap();
@@ -385,9 +384,9 @@ fn reviewer_never_sees_secret_file_contents() {
 
 // --------------------------------------------- found by the review
 
-/// A symlink loop makes rpctl's lookup raise, so rp asks; a chain longer
-/// than 40 links is refused the same way, rather than checking a name that
-/// is still a link (it reached a key outside the workspace).
+/// A symlink loop makes Python's lookup raise, so the user is asked; a chain
+/// longer than 40 links is refused the same way, rather than checking a name
+/// that is still a link (it reached a key outside the workspace).
 #[test]
 fn loops_and_long_chains_fail_the_review() {
     let scratch = ScratchDir::new("review-links").unwrap();
@@ -412,8 +411,8 @@ fn loops_and_long_chains_fail_the_review() {
     );
 }
 
-/// A link to a file whose name is not UTF-8: viy will not guess the name
-/// rpctl would send (it carries surrogate escapes), so the review fails.
+/// A link to a file whose name is not UTF-8: viy will not guess the name Python
+/// would send (it carries surrogate escapes), so the review fails.
 #[test]
 fn a_name_that_is_not_utf8_fails_the_review() {
     use std::os::unix::ffi::OsStrExt;
@@ -465,8 +464,7 @@ fn words_split_as_python_shlex() {
     assert_eq!(posix_words("a\\"), None);
 }
 
-/// rpctl tests the server and the network for truth: an empty text is
-/// none.
+/// Both the server and the network are tested for truth: an empty text is none.
 #[tokio::test]
 async fn empty_server_and_network_count_as_none() {
     let none: Vec<String> = Vec::new();
@@ -527,8 +525,8 @@ fn verdicts() {
 
 // ------------------------------------------------------------ the oracle
 
-/// rpctl's parse_verdict, secret_name_reason and files_for_review against
-/// viy's on generated input (its answers recorded, kb d226).
+/// `parse_verdict`, `secret_name_reason` and `files_for_review` against their
+/// recorded answers on generated input (kb d226).
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -541,7 +539,7 @@ mod oracle {
     use super::super::*;
     use crate::secrets::secret_name_reason;
 
-    /// The reason rpctl would read: a string, or none.
+    /// The reason the recording would read: a string, or none.
     fn reason_is_text(text: &str) -> bool {
         let text = without_think(text);
         let (Some(a), Some(b)) = (text.find('{'), text.rfind('}')) else {
@@ -774,11 +772,11 @@ mod oracle {
 
 // ------------------------------------------------------- the scenarios
 
-/// The reviewer requests rp sent in the two reviewer scenarios
+/// The recorded reviewer requests in the two reviewer scenarios
 /// (`tests/scenarios/network-*`), rebuilt by viy from the same inputs: the
-/// user's line, the command, the network the egress policy described (an
-/// input here; the policy is WP 4.8) and the workspace. The whole turn is
-/// replayed once the tool loop exists (WP 4.10).
+/// user's line, the command, the network the egress policy described (an input
+/// here; the policy is WP 4.8) and the workspace. The whole turn is replayed
+/// once the tool loop exists (WP 4.10).
 #[tokio::test]
 async fn reviewer_requests_equal_rps_in_the_scenarios() {
     for (name, want) in [
@@ -852,8 +850,8 @@ async fn reviewer_requests_equal_rps_in_the_scenarios() {
     }
 }
 
-/// A gateway or overload error is tried once more (Strata with both slots
-/// busy answered 502 on 2026-08-13); a second one is the error rpctl gives.
+/// A gateway or overload error is tried once more (Strata with both slots busy
+/// answered 502 on 2026-08-13); a second one is the error.
 #[tokio::test(start_paused = true)]
 async fn a_502_is_tried_once_more() {
     let none: Vec<String> = Vec::new();

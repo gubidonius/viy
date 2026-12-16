@@ -33,7 +33,7 @@ fn kind_of(v: &Value) -> Option<QuestionKind> {
     serde_json::from_value(v.clone()).unwrap()
 }
 
-/// rp's result as an answer: `True`, `False`, `"always"`.
+/// The recorded result as an answer: `True`, `False`, `"always"`.
 fn rp_answer(v: &Value) -> Answer {
     match v {
         Value::Bool(true) => Answer::Yes,
@@ -117,8 +117,8 @@ fn the_question_line_is_rps() {
     }
 }
 
-/// A key the box takes answers as rp takes the same line; a key it leaves
-/// to the input box is one rp would have taken as no.
+/// A key the box takes answers as the same line typed would; a key it leaves to
+/// the input box is one that would have been taken as no.
 #[test]
 fn a_key_means_what_the_typed_line_means_to_rp() {
     let t0 = Instant::now();

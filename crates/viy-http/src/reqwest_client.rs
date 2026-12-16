@@ -1,6 +1,6 @@
 //! The system [`HttpClient`]: one reqwest client, so connections are pooled
 //! (Codex's http-client README), rustls with the system's root certificates
-//! (flags.md F23), HTTP/1.1 with title-case header names, as rp's
+//! (flags.md F23), HTTP/1.1 with title-case header names, as Python's
 //! `requests` sends them (kb d046).
 
 use crate::Body;
@@ -10,12 +10,11 @@ use crate::HttpError;
 use crate::Request;
 use crate::Response;
 
-/// How long an idle connection is kept for reuse. vLLM closes one idle for
-/// 5 s (uvicorn's keep-alive); a request sent on it just before that,
-/// through the SSH tunnel's round trip, fails with "connection closed
-/// before message completed" (measured 2026-07-26: every request after
-/// 4.9-5.0 s idle failed, none after 2 s). rp opens a connection per
-/// request, so it never meets this.
+/// How long an idle connection is kept for reuse. vLLM closes one idle for 5 s
+/// (uvicorn's keep-alive); a request sent on it just before that, through the
+/// SSH tunnel's round trip, fails with "connection closed before message
+/// completed" (measured 2026-07-26: every request after 4.9-5.0 s idle failed,
+/// none after 2 s).
 pub(crate) const POOL_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Clone, Debug)]

@@ -1,4 +1,4 @@
-//! Deletes in the sandbox's `/tmp` (rpctl approve.py `sandbox_tmp_rm`).
+//! Deletes in the sandbox's `/tmp`.
 //!
 //! Every sandboxed command gets fresh, empty tmpfs mounts at `/tmp` and
 //! `/var/tmp`, so deleting there loses nothing real. Only the simplest shape
@@ -9,10 +9,10 @@
 //! up to the delete has to be that simple: what follows cannot change where
 //! the rm ran, but it must not hold another recursive or forced rm.
 //!
-//! viy exempts no command rpctl would ask about: the "another rm" check is
-//! the union of both views (a superset of rpctl's pattern), and paths that
-//! Python's `normpath` would rewrite (`//tmp`, `/tmp/x/..`) are refused
-//! rather than normalized.
+//! viy exempts no command the recording would ask about: the "another rm" check
+//! is the union of both views (a superset of the pattern), and paths that
+//! Python's `normpath` would rewrite (`//tmp`, `/tmp/x/..`) are refused rather
+//! than normalized.
 
 use std::path::Path;
 

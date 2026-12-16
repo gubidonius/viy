@@ -1,5 +1,5 @@
-//! `viy toolbox`: the command-line tools the model keeps between chats
-//! (rp's `cmd_toolbox`; the toolbox itself is `viy_agent::toolbox`).
+//! `viy toolbox`: the command-line tools the model keeps between chats (the
+//! toolbox itself is `viy_agent::toolbox`).
 
 use std::io::BufRead;
 use std::io::Write;
@@ -80,7 +80,7 @@ pub fn cmd_toolbox(
     }
 }
 
-/// The lines, in rp's colours on a terminal: dim, yellow, red.
+/// The lines, coloured on a terminal: dim, yellow, red.
 fn say(out: &mut dyn Write, lines: &[Line], colour: bool) -> std::io::Result<()> {
     for l in lines {
         if colour {

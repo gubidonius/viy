@@ -11,14 +11,14 @@ fn yolo() -> &'static Mode {
     get("yolo").unwrap()
 }
 
-/// A name rpctl's table uses, as viy calls it: its auto-yes is viy's auto
+/// A name the recorded table uses, as viy calls it: its auto-yes is viy's auto
 /// (kb d200).
 fn renamed(rp: &str) -> String {
     rp.replace("auto-yes", "auto")
 }
 
-// rpctl tests/test_modes.py CarouselTests, ported (the chat's parts are in
-// viy-agent's engine and command tests).
+// The mode carousel (the chat's parts are in viy-agent's engine and command
+// tests).
 
 #[test]
 fn wraps_around_in_list_order() {
@@ -113,7 +113,7 @@ fn names_are_found_case_and_spaces_ignored() {
     assert_eq!(get("Auto "), Some(auto()));
     assert_eq!(get(" YOLO"), Some(yolo()));
     assert_eq!(get(" normal"), Some(DEFAULT));
-    // rpctl's name is no mode: it would start the mode CHAT_MODE=auto-yes
+    // The old name is no mode: it would start the mode CHAT_MODE=auto-yes
     // meant, or one that answers more (kb d200).
     assert_eq!(get("auto-yes"), None);
     assert_eq!(get("bogus"), None);
@@ -135,10 +135,10 @@ fn lines_and_kind_words_are_rps() {
     assert_eq!(kind_words(QuestionKind::ProtectedWrite), "protected write");
 }
 
-/// The table equals rpctl's modes.py (the `chat/modes` fixture): kinds,
-/// names, labels, blurbs, what each answers, `get` and `after`, with
-/// rpctl's auto-yes called auto and yolo viy's own (kb d200). rp's ANSI
-/// colour (yellow for auto-yes) is the UI's (viy-term's footer).
+/// The table equals the recorded one (the `chat/modes` fixture): kinds, names,
+/// labels, blurbs, what each answers, `get` and `after`, with the recorded
+/// auto-yes called auto and yolo viy's own (kb d200). The ANSI colour (yellow
+/// for auto) is the UI's (viy-term's footer).
 #[test]
 fn the_table_is_rpctls() {
     let fixture = viy_testkit::fixtures::load("chat/modes").unwrap();
@@ -182,7 +182,7 @@ fn the_table_is_rpctls() {
             pair[0]
         );
     }
-    // rp's carousel with yolo between its last mode and its first.
+    // The recorded carousel with yolo between its last mode and its first.
     for pair in case["after"].as_array().unwrap() {
         let m = get(&renamed(pair[0].as_str().unwrap())).unwrap();
         let next = renamed(pair[1].as_str().unwrap());

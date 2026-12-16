@@ -1,7 +1,6 @@
-//! rpctl's GetTests (test_netaccess.py): a local server reached only
-//! through a replaced [`Connect`], since netguard itself refuses loopback,
-//! and a resolver that gives public addresses (and a private one for
-//! `admin.*`).
+//! A local server reached only through a replaced [`Connect`], since netguard
+//! itself refuses loopback, and a resolver that gives public addresses (and a
+//! private one for `admin.*`).
 
 use std::io::Write as _;
 use std::net::IpAddr;
@@ -143,7 +142,7 @@ impl Connect for Local {
     }
 }
 
-/// rpctl's `_public`.
+/// An address that is public.
 struct Public;
 
 impl Resolver for Public {
@@ -369,9 +368,9 @@ impl Connect for ViaDirect {
     }
 }
 
-/// rpctl's ssl.SSLCertVerificationError branch: a self-signed certificate
-/// for the right name is refused, and no other address is tried. The
-/// certificate is made by openssl at run time (no key in the repository).
+/// A certificate that does not verify: a self-signed certificate for the right
+/// name is refused, and no other address is tried. The certificate is made by
+/// openssl at run time (no key in the repository).
 #[tokio::test]
 async fn a_certificate_that_does_not_verify_is_refused() {
     use rustls::pki_types::CertificateDer;
@@ -447,8 +446,8 @@ async fn a_certificate_that_does_not_verify_is_refused() {
     assert_eq!(*accepted.lock().unwrap(), 1, "no second address tried");
 }
 
-/// The connection goes to the addresses vet checked, the first three in
-/// order, and nowhere else (rpctl's `_request` over `addrs[:3]`).
+/// The connection goes to the addresses vet checked, the first three in order,
+/// and nowhere else.
 #[tokio::test]
 async fn connects_only_to_the_checked_addresses() {
     struct Four;
@@ -520,9 +519,9 @@ async fn a_real_page() {
     assert!(String::from_utf8_lossy(&r.body).contains("Example Domain"));
 }
 
-/// Characters rpctl's http.client sends as written and the http crate
-/// refuses go percent-encoded; a non-ASCII path fails before any
-/// connection, as http.client fails to encode the request line.
+/// Characters Python's http.client sends as written and the http crate refuses
+/// go percent-encoded; a non-ASCII path fails before any connection, as
+/// http.client fails to encode the request line.
 #[tokio::test]
 async fn quoted_queries_and_odd_paths() {
     let (got, seen) = fetch(
@@ -548,7 +547,7 @@ async fn quoted_queries_and_odd_paths() {
     assert!(seen.lock().unwrap().is_empty());
 }
 
-/// rpctl's `if not loc` and `accept or default`.
+/// `if not loc` and `accept or default`.
 #[tokio::test]
 async fn an_empty_location_or_accept_is_none() {
     let (got, seen) = fetch("/empty", Options::default()).await;

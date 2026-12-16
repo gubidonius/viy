@@ -1,7 +1,6 @@
-//! rpctl tests/test_sandboxgit.py RepoTests, SyncTests and ImportTests:
-//! real runs through bwrap and gocryptfs, on a vault and a repository in a
-//! scratch folder. Skipped where bwrap, gocryptfs or FUSE are missing, as
-//! rpctl's are.
+//! The repository, syncing and imports: real runs through bwrap and gocryptfs,
+//! on a vault and a repository in a scratch folder. Skipped where bwrap,
+//! gocryptfs or FUSE are missing.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -426,7 +425,7 @@ fn repo_dirs_are_named_for_the_workspace_and_its_hash() {
     let p = Places::new(Path::new("/d"), None, Path::new("/s"));
     let a = p.repo_dir(Path::new("/nonexistent/proj"));
     let name = a.file_name().unwrap().to_string_lossy().into_owned();
-    // rpctl: <name>-<sha256(path)[:12]>
+    // <name>-<sha256(path)[:12]>
     assert_eq!(name, "proj-be0a9c7890bb");
     assert_eq!(a.parent().unwrap(), p.plain);
 }

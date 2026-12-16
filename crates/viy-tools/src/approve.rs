@@ -1,6 +1,5 @@
-//! Approval policy for the model's shell commands (rpctl's `approve.py`:
-//! the parsers, the policy and the network reviewer; quarantine comes with
-//! the sandbox).
+//! Approval policy for the model's shell commands: the parsers, the policy and
+//! the network reviewer; quarantine comes with the sandbox.
 //!
 //! Every command runs in the bubblewrap sandbox without asking. A question
 //! comes only when the command looks destructive to the workspace (`rm -r`,
@@ -12,13 +11,12 @@
 //! The sandbox is the security boundary. These checks are a speed bump for
 //! honest mistakes, not a defence against a model trying to get past them.
 //!
-//! Each rule is checked in two views of the command (kb d033, d090): the
-//! argv view (`argv`), Codex's structure, which sees the program and options
-//! the shell will run past quotes and wrappers; and the literal view
-//! (`literal`), the text cut into tokens as rpctl's patterns read it, which
-//! sees commands handed to another program as data. A rule matches when
-//! either view matches, so viy asks wherever rpctl asks, and in a few places
-//! more.
+//! Each rule is checked in two views of the command (kb d033, d090): the argv
+//! view (`argv`), Codex's structure, which sees the program and options the
+//! shell will run past quotes and wrappers; and the literal view (`literal`),
+//! the text cut into tokens as the regex patterns read it, which sees commands
+//! handed to another program as data. A rule matches when either view matches,
+//! so viy asks wherever the recorded patterns ask, and in a few places more.
 
 mod argv;
 pub(crate) mod chars;
@@ -126,9 +124,9 @@ pub fn net_ask_reason(cmd: &str) -> Option<&'static str> {
     net_ask(cmd, &POD_AND_VAULT)
 }
 
-/// [`net_ask_reason`] with rpctl's own names only (rp and tok, not viy):
-/// where only viy's name asks, the decision still consults the reviewer
-/// first, so a critical verdict refuses as in rpctl.
+/// [`net_ask_reason`] with the names rp and tok only, not viy: where only viy's
+/// name asks, the decision still consults the reviewer first, so a critical
+/// verdict refuses.
 pub(crate) fn rp_net_ask_reason(cmd: &str) -> Option<&'static str> {
     net_ask(cmd, &POD_AND_VAULT[..2])
 }

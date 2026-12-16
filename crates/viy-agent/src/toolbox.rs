@@ -1,12 +1,10 @@
-//! The toolbox (rpctl `toolbox.py`, rpctl kb d021): command-line tools
-//! kept between chats.
+//! The toolbox: command-line tools kept between chats.
 //!
-//! Qwen rewrites the same parsers and fetchers as inline Python in every
-//! chat (46.7 % of run_shell calls in 49 saved chats, rpctl kb f114), yet
-//! reuses a script whenever a loaded instruction file names it. The
-//! toolbox keeps such scripts and names them in the prompt: a one-line
-//! index in the system prompt, frozen for the chat so the prefix cache
-//! keeps hitting, and find_tool for the full usage.
+//! Qwen rewrites the same parsers and fetchers as inline Python in every chat
+//! (46.7 % of run_shell calls in 49 saved chats), yet reuses a script whenever
+//! a loaded instruction file names it. The toolbox keeps such scripts and names
+//! them in the prompt: a one-line index in the system prompt, frozen for the
+//! chat so the prefix cache keeps hitting, and find_tool for the full usage.
 //!
 //! A tool is a directory:
 //!
@@ -24,9 +22,9 @@
 //! and sandbox as any other.
 //!
 //! Codex's nearest counterpart, its skills (`skills/src/parser.rs`), reads
-//! SKILL.md with serde_yaml; TOOL.md keeps rpctl's YAML subset, which
-//! accepts lines YAML refuses (`summary: Build: then test`) and is the
-//! format rp's tools are written in (kb d126).
+//! SKILL.md with serde_yaml; TOOL.md keeps its own YAML subset, which accepts
+//! lines YAML refuses (`summary: Build: then test`) and is the format the kept
+//! tools are written in (kb d126).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -55,7 +53,7 @@ pub const FIND_LIMIT: usize = 5;
 /// A line of the tool guide (SYSTEM_GUIDE=1) while the toolbox is offered.
 pub use crate::prompt::TOOLBOX_GUIDE;
 
-/// The find_tool tool (rp's `FIND_TOOL`).
+/// The find_tool tool.
 pub fn find_tool() -> Value {
     json!({
         "type": "function",
@@ -181,7 +179,7 @@ impl Tool {
         self.problems.is_empty()
     }
 
-    /// The field, or `None` when missing or empty (rp's `get`).
+    /// The field, or `None` when missing or empty.
     fn field(&self, key: &str) -> Option<&Field> {
         self.meta.get(key).filter(|f| !f.is_empty())
     }
@@ -237,9 +235,9 @@ fn inline_list(v: &str) -> Vec<String> {
         .collect()
 }
 
-/// `(meta, body)` from a TOOL.md (rp's `parse_manifest`). The frontmatter
-/// is a small YAML subset: `key: value`, `key: [a, b]`, and `key:`
-/// followed by `  - item` lines. An error when there is no frontmatter.
+/// `(meta, body)` from a TOOL.md. The frontmatter is a small YAML subset: `key:
+/// value`, `key: [a, b]`, and `key:` followed by ` - item` lines. An error when
+/// there is no frontmatter.
 pub fn parse_manifest(text: &str) -> Result<(Meta, String), String> {
     let lines: Vec<&str> = text.lines().collect();
     if lines.first().is_none_or(|l| l.trim() != "---") {
@@ -882,8 +880,8 @@ pub fn label(t: &Tool) -> String {
     )
 }
 
-/// One line the toolbox commands say, with its level (rp's colours: dim
-/// and cyan are Info, yellow Warn, red Error).
+/// One line the toolbox commands say, with its level (dim and cyan are Info,
+/// yellow Warn, red Error).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub level: NoticeLevel,

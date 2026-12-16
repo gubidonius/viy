@@ -1,6 +1,6 @@
-//! The footer (ui-plan 3): the statuses rp prints now and then, kept on
-//! one line under the input. Each item is there only when it has something
-//! to say, so an idle chat with no pod shows little:
+//! The footer (ui-plan 3): the chat's statuses, kept on one line under the
+//! input. Each item is there only when it has something to say, so an idle chat
+//! with no pod shows little:
 //!
 //! ```text
 //! ⏵⏵ auto │ effort medium │ ctx 41% 107K/262K │ A100 1.79$/h │ idle 52m │ tunnel ok
@@ -22,9 +22,9 @@
 //! items go first, as in Codex's footer: what you must act on (questions
 //! waiting, rows below, messages queued, an `auto` or `yolo` mode) stays longest.
 //!
-//! The context gauge takes rp's prompt colours: yellow from 60% of the
-//! budget, red from the auto-compact point. The idle countdown turns yellow
-//! when rp's reaper would warn (10 minutes before it takes the pod down).
+//! The context gauge turns yellow from 60% of the budget, red from the
+//! auto-compact point. The idle countdown turns yellow when the reaper would
+//! warn (10 minutes before it takes the pod down).
 
 use std::time::Duration;
 
@@ -44,10 +44,9 @@ use crate::wrap::text_width;
 
 /// Between two items.
 const SEPARATOR: &str = " │ ";
-/// rp's reaper warns this long before it takes an idle pod down
-/// (`idle.WARN_BEFORE_S`).
+/// The reaper warns this long before it takes an idle pod down.
 const REAP_WARNING: Duration = Duration::from_secs(10 * 60);
-/// rp's prompt shows its gauge from here (`chat._prompt`).
+/// The gauge shows from here.
 const GAUGE_WARNING: f64 = 0.6;
 
 /// What the engine has said, as the footer shows it.
@@ -63,8 +62,7 @@ pub struct Status {
     pub pod: Option<(PodStatusEvent, Instant)>,
     /// Background work running, in the order it began.
     pub background: Vec<(BackgroundTask, Option<String>)>,
-    /// The chat's name: its title, else its first message (rp's
-    /// `_tab_label`).
+    /// The chat's name: its title, else its first message.
     pub title: Option<String>,
 }
 
@@ -223,8 +221,8 @@ impl Status {
             None => {}
         }
         if let Some((name, label)) = self.mode.as_ref().filter(|(_, l)| !l.is_empty()) {
-            // rp's prompt label: none for the normal mode. yolo, which
-            // answers every question, is red (kb d200).
+            // The mode's label: none for the normal mode. yolo, which answers
+            // every question, is red (kb d200).
             let style = if name == "yolo" {
                 Style::new().red().bold()
             } else {
@@ -334,7 +332,7 @@ fn dim() -> Style {
     Style::new().dim()
 }
 
-/// `ctx 41% 107K/262K`, coloured as rp's prompt gauge.
+/// `ctx 41% 107K/262K`, coloured by how full it is.
 fn gauge(c: &TokenCountEvent) -> Option<Item> {
     if c.budget == 0 {
         return None;

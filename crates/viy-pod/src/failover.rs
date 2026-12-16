@@ -1,31 +1,28 @@
-//! Creating the pod: rpctl pod.py's `_create_pod` with its `attempt` and
-//! `_ask`, and regions.py's `failover` and `_grab`.
+//! Creating the pod, with region failover.
 //!
-//! The success path is the single create request it always was. It asks
-//! for GPU_PREFERRED's types only (the A100s); when DATA_CENTER_ID has none
-//! free, the user is asked whether to try the backup volume for them. When
-//! the backup has none either, or there is no backup yet, RunPod's stock is
-//! sampled and the user asked whether to move the backup to the regions
-//! that showed a preferred type free. Declined, or nowhere free, the other
-//! types are asked for in DATA_CENTER_ID and then in the backup's region,
-//! the cheapest first as GPU_TYPE_IDS orders them; and when no region
-//! showed a preferred type, the move is offered once more for the regions
-//! that showed any of our types (kb d138, d147). With no GPU_PREFERRED,
-//! as rpctl: each region gets one request for every type, and the move
-//! goes to the regions that showed any type free, the cheapest type
-//! first. On yes each of
-//! them gets a new volume and a pod request, refusals are retried for
-//! FAILOVER_RETRY_MIN (the primary and the old backup too), and the first
-//! region to take the pod wins. Volumes no pod used are deleted at once,
-//! also on Ctrl-C; the old backup only once `viy up` serves on the new one
-//! (`regions::retire_replaced`).
+//! The success path is the single create request it always was. It asks for
+//! GPU_PREFERRED's types only (the A100s); when DATA_CENTER_ID has none free,
+//! the user is asked whether to try the backup volume for them. When the backup
+//! has none either, or there is no backup yet, RunPod's stock is sampled and
+//! the user asked whether to move the backup to the regions that showed a
+//! preferred type free. Declined, or nowhere free, the other types are asked
+//! for in DATA_CENTER_ID and then in the backup's region, the cheapest first as
+//! GPU_TYPE_IDS orders them; and when no region showed a preferred type, the
+//! move is offered once more for the regions that showed any of our types (kb
+//! d138, d147). With no GPU_PREFERRED: each region gets one request for every
+//! type, and the move goes to the regions that showed any type free, the
+//! cheapest type first. On yes each of them gets a new volume and a pod
+//! request, refusals are retried for FAILOVER_RETRY_MIN (the primary and the
+//! old backup too), and the first region to take the pod wins. Volumes no pod
+//! used are deleted at once, also on Ctrl-C; the old backup only once `viy up`
+//! serves on the new one (`regions::retire_replaced`).
 //!
 //! Questions go to an [`Asker`]; with nobody to ask, the backup is tried
 //! and nothing is made or deleted.
 //!
-//! `viy up --backup` ([`Creation::run_on_backup`]) starts at the backup
-//! step, FAILOVER or not: the backup is tried without a question, and
-//! DATA_CENTER_ID is never asked, for any type, nor retried (rpctl kb d035).
+//! `viy up --backup` ([`Creation::run_on_backup`]) starts at the backup step,
+//! FAILOVER or not: the backup is tried without a question, and DATA_CENTER_ID
+//! is never asked, for any type, nor retried.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -331,9 +328,9 @@ impl<'a> Creation<'a> {
         self.fail(message, capacity)
     }
 
-    /// `viy up --backup`: failover from its backup step, DATA_CENTER_ID
-    /// never asked (rpctl `_create_pod` with `backup`). The region it ran
-    /// in is the boot's only; the next `viy up` starts from the primary.
+    /// `viy up --backup`: failover from its backup step, DATA_CENTER_ID never
+    /// asked. The region it ran in is the boot's only; the next `viy up` starts
+    /// from the primary.
     pub async fn run_on_backup(mut self) -> Result<Created, CommandError> {
         self.requested = true;
         // Only the region, volume and GPU types differ between requests.
@@ -612,13 +609,13 @@ impl<'a> Creation<'a> {
         }
     }
 
-    /// regions.py's `failover`: called once DATA_CENTER_ID refused the
-    /// pod for lack of capacity. With GPU_PREFERRED that request asked for
-    /// its types only: the backup is asked for them next, then the backup
-    /// is offered a move to a region RunPod shows one of them free in, and
-    /// only then are DATA_CENTER_ID and the backup asked for the others
-    /// (kb d147). Without GPU_PREFERRED, as rpctl: the backup, then a move
-    /// to where any of our types is free.
+    /// Region failover: called once DATA_CENTER_ID refused the pod for lack of
+    /// capacity. With GPU_PREFERRED that request asked for its types only: the
+    /// backup is asked for them next, then the backup is offered a move to a
+    /// region RunPod shows one of them free in, and only then are
+    /// DATA_CENTER_ID and the backup asked for the others (kb d147). Without
+    /// GPU_PREFERRED: the backup, then a move to where any of our types is
+    /// free.
     async fn failover(&mut self, primary_volume: &str) -> Result<Won, Stop> {
         let (paths, time) = (self.env.paths, self.env.time);
         let primary = self.primary.clone();
@@ -840,12 +837,11 @@ impl<'a> Creation<'a> {
         won.map(Some)
     }
 
-    /// regions.py's `_grab`: the first region that accepts the pod wins,
-    /// each candidate on a new volume of its own, and from the second
-    /// round on also the primary and the old backup, which need no new
-    /// volume and boot warm. Stock flickers, so refusals are retried every
-    /// [`RETRY_GAP_S`] until `minutes` run out. Every request asks for
-    /// `ask`'s types.
+    /// Grabbing a region: the first region that accepts the pod wins, each
+    /// candidate on a new volume of its own, and from the second round on also
+    /// the primary and the old backup, which need no new volume and boot warm.
+    /// Stock flickers, so refusals are retried every [`RETRY_GAP_S`] until
+    /// `minutes` run out. Every request asks for `ask`'s types.
     async fn grab(
         &mut self,
         offered: &[String],
@@ -855,8 +851,8 @@ impl<'a> Creation<'a> {
         ask: Ask,
     ) -> Result<Won, Stop> {
         let paths = self.env.paths;
-        // A candidate whose region RunPod's pod API does not take is
-        // dropped from here (rpctl 1d7eead).
+        // A candidate whose region RunPod's pod API does not take is dropped
+        // from here.
         let mut candidates: Vec<String> = offered.to_vec();
         let mut warm: Vec<(String, String, &str)> = Vec::new();
         if !primary_volume.is_empty() {

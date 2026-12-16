@@ -1,8 +1,7 @@
-//! rpctl's ConnectTests, PlainHttpTests and LimitTests (test_egress.py;
-//! netaccess threats T4, T6, T9). No internet: the resolver and the
-//! connector are faked, and upstream is a local server. The tests talk to
-//! the proxy over plain sockets, as rpctl's; the proxy runs on a runtime of
-//! its own.
+//! Connects, plain HTTP and limits (netaccess threats T4, T6, T9). No
+//! internet: the resolver and the connector are faked, and upstream is a local
+//! server. The tests talk to the proxy over plain sockets; the proxy runs on a
+//! runtime of its own.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -624,11 +623,9 @@ fn megabytes_are_rounded_as_rp_prints_them() {
 
 // ------------------------------------------------------------------- oracle
 
-/// The whole of a connection, viy against rpctl's `Proxy._handle` (the
-/// oracle's `egress.handle`): what the command reads, what upstream reads,
-/// the lookups, the connections, the report and the printed lines, for
-/// generated request heads and commands
-/// (its answers recorded, kb d226).
+/// The whole of a connection, viy against the recorded handler: what the
+/// command reads, what upstream reads, the lookups, the connections, the report
+/// and the printed lines, for generated request heads and commands (kb d226).
 #[test]
 fn requests_match_rpctl() {
     use viy_testkit::fuzz::Gen;
@@ -742,7 +739,7 @@ fn requests_match_rpctl() {
         let Outcome::Returned(want) = want else {
             panic!("{at}: {want:?}")
         };
-        // rpctl's refusals name it; viy's name viy (flags F21, kb d131)
+        // The recorded refusals name it; viy's name viy (flags F21, kb d131)
         let want = viy_testkit::rp_names::answer_to_viy(&want);
         let got = viy_handle(&head, command, &answers);
         assert_eq!(got, want, "{at}");

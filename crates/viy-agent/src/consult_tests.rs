@@ -1,7 +1,7 @@
-//! rpctl tests/test_consult.py, against a fake `claude` that plays one
-//! scenario and records its argv, stdin, working folder and the CLAUDE.md
-//! switch. Each test bakes its scenario and log path into its own script,
-//! so tests running side by side share no environment variable.
+//! ask_claude against a fake `claude` that plays one scenario and records its
+//! argv, stdin, working folder and the CLAUDE.md switch. Each test bakes its
+//! scenario and log path into its own script, so tests running side by side
+//! share no environment variable.
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -85,8 +85,8 @@ struct Fx {
 }
 
 impl Fx {
-    /// A chat whose claude plays `mode`; `over` on top of rpctl's test
-    /// config (approval auto).
+    /// A chat whose claude plays `mode`; `over` on top of the test config
+    /// (approval auto).
     fn new(mode: &str, over: &[(&str, &str)]) -> Self {
         let root = ScratchDir::new("consult").unwrap();
         let fake = root.path().join("claude");
@@ -407,8 +407,8 @@ async fn timeout_kills_claude() {
     assert!(t.elapsed().as_secs() < 20);
     assert_eq!(r["status"], "failed");
     assert!(r["error"].as_str().unwrap().contains("timed out"), "{r}");
-    // What the stream said before the stop is kept, as rpctl's reader
-    // keeps it: the session a follow-up resumes, and SIGTERM's code.
+    // What the stream said before the stop is kept: the session a follow-up
+    // resumes, and SIGTERM's code.
     let meta: Value = serde_json::from_str(
         &std::fs::read_to_string(f.folder(&r["consult_id"]).join("meta.json")).unwrap(),
     )
@@ -421,8 +421,8 @@ async fn timeout_kills_claude() {
     );
 }
 
-// viy's review of the port: a claude killed by a signal reports its code
-// (-N, as Python's returncode) and stderr, as rpctl does.
+// viy's review of the port: a claude killed by a signal reports its code (-N,
+// as Python's returncode) and stderr.
 #[tokio::test]
 async fn a_signal_exit_is_a_negative_code() {
     let mut f = Fx::new("killed", &[]);
@@ -467,8 +467,8 @@ async fn a_large_prompt_and_early_output_do_not_deadlock() {
     );
 }
 
-// rpctl's snapshot stays in git mode in a repository with no commits yet
-// (HEAD unresolved): ignored build output is not a change.
+// The snapshot stays in git mode in a repository with no commits yet (HEAD
+// unresolved): ignored build output is not a change.
 #[test]
 fn a_repository_without_commits_is_still_git() {
     let d = ScratchDir::new("consult-git").unwrap();
@@ -657,8 +657,8 @@ async fn old_folders_and_their_claude_sessions_go() {
     assert!(!entry.exists());
 }
 
-// New in viy's port: a turn interrupted drops the consult, and Claude's
-// process group is killed with it (rpctl kills it on KeyboardInterrupt).
+// A turn interrupted drops the consult, and Claude's process group is killed
+// with it.
 #[tokio::test]
 async fn an_interrupted_consult_kills_claude() {
     let mut f = Fx::new("sleep", &[]);
@@ -676,8 +676,8 @@ async fn an_interrupted_consult_kills_claude() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert!(gone, "claude {pid} still runs");
-    // and the run is recorded as cancelled, as rpctl records it, so
-    // /consult lists it and a follow-up can resume the session
+    // and the run is recorded as cancelled, so /consult lists it and a
+    // follow-up can resume the session
     let consults = f.root.path().join("consults");
     let mut meta = Value::Null;
     for _ in 0..100 {

@@ -1,15 +1,12 @@
-//! The pod commands: rpctl pod.py's `up`, `status`, `stop`, `down` and
-//! `logs`, with `ensure_volume`, `_create_pod`, `_our_pods` and `_sweep`.
-//! Each is a library call that reports as it goes ([`Report`]), so the
-//! `viy` subcommand of that name and the chat's slash command run the same
-//! code (kb d041).
+//! The pod commands: `up`, `status`, `stop`, `down` and `logs`. Each is a
+//! library call that reports as it goes ([`Report`]), so the `viy` subcommand
+//! of that name and the chat's slash command run the same code (kb d041).
 //!
-//! `up`, `stop` and `down` hold `pod.lock` as rp's do (`crate::lock`). A
-//! chat that runs `/up` in the background holds it as the chat's own pid,
-//! which `down`'s preemption skips; its `/down` therefore cancels its `/up`
-//! first (drops the future, which drops the lock) and tells [`down`] so
-//! with `cancelled_up`, which then watches as long as it does after
-//! killing another process's up.
+//! `up`, `stop` and `down` hold `pod.lock` (`crate::lock`). A chat that runs
+//! `/up` in the background holds it as the chat's own pid, which `down`'s
+//! preemption skips; its `/down` therefore cancels its `/up` first (drops the
+//! future, which drops the lock) and tells [`down`] so with `cancelled_up`,
+//! which then watches as long as it does after killing another process's up.
 
 use std::collections::HashSet;
 use std::io;
@@ -107,17 +104,16 @@ impl<'a> Env<'a> {
 /// How a pod command ended other than well.
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
-    /// rpctl's `SystemExit(message)`: the message on stderr, exit status 1.
+    /// The message on stderr, exit status 1.
     #[error("{0}")]
     Exit(String),
-    /// rpctl's `SystemExit(1)`: everything was said already.
+    /// Exit status 1: everything was said already.
     #[error("failed")]
     Failed,
     /// Ctrl-C: exit status 130.
     #[error("interrupted")]
     Interrupted,
-    /// A RunPod call failed where rpctl lets the error reach `main`: on
-    /// stderr, exit status 1.
+    /// A RunPod call failed: on stderr, exit status 1.
     #[error(transparent)]
     RunPod(#[from] RunPodError),
     /// The same through the provider seam (kb d182).
@@ -217,8 +213,7 @@ pub fn provider(env: &Env<'_>, cfg: &Config) -> Result<RunPodProvider, CommandEr
     Ok(RunPodProvider::new(connect(env, cfg)?, cfg))
 }
 
-/// Our pod as the provider has it, several of that name said as rpctl
-/// does.
+/// Our pod as the provider has it, with what to say when several have its name.
 pub(crate) async fn resolve(
     seam: &dyn Provider,
     env: &Env<'_>,
@@ -237,13 +232,12 @@ fn cfg_at<'c>(cfg: &'c Config, key: &str) -> &'c str {
 
 // ------------------------------------------------------------------ up
 
-/// `viy up`: resumes or reuses our pod, else creates one, and waits for
-/// the engine (vLLM, or Strata under ENGINE=strata) within `timeout`. A
-/// Ctrl-C ends it, as rpctl's KeyboardInterrupt does: during the wait, a
-/// booting pod's boot is recorded first,
-/// and a second Ctrl-C ends that too. With `backup` (`viy up --backup`)
-/// DATA_CENTER_ID is skipped: a new pod goes on the backup volume, and an
-/// existing one is used only if it runs there (rpctl kb d035).
+/// `viy up`: resumes or reuses our pod, else creates one, and waits for the
+/// engine (vLLM, or Strata under ENGINE=strata) within `timeout`. A Ctrl-C ends
+/// it: during the wait, a booting pod's boot is recorded first, and a second
+/// Ctrl-C ends that too. With `backup` (`viy up --backup`) DATA_CENTER_ID is
+/// skipped: a new pod goes on the backup volume, and an existing one is used
+/// only if it runs there.
 pub async fn up(
     env: &Env<'_>,
     cfg: &mut Config,
@@ -268,9 +262,9 @@ pub async fn up(
 }
 
 /// The pod pod.json tracks runs the engine it was made with: a profile on
-/// another engine (`viy model use` without `viy down`) needs its own pod,
-/// or viy would serve and record one engine as the other. A pod pod.json
-/// does not track, or tracks without an engine (rp's, vLLM's), is vLLM's.
+/// another engine (`viy model use` without `viy down`) needs its own pod, or
+/// viy would serve and record one engine as the other. A pod pod.json does not
+/// track, or tracks without an engine (an older one's), is vLLM's.
 fn check_pod_engine(env: &Env<'_>, cfg: &Config, pod_id: &str) -> Result<(), CommandError> {
     let saved = state::load(env.paths)?;
     if saved.get(key::POD_ID).and_then(Value::as_str) != Some(pod_id) {
@@ -679,8 +673,8 @@ async fn up_until(
             (key::VOLUME_ID, json!(volume_id)),
         ],
     )?;
-    // The engine the pod runs, for a later `up` under another profile;
-    // vLLM's pod.json stays as rp wrote it.
+    // The engine the pod runs, for a later `up` under another profile; vLLM's
+    // pod.json stays as it was.
     let made_with = engine::name(cfg);
     state::update(env.paths, |map| {
         if made_with == engine::EngineName::Vllm {
@@ -795,10 +789,9 @@ async fn up_until(
     Err(CommandError::Failed)
 }
 
-/// `viy up --backup` with a pod of ours already there: one on a backup
-/// volume is resumed or reused as `viy up` always does; any other is left
-/// alone, since only a new pod can go on the backup (rpctl
-/// `_check_backup_pod`).
+/// `viy up --backup` with a pod of ours already there: one on a backup volume
+/// is resumed or reused as `viy up` always does; any other is left alone, since
+/// only a new pod can go on the backup.
 pub fn check_backup_pod(env: &Env<'_>, cfg: &Config, existing: &Pod) -> Result<(), CommandError> {
     if regions::on_backup(env.paths, existing) {
         return Ok(());
@@ -869,7 +862,7 @@ pub async fn ensure_volume(
         }
         let region = cfg_at(cfg, "DATA_CENTER_ID").to_string();
         let Some(theirs) = volume.region.as_deref() else {
-            // A pod must live where its volume lives; rpctl stops here too.
+            // A pod must live where its volume lives; stop here.
             return Err(CommandError::Exit(format!(
                 "RunPod lists volume '{name}' without its data center, so there is no telling \
                  where the pod must run."
@@ -902,7 +895,7 @@ pub async fn ensure_volume(
             "NETWORK_VOLUME_SIZE_GB must be a whole number, not {size:?}"
         ))
     })?;
-    // The primary takes its region's default tier, as rp.
+    // The primary takes its region's default tier.
     let id = volumes.create(&name, size_gb, &region).await?.id;
     remember_volume(env, cfg, &id)?;
     say(report, Tone::Ok, format!("  volume id: {id}"));
@@ -1033,7 +1026,7 @@ pub async fn volume(
         )));
     };
     let print = |line: String| say(report, Tone::Plain, line);
-    // rp shows what is missing as Python's None.
+    // A missing value shows as Python's None.
     let or_none = |v: Option<String>| v.unwrap_or_else(|| "None".into());
     match action {
         VolumeAction::List => {
@@ -1149,7 +1142,7 @@ pub(crate) async fn status_of(
     };
     let gpu_name = pod.gpu_name.as_deref().unwrap_or("?");
     let count = pod.gpu_count.map_or("?".to_string(), |c| c.to_string());
-    // rp shows a missing value as Python's None.
+    // A missing value shows as Python's None.
     let or_none = |v: &Option<String>| v.clone().unwrap_or_else(|| "None".into());
     line(format!("  id:        {pod_id}"));
     line(format!("  name:      {}", or_none(&pod.name)));
@@ -1498,9 +1491,9 @@ async fn our_pods(
         .collect())
 }
 
-/// Says what a rental other than RunPod is about to wait for, in the
-/// provider's own operations, so the command is not silent meanwhile.
-/// RunPod answers at once and its lines are rp's.
+/// Says what a rental other than RunPod is about to wait for, in the provider's
+/// own operations, so the command is not silent meanwhile. RunPod answers at
+/// once.
 fn say_slow(seam: &dyn Provider, report: Reporter<'_>, what: String, takes: &str) {
     if seam.name() != "runpod" {
         say(report, Tone::Dim, format!("{what} ({takes})..."));

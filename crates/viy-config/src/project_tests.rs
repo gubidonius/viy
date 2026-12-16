@@ -41,9 +41,9 @@ fn xdg(root: &Path, case: &Value, name: &str) -> Option<OsString> {
 
 #[test]
 fn the_root_and_global_paths_match_rpctl() {
-    // rpctl's paths with its names for viy's: `rpctl` under the XDG roots
-    // becomes `viy`, `.rpctl/` in the project `.viy/`. The pod state stays
-    // at rp's paths until cutover (kb d006).
+    // The recorded paths with viy's names: `rpctl` under the XDG roots becomes
+    // `viy`, `.rpctl/` in the project `.viy/`. The pod state stays at rp's
+    // paths until cutover (kb d006).
     let fixture = fixtures::load("config/project").unwrap();
     for case in &fixture.cases {
         let name = case["name"].as_str().unwrap();
@@ -184,8 +184,7 @@ fn a_missing_start_is_an_error() {
     assert!(Project::find(&scratch.path().join("gone")).is_err());
 }
 
-/// Not in rpctl, which writes through it: a dangling `.gitignore` symlink
-/// in the marker is left alone, not followed.
+/// A dangling `.gitignore` symlink in the marker is left alone, not followed.
 #[test]
 fn init_does_not_write_through_a_gitignore_symlink() {
     let scratch = ScratchDir::new("init").unwrap();

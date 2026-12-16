@@ -1,8 +1,7 @@
-//! rpctl's ExtractTests for parts and FetchFallbackTests
-//! (test_netaccess.py), with the direct read against a local server
-//! (reached through a replaced connection, as netguard refuses loopback)
-//! and Tavily through a scripted HTTP client; the page cache; JSON and
-//! charsets.
+//! Extraction for parts and the fetch fallback, with the direct read against a
+//! local server (reached through a replaced connection, as netguard refuses
+//! loopback) and Tavily through a scripted HTTP client; the page cache; JSON
+//! and charsets.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -409,7 +408,7 @@ fn the_cache_keeps_both_urls_recent_first_for_a_while() {
     assert!(cache.get("https://d/").is_none());
 }
 
-/// `window`, `passages`, `links_in` and `_tidy` against rpctl's over
+/// `window`, `passages`, `links_in` and `_tidy` against the recording over
 /// generated text: what the model is sent of a page.
 #[test]
 fn parts_match_rpctl() {

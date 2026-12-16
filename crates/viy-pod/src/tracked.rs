@@ -1,23 +1,20 @@
-//! The tracked pod, which RunPod decides: rpctl's `resolve_pod`,
-//! `find_pod_by_name`, `_cache_pod`, `base_url`, `tunnel_only`, `local_url`
-//! and `transport_label`, and regions' `pod_volume_id`. `pod.json` only
-//! caches the id ([`crate::state`]): a cached id whose pod still lives
-//! costs one GET, and otherwise the pod named `POD_NAME` is adopted, so a
-//! pod started from the console, on another machine or by rp is found.
-//! The cache is cleared only when RunPod answers that no such pod exists;
-//! a failed call is an error, so a live pod is never forgotten because the
-//! API was unreachable (rpctl docs/architecture.md 4). Pinned by the
+//! The tracked pod, which RunPod decides. `pod.json` only caches the id
+//! ([`crate::state`]): a cached id whose pod still lives costs one GET, and
+//! otherwise the pod named `POD_NAME` is adopted, so a pod started from the
+//! console, on another machine or by rp is found. The cache is cleared only
+//! when RunPod answers that no such pod exists; a failed call is an error, so a
+//! live pod is never forgotten because the API was unreachable. Pinned by the
 //! pod/resolve fixture.
 //!
-//! The pods come through the provider seam as [`Pod`]s (WP 9.40, kb d182),
-//! and `pod.json` keeps what the seam reads: the name, the price as a
-//! number, the volume. Since `viy migrate --finish` (kb d135) `pod.json` is
-//! viy's own, so it no longer keeps RunPod's answer as rp wrote it.
+//! The pods come through the provider seam as [`Pod`]s (WP 9.40, kb d182), and
+//! `pod.json` keeps what the seam reads: the name, the price as a number, the
+//! volume. Since `viy migrate --finish` (kb d135) `pod.json` is viy's own, and
+//! it no longer keeps RunPod's raw answer.
 //!
-//! Where rpctl stops on an answer without a string `id` (a `KeyError`;
-//! RunPod always sends one), viy keeps the pod it asked for by the cached
-//! id and skips such a pod in the name search, so a malformed answer never
-//! clears the cache ([[d054-pod-answer-without-id-keeps-the-cache]]).
+//! On an answer without a string `id` (RunPod always sends one), viy keeps the
+//! pod it asked for by the cached id and skips such a pod in the name search,
+//! so a malformed answer never clears the cache
+//! ([[d054-pod-answer-without-id-keeps-the-cache]]).
 
 use std::fmt;
 use std::io;
@@ -230,10 +227,10 @@ fn reached_by_tunnel(state: &PodState, cfg: &Config) -> bool {
 /// pod; the tunnel keys describe the local ssh, not the pod, and stay.
 const CREATED_KEYS: [&str; 3] = [key::CREATED_AT, key::TUNNEL_ONLY, key::LAST_STARTUP_SECONDS];
 
-/// Remembers the pod in `pod.json`, keeping the keys it does not set,
-/// except [`CREATED_KEYS`] when it is another pod than the cached one: the
-/// old pod's `tunnel_only` would make the new one's URL and label claim a
-/// tunnel-only route it may not have (rpctl b642713).
+/// Remembers the pod in `pod.json`, keeping the keys it does not set, except
+/// [`CREATED_KEYS`] when it is another pod than the cached one: the old pod's
+/// `tunnel_only` would make the new one's URL and label claim a tunnel-only
+/// route it may not have.
 fn cache(paths: &Paths, pod: &Pod) -> io::Result<()> {
     crate::rental::observe(
         paths,

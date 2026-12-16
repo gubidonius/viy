@@ -7,7 +7,7 @@ use super::finished;
 use super::render;
 use crate::wrap::text_width;
 
-/// rpctl tests/test_markdown.py `SAMPLE`.
+/// A sample answer.
 const SAMPLE: &str = r"# Title
 
 Some **bold**, *italic*, `code`, ~~gone~~, a [link](https://x.org), $x^2$
@@ -41,9 +41,9 @@ fn lines(source: &str, width: usize) -> Vec<String> {
     render(source, width).iter().map(plain).collect()
 }
 
-/// rp's `test_chunking_does_not_change_output`, for a renderer that redraws:
-/// at every point of the stream, what has moved up into the transcript is
-/// drawn exactly as the whole answer draws it.
+/// Chunking does not change the output, for a renderer that redraws: at every
+/// point of the stream, what has moved up into the transcript is drawn exactly
+/// as the whole answer draws it.
 #[test]
 fn what_is_finished_never_changes() {
     let whole = render(SAMPLE, 80);
@@ -67,7 +67,6 @@ fn what_is_finished_never_changes() {
     assert!(moved > SAMPLE.len() / 2, "most of it moved up");
 }
 
-/// rp's `test_table_is_drawn_and_aligned`.
 #[test]
 fn the_table_is_drawn_and_aligned() {
     let lines = lines(SAMPLE, 80);
@@ -85,7 +84,6 @@ fn the_table_is_drawn_and_aligned() {
     assert!(table[3].contains("80 GB │"), "{}", table[3]);
 }
 
-/// rp's `test_inline_and_blocks`.
 #[test]
 fn inline_styles_and_blocks() {
     let out = lines(SAMPLE, 80).join("\n");
@@ -104,7 +102,6 @@ fn inline_styles_and_blocks() {
     assert!(!out.replace("2 ** 3", "").contains("**"), "{out}");
 }
 
-/// rp's `test_narrow_table_wraps_inside_width`.
 #[test]
 fn a_narrow_table_wraps_inside_the_width() {
     let source = format!("| a | b |\n|---|---|\n| short | {}|\n", "word ".repeat(30));
@@ -115,7 +112,6 @@ fn a_narrow_table_wraps_inside_the_width() {
     }
 }
 
-/// rp's `test_too_many_columns_become_records`.
 #[test]
 fn too_many_columns_become_records() {
     let head: Vec<String> = (0..12).map(|i| format!("h{i}")).collect();
@@ -194,8 +190,8 @@ fn links_images_and_autolinks() {
     assert_eq!(lines("a<br>b", 80), ["a", "b"]);
 }
 
-/// rp takes `\(...\)` and `\[...\]` as math too; CommonMark reads them as
-/// escaped brackets.
+/// `\(...\)` and `\[...\]` are math too; CommonMark reads them as escaped
+/// brackets.
 #[test]
 fn backslash_delimiters_are_math() {
     assert_eq!(

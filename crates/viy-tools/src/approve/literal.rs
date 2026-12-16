@@ -1,14 +1,14 @@
 //! The literal view of a command: its text cut into tokens at whitespace and
-//! shell punctuation, quotes and escapes ignored, which is how rpctl's
-//! patterns see it. Text the shell hands to another program as data
-//! (`bash -c '...'`, `ssh host '...'`, `xargs rm -rf`, `find -exec`) is
-//! checked here, where the argv view sees one quoted word.
+//! shell punctuation, quotes and escapes ignored, which is how the regex
+//! patterns see it. Text the shell hands to another program as data (`bash -c
+//! '...'`, `ssh host '...'`, `xargs rm -rf`, `find -exec`) is checked here,
+//! where the argv view sees one quoted word.
 //!
-//! Each rule is the token form of one rpctl pattern, with the same anchors
-//! (what may precede a name, whitespace between words, the end of the line
-//! or list), so on ASCII text it decides as rpctl does. Where Python's
-//! character classes differ from Rust's, the classes in `chars` make it
-//! match at least where rpctl matches.
+//! Each rule is the token form of one regex pattern, with the same anchors
+//! (what may precede a name, whitespace between words, the end of the line or
+//! list), so on ASCII text it decides. Where Python's character classes differ
+//! from Rust's, the classes in `chars` make it match at least where the pattern
+//! matches.
 
 use super::chars::is_ascii_word;
 use super::chars::is_broad_word;

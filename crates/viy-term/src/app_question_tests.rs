@@ -492,9 +492,9 @@ fn keys_before_the_guard_are_dropped_not_typed_into_the_draft() {
     assert_eq!(secrets(&f.ops()), [("q1".into(), Some("7".into()))]);
 }
 
-/// A box in front takes the Esc, as Codex's modals do, and a y/N/a box
-/// keeps rp's keys: Esc neither answers it nor stops the turn (Esc stops
-/// a turn only with nothing in front, kb d156).
+/// A box in front takes the Esc, as Codex's modals do, and a y/N/a box keeps
+/// its keys: Esc neither answers it nor stops the turn (Esc stops a turn only
+/// with nothing in front, kb d156).
 #[test]
 fn esc_at_a_box_neither_answers_it_nor_stops_the_turn() {
     let mut f = fixture(50, 12);

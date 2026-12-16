@@ -1,8 +1,8 @@
-//! The command line: rpctl's `build_parser`, as Codex's clap derive
-//! (codex-rs/cli/src/main.rs). Subcommands, flags, defaults, choices, exit
-//! statuses and rpctl's help strings are kept; argparse's help layout is
-//! not (flags.md F31). Long options may be abbreviated to any unique prefix,
-//! as argparse allows. Checked against `tests/fixtures/cli/flags.json`.
+//! The command line, as Codex's clap derive (codex-rs/cli/src/main.rs).
+//! Subcommands, flags, defaults, choices, exit statuses and the recorded help
+//! strings are kept; argparse's help layout is not (flags.md F31). Long options
+//! may be abbreviated to any unique prefix, as argparse allows. Checked against
+//! `tests/fixtures/cli/flags.json`.
 
 use std::ffi::OsString;
 
@@ -35,8 +35,8 @@ struct Parsed {
     command: Option<Command>,
 }
 
-/// What `viy` was asked to do. `viy` alone opens the chat, as `codex`
-/// does; rp asks for `rp chat` (kb d067).
+/// What `viy` was asked to do. `viy` alone opens the chat, as `codex` does (kb
+/// d067).
 #[derive(Debug)]
 pub struct Cli {
     pub command: Command,
@@ -277,10 +277,10 @@ pub enum DevCommand {
         /// not DEFAULTS and the fake key; the scripted responses are unused.
         #[arg(long)]
         live: bool,
-        /// Where to append every main-chat request's reply, one JSON line
-        /// each, as rpctl's bench harnesses logged them (bench/capcheck,
-        /// bench/workflows): turn, round, secs, tools, finish, usage, text,
-        /// reasoning, tool calls.
+        /// Where to append every main-chat request's reply, one JSON line each,
+        /// as the bench harnesses log them (bench/capcheck, bench/workflows):
+        /// turn, round, secs, tools, finish, usage, text, reasoning, tool
+        /// calls.
         #[arg(long)]
         rounds: Option<std::path::PathBuf>,
         /// abliteration.ai's API, without `/v1`, in place of the real one:
@@ -351,8 +351,8 @@ pub struct MigrateArgs {
     pub dry_run: bool,
 }
 
-/// `viy init`'s flags: rp's `init` has none; `--kb` and the three that
-/// need it write the knowledge base (kb d112).
+/// `viy init`'s flags: `--kb` and the three that need it write the knowledge
+/// base (kb d112).
 #[derive(Debug, Args)]
 pub struct InitArgs {
     #[arg(

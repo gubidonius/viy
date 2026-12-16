@@ -1,6 +1,4 @@
-//! The chat's side of servers lent with `/ssh` (rp's `_cmd_ssh`,
-//! `_cmd_unssh`, `_print_ssh_hosts`, `_run_remote`, `_review_remote`;
-//! [`viy_tools::remote`], rpctl kb d027, d029, d030, d031).
+//! The chat's side of servers lent with `/ssh` ([`viy_tools::remote`]).
 //!
 //! Only `/ssh`, typed by a person at the chat, adds a host; it lasts until
 //! `/unssh` or the end of the chat, is not stored in the session log, and
@@ -31,8 +29,7 @@ use crate::engine::TurnContext;
 use crate::files;
 
 impl Chat {
-    /// `/ssh` alone: what is lent and the config's hosts (rp's
-    /// `_print_ssh_hosts`).
+    /// `/ssh` alone: what is lent and the config's hosts.
     fn list_ssh_hosts(&self, ctx: &TurnContext) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "ssh", text);
         if !self.ssh_hosts.is_empty() {
@@ -85,8 +82,8 @@ impl Chat {
         );
     }
 
-    /// `/ssh [<host> [key file] [full]]`: list, or lend the model a server
-    /// (rp's `_cmd_ssh`). The only place a host is added.
+    /// `/ssh [<host> [key file] [full]]`: list, or lend the model a server. The
+    /// only place a host is added.
     pub(crate) async fn ssh_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "ssh", text);
         let (alias, key, full) = remote::parse_arg(arg);
@@ -197,7 +194,7 @@ impl Chat {
         }
     }
 
-    /// `/unssh [<host>|all]`: take lent servers back (rp's `_cmd_unssh`).
+    /// `/unssh [<host>|all]`: take lent servers back.
     pub(crate) fn unssh_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "ssh", text);
         let target = arg.trim().trim_matches(['\'', '"']);
@@ -248,11 +245,10 @@ impl Chat {
         (!self.ssh_hosts.is_empty()).then(|| remote::note(&self.ssh_hosts, &[]))
     }
 
-    /// run_shell's `ssh <host> '<command>'` for a lent server (rp's
-    /// `_run_remote`): after the reviewer and your yes the client runs ssh
-    /// itself, outside the sandbox here, with the key and options fixed at
-    /// `/ssh`; on the server the command runs in bubblewrap unless lent
-    /// with full.
+    /// run_shell's `ssh <host> '<command>'` for a lent server: after the
+    /// reviewer and your yes the client runs ssh itself, outside the sandbox
+    /// here, with the key and options fixed at `/ssh`; on the server the
+    /// command runs in bubblewrap unless lent with full.
     pub(crate) async fn run_remote(
         &mut self,
         ctx: &TurnContext,
@@ -458,14 +454,13 @@ impl Chat {
         (Value::Object(result), card)
     }
 
-    /// The reviewer's verdict on a command for a lent server, as the line
-    /// shown before the question (rp's `_review_remote`), and the refusal
-    /// for `critical`: every other verdict, a failed review included, goes
-    /// on to the y/N.
-    /// Whether every delete in `rcmd` is one git on `host` can undo (kb
-    /// d197): [`approve::recover::recover_script`] run in the server's
-    /// bubblewrap box, read-only and without network. A server without
-    /// bubblewrap, or any failure, is no.
+    /// The reviewer's verdict on a command for a lent server, as the line shown
+    /// before the question, and the refusal for `critical`: every other
+    /// verdict, a failed review included, goes on to the y/N. Whether every
+    /// delete in `rcmd` is one git on `host` can undo (kb d197):
+    /// [`approve::recover::recover_script`] run in the server's bubblewrap box,
+    /// read-only and without network. A server without bubblewrap, or any
+    /// failure, is no.
     async fn remote_recoverable(&self, host: &Host, rcmd: &str) -> bool {
         let Some(targets) = approve::recover::rm_targets(rcmd) else {
             return false;

@@ -1,7 +1,6 @@
-//! Model profiles and writing config keys back (rpctl's `config.py` from
-//! `_write_kv` to `persist`, and `ensure_vllm_api_key`). A profile bundles the model and serving keys
-//! for one model at `~/.config/viy/profiles/<name>.env`; MODEL_PROFILE in
-//! the environment or else the global file selects it, and
+//! Model profiles and writing config keys back. A profile bundles the model and
+//! serving keys for one model at `~/.config/viy/profiles/<name>.env`;
+//! MODEL_PROFILE in the environment or else the global file selects it, and
 //! [`crate::Layers`] layers it between the global and the project files.
 //!
 //! Every write replaces the file atomically, through a symlink to its
@@ -128,11 +127,11 @@ pub fn remove_key(paths: &Paths, key: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// The endpoint's bearer token, VLLM_API_KEY: viy's own, never rp's (kb
-/// d048), made once and kept in viy's secret store (kb d215). `sk-` and 32
-/// random bytes in unpadded URL-safe base64, the shape of rpctl's
-/// `secrets.token_urlsafe(32)`, from the system's random source as Codex
-/// mints its secrets.
+/// The endpoint's bearer token, VLLM_API_KEY: viy's own, never rp's (kb d048),
+/// made once and kept in viy's secret store (kb d215). `sk-` and 32 random
+/// bytes in unpadded URL-safe base64, the shape of Python's
+/// `secrets.token_urlsafe(32)`, from the system's random source as Codex mints
+/// its secrets.
 pub fn ensure_vllm_api_key(cfg: &mut Config, paths: &Paths) -> io::Result<String> {
     if let Some(key) = cfg.get("VLLM_API_KEY").filter(|k| !k.is_empty()) {
         return Ok(key.to_string());

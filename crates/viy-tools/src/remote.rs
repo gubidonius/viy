@@ -1,5 +1,5 @@
-//! Servers the user lends the model with `/ssh`: a VPS, a home server
-//! (rpctl `remote.py`, rpctl kb d027, d029, d030, d031).
+//! Servers the user lends the model with `/ssh`: a VPS, a home server (kb
+//! d129).
 //!
 //! Only the user grants this, by typing `/ssh <host>` at the prompt. There
 //! is no config key for it, nothing the model writes can add a host, and
@@ -39,7 +39,7 @@ use viy_config::program::wait_with_timeout;
 use crate::secrets;
 
 /// What starts every note from the client to the model about `/ssh`
-/// (rpctl `sessions.SSH_NOTE_PREFIX`, renamed: flag F21, kb d131).
+/// (`[rp chat: ssh: ` renamed: flag F21, kb d131).
 pub const NOTE_PREFIX: &str = "[viy chat: ssh: ";
 /// rp's, in the chats rp saved.
 pub const RP_NOTE_PREFIX: &str = "[rp chat: ssh: ";
@@ -248,12 +248,11 @@ fn py_split_with(text: &str, comments: bool) -> Option<Vec<String>> {
 }
 
 /// The tokens of Python's `shlex.shlex(text, posix=True,
-/// punctuation_chars=True)` iterated as rpctl's `match` does, with no
-/// `whitespace_split`: a word is a run of shlex's word characters (or
-/// quoted text joined to them), runs of `();<>|&` are tokens, any other
-/// character is a token alone, an escaped character joins the word it is
-/// in, and `#` ends the line (CPython 3.10's `read_token`). `None` where
-/// shlex raises.
+/// punctuation_chars=True)` iterated with no `whitespace_split`: a word is a
+/// run of shlex's word characters (or quoted text joined to them), runs of
+/// `();<>|&` are tokens, any other character is a token alone, an escaped
+/// character joins the word it is in, and `#` ends the line (CPython 3.10's
+/// `read_token`). `None` where shlex raises.
 pub fn punct_tokens(text: &str) -> Option<Vec<String>> {
     const PUNCT: &str = "();<>|&";
     const WHITESPACE: &str = " \t\r\n";
@@ -419,7 +418,7 @@ pub fn config_hosts(text: &str) -> Vec<String> {
 /// `'hetzner ~/.ssh/key full'` -> `("hetzner", Some("~/.ssh/key"), true)`;
 /// the key and `full` (no sandbox on the server) are optional.
 pub fn parse_arg(arg: &str) -> (String, Option<String>, bool) {
-    // where shlex raises, rp splits at whitespace, Python's: \x1c-\x1f too
+    // where shlex raises, split at whitespace, Python's: \x1c-\x1f too
     let words = py_split(arg).unwrap_or_else(|| {
         arg.split(crate::approve::is_py_space)
             .filter(|w| !w.is_empty())
@@ -551,9 +550,8 @@ fn expand_home(path: &str, home: &Path) -> PathBuf {
     }
 }
 
-/// What resolving a host asks of the machine: rp's `ssh -G`, ssh-keygen and
-/// ssh-add calls, behind a trait so the grant's rules are tested without a
-/// server.
+/// What resolving a host asks of the machine: `ssh -G`, ssh-keygen and ssh-add
+/// calls, behind a trait so the grant's rules are tested without a server.
 pub trait Machine: Send + Sync {
     fn ssh_g(&self, alias: &str) -> Result<Opts, String>;
     fn known_in(&self, files: &[String], hostname: &str, port: u16) -> Option<PathBuf>;
@@ -1005,8 +1003,8 @@ pub async fn probe_box(host: &Host, home: &Path) -> Option<String> {
     probe_reason(&res)
 }
 
-/// What a failed probe says (rp's last stderr line, `ssh failed:` before it
-/// for exit 255).
+/// What a failed probe says (the last stderr line, `ssh failed:` before it for
+/// exit 255).
 pub fn probe_reason(res: &Ran) -> Option<String> {
     let code = res
         .exit_code
@@ -1033,9 +1031,8 @@ fn usage(host: &Host) -> String {
 }
 
 /// `(host, remote command)` when `cmd` is `ssh <lent host> <command>` and
-/// nothing else; `None` when it is not about a lent host; [`Refused`] for
-/// other uses of a lent host (options, local pipes, scp...), saying how to
-/// write it (rp's `match`).
+/// nothing else; `None` when it is not about a lent host; [`Refused`] for other
+/// uses of a lent host (options, local pipes, scp...), saying how to write it.
 pub fn match_command<'a>(
     cmd: &str,
     hosts: &'a [Host],

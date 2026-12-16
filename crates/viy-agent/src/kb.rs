@@ -1,5 +1,5 @@
-//! `viy init --kb` and `/kb` (kb d112, WP 4.15): the self-checking
-//! knowledge base `kb_init_qwen.py` writes, with viy's names for rp's.
+//! `viy init --kb` and `/kb` (kb d112, WP 4.15): the self-checking knowledge
+//! base `kb_init_qwen.py` writes, with viy's names.
 //!
 //! No model is asked: the files are templates under `assets/kb/`, as
 //! Codex keeps its `/init` prompt (`tui/assets/prompt_for_init_command.md`),

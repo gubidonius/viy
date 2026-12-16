@@ -1,5 +1,4 @@
-//! `viy init`: marks the working directory as a project (rpctl's
-//! `cmd_init`).
+//! `viy init`: marks the working directory as a project.
 
 use std::io::Write;
 use std::path::Path;
@@ -21,8 +20,7 @@ pub fn cmd_init(paths: &Paths, cwd: &Path, out: &mut dyn Write) -> Result<(), St
         if created { "initialised" } else { "already a" }
     );
     if !paths.config_file().exists() {
-        // rp's hint was for a config it would still read; viy reads only
-        // its own, which `viy migrate` fills from rp's.
+        // viy reads only its own config, which `viy migrate` fills from rp's.
         if paths.rpctl_config_dir().join("config").exists() {
             text += &format!(
                 "  next: viy migrate copies rp's config and profiles to {}\n",

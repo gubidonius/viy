@@ -13,8 +13,8 @@
 //! the foreground on the terminal.
 //!
 //! A captured or detached child reads its stdin from `/dev/null` unless the
-//! command gives it bytes: rpctl lets these inherit the terminal, where an
-//! `ssh` would read what the user types.
+//! command gives it bytes: inheriting the terminal, an `ssh` would read what
+//! the user types.
 
 pub mod sandboxed;
 

@@ -1,7 +1,5 @@
-//! rpctl test_workflows.py ExploreTests, and the explore halves of
-//! BackgroundCompactionTests and CompactionTests: the helpers' requests
-//! answered by a routing HTTP client, run_shell off (rpctl patches
-//! `_sandbox_ok` false).
+//! explore, and the explore halves of background and foreground compaction: the
+//! helpers' requests answered by a routing HTTP client, run_shell off.
 
 use std::sync::Mutex;
 
@@ -15,7 +13,7 @@ use super::*;
 use crate::chat::tests::Direct;
 use crate::chat::tests::shell_chat;
 
-/// rpctl's `_resp`: a non-streamed reply with content or tool calls.
+/// A non-streamed reply with content or tool calls.
 fn resp(content: &str, calls: &[(&str, Value)]) -> Reply {
     let mut m = json!({"content": content, "reasoning": "r"});
     if !calls.is_empty() {
@@ -88,7 +86,6 @@ fn transcripts(d: &Direct) -> usize {
         .unwrap_or(0)
 }
 
-// rpctl ExploreTests.test_helpers_read_and_report_in_parallel.
 #[tokio::test]
 async fn helpers_read_and_report_in_parallel() {
     let (mut d, _s) = explore_chat(&[]);
@@ -127,7 +124,6 @@ async fn helpers_read_and_report_in_parallel() {
     assert_eq!(transcripts(&d), 4);
 }
 
-// rpctl ExploreTests.test_helper_results_are_clipped_to_the_pod_context.
 #[tokio::test]
 async fn helper_results_are_clipped_to_the_pod_context() {
     let (mut d, s) = explore_chat(&[]);
@@ -151,7 +147,6 @@ async fn helper_results_are_clipped_to_the_pod_context() {
     assert!(*sizes.lock().unwrap().iter().max().unwrap() <= ceiling);
 }
 
-// rpctl ExploreTests.test_empty_report_is_retried_and_a_crash_is_an_alarm.
 #[tokio::test]
 async fn empty_report_is_retried_and_a_crash_is_an_alarm() {
     let (mut d, _s) = explore_chat(&[]);
@@ -180,7 +175,6 @@ async fn empty_report_is_retried_and_a_crash_is_an_alarm() {
     assert!(alarms.contains("helper_failed"), "{alarms}");
 }
 
-// rpctl ExploreTests.test_helper_budget_forces_a_report_and_files_stay_read_only.
 #[tokio::test]
 async fn helper_budget_forces_a_report_and_files_stay_read_only() {
     let (mut d, s) = explore_chat(&[("EXPLORE_MAX_ROUNDS", "2")]);
@@ -205,7 +199,6 @@ async fn helper_budget_forces_a_report_and_files_stay_read_only() {
     );
 }
 
-// rpctl ExploreTests.test_bad_arguments_are_refused.
 #[tokio::test]
 async fn bad_arguments_are_refused() {
     let (mut d, _s) = explore_chat(&[]);
@@ -218,7 +211,6 @@ async fn bad_arguments_are_refused() {
     }
 }
 
-// rpctl ExploreTests.test_explore_is_offered_with_the_tools.
 #[test]
 fn explore_is_offered_with_the_tools() {
     let names = |d: &Direct| -> Vec<String> {
@@ -234,7 +226,6 @@ fn explore_is_offered_with_the_tools() {
     assert!(!names(&d).contains(&"explore".to_string()));
 }
 
-// rpctl ExploreTests.test_parallelism_leaves_a_slot_free.
 #[test]
 fn parallelism_leaves_a_slot_free() {
     let at = |seqs: &str| {
@@ -258,21 +249,20 @@ fn strata_leaves_one_of_its_slots_free() {
     assert_eq!((at("2"), at("4"), at("1")), (1, 3, 1));
 }
 
-// rpctl CompactionTests.test_tool_schema_estimate_counts_explore: the
-// estimate's schemas grow by explore's when it is on.
+// The estimate's tool schemas grow by explore's when it is on.
 #[test]
 fn tool_schema_estimate_counts_explore() {
     let (on, _s) = shell_chat(json!([]), &[]);
     let (off, _t) = shell_chat(json!([]), &[("EXPLORE_ENABLED", "0")]);
     let chars = |d: &Direct| crate::context::schema_chars(&d.chat.tool_specs());
-    // rpctl's len(json.dumps(EXPLORE_TOOL)) + 2: the tool and its ", ".
+    // explore's schema in Python's JSON spacing, + 2: the tool and its ", ".
     let tool = crate::context::schema_chars(&[viy_tools::explore::explore_tool()]) - 2;
     assert_eq!(chars(&on) - chars(&off), tool + 2);
 }
 
-// rpctl BackgroundCompactionTests.test_explore_runs_one_helper_at_a_time_meanwhile:
-// each reply takes a second (paused clock); two helpers of two rounds take
-// four seconds one at a time, two side by side.
+// While a background compaction runs, explore runs one helper at a time: each
+// reply takes a second (paused clock); two helpers of two rounds take four
+// seconds one at a time, two side by side.
 #[tokio::test(start_paused = true)]
 async fn explore_runs_one_helper_at_a_time_meanwhile() {
     for (background, want) in [(true, 4), (false, 2)] {

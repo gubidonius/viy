@@ -1,7 +1,5 @@
-//! The chat's side of the model's own git repository (rp's `_private_git`,
-//! `_sandbox_git`, `_sbgit_password`, `_cmd_git`, `_git_init`; rpctl kb
-//! d026): whether the chat offers it, preparing it on the first sandboxed
-//! command, and `/git`.
+//! The chat's side of the model's own git repository: whether the chat offers
+//! it, preparing it on the first sandboxed command, and `/git`.
 //!
 //! Its password is the secret SANDBOX_GIT_PASSWORD (kb d215): `/git init`
 //! makes it and keeps it in viy's secrets, and a chat reads it from there
@@ -24,9 +22,9 @@ use super::notice;
 use crate::engine::TurnContext;
 
 impl Chat {
-    /// Decides once whether this chat offers the model its own .git (rp's
-    /// `_private_git`): SANDBOX_GIT, a workspace with a real .git, the
-    /// sandbox, and the repository set up.
+    /// Decides once whether this chat offers the model its own .git:
+    /// SANDBOX_GIT, a workspace with a real .git, the sandbox, and the
+    /// repository set up.
     pub(crate) async fn decide_private_git(&mut self) -> bool {
         if let Some(offer) = self.sbgit_offer {
             return offer;
@@ -72,8 +70,8 @@ impl Chat {
     }
 
     /// The model's repository for the sandbox's `git_dir`, prepared on the
-    /// first command of the chat (rp's `_sandbox_git`); `None` when it is
-    /// not offered or preparing it failed.
+    /// first command of the chat; `None` when it is not offered or preparing it
+    /// failed.
     pub(crate) async fn sandbox_git(&mut self, ctx: &TurnContext) -> Option<PathBuf> {
         if !self.decide_private_git().await || self.sbgit_failed.is_some() {
             return None;
@@ -150,7 +148,7 @@ impl Chat {
         self.sbgit.clone()
     }
 
-    /// `/git`: the model's repository (rp's `_cmd_git`).
+    /// `/git`: the model's repository.
     pub(crate) async fn git_command(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "git", text);
         let words: Vec<String> = arg.split_whitespace().map(str::to_string).collect();
@@ -227,7 +225,7 @@ impl Chat {
                     sandboxgit::import_branches(&runner, &ws, &repo, &tmp, &words[1..])
                         .await
                         .map(|report| {
-                            // branch names are the model's: cleaned as rp's for_terminal
+                            // branch names are the model's: cleaned for the terminal
                             let report = untrusted::clean(report.trim_end());
                             if report.trim().is_empty() {
                                 say(NoticeLevel::Info, "already up to date".into());
@@ -273,8 +271,8 @@ impl Chat {
         }
     }
 
-    /// `/git init`: the encrypted directory and its password, kept in
-    /// viy's secrets first (rp's `_git_init`; kb d215).
+    /// `/git init`: the encrypted directory and its password, kept in viy's
+    /// secrets first (kb d215).
     async fn git_init(&mut self, ctx: &TurnContext) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "git", text);
         let places = self.places.sandbox_git.clone();

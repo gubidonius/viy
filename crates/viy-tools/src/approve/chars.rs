@@ -1,9 +1,8 @@
-//! The character classes of rpctl's patterns and parsers, where Python's
-//! and Rust's Unicode tables disagree (flags F41). Two kinds of use, with
-//! two rules:
+//! The character classes of the patterns and parsers, where Python's and Rust's
+//! Unicode tables disagree (flags F41). Two kinds of use, with two rules:
 //!
 //! - **Matching** (does this text hold `rm -rf`, `python3.12`): a class may
-//!   be wider than Python's, so viy matches wherever rpctl does and
+//!   be wider than Python's, so viy matches wherever the recording does and
 //!   sometimes more: `is_py_space`, `is_ascii_word` for boundaries,
 //!   `is_broad_word` for runs of `\w`, `is_wide_digit` for `\d`.
 //! - **Splitting** (is this word a file descriptor, an assignment): a wider
@@ -22,9 +21,9 @@ pub(crate) fn py_strip(s: &str) -> &str {
     s.trim_matches(is_py_space)
 }
 
-/// A word character for boundary tests. ASCII only, so every character
-/// Python's `\w` rejects is a boundary here too, and so are a few it
-/// accepts (`\bgit` matches after `é`, where rpctl's does not).
+/// A word character for boundary tests. ASCII only, so every character Python's
+/// `\w` rejects is a boundary here too, and so are a few it accepts (`\bgit`
+/// matches after `é`, where Python's does not).
 pub(crate) fn is_ascii_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
@@ -60,8 +59,8 @@ pub(super) fn all_digits(text: &str) -> Option<bool> {
     None
 }
 
-/// rpctl's `[A-Za-z_]\w*=.*` in full (no newline in the value), for
-/// splitting: `None` when a non-ASCII character in the name decides.
+/// Python's `[A-Za-z_]\w*=.*` in full (no newline in the value), for splitting:
+/// `None` when a non-ASCII character in the name decides.
 pub(super) fn assignment(word: &str) -> Option<bool> {
     let Some((name, value)) = word.split_once('=') else {
         return Some(false);

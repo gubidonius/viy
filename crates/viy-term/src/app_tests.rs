@@ -796,7 +796,6 @@ fn shift_tab_asks_for_the_next_mode_and_the_footer_shows_it() {
     assert_eq!(f.screen()[3], "");
 }
 
-/// rpctl test_modes PromptShiftTabTests.test_shift_tab_keeps_the_typed_text:
 /// Shift+Tab while typing changes the mode and keeps the draft.
 #[test]
 fn shift_tab_keeps_the_typed_text() {

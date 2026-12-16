@@ -1,9 +1,9 @@
-//! web_search's backend (rpctl search.py): Tavily, whose results carry a
-//! page excerpt of several hundred characters (about 900 on average,
-//! rpctl netaccess kb f009), not a one-line snippet.
+//! web_search's backend: Tavily, whose results carry a page excerpt of several
+//! hundred characters (about 900 on average, netaccess kb f009), not a one-line
+//! snippet.
 //!
 //! [`SearchClient`] keeps per-chat state so failures cost once, not on
-//! every call (rpctl netaccess kb d002):
+//! every call:
 //!   - a rejected key or exhausted quota (401, 403, 432, 433) turns Tavily
 //!     off for the chat, with one clear message ([`SearchClient::take_loud`]);
 //!   - a rate limit or outage (429, 5xx, no answer) opens a short circuit
@@ -13,9 +13,8 @@
 //! Queries that would carry a secret off this machine are refused
 //! ([`netguard::outbound_secret`]).
 //!
-//! rpctl falls back to DuckDuckGo through the Python `ddgs` scraper; viy
-//! has no fallback (kb d119), so a search Tavily cannot answer is an error
-//! that says why.
+//! viy has no fallback search engine (kb d119), so a search Tavily cannot
+//! answer is an error that says why.
 
 use std::time::Duration;
 
@@ -132,9 +131,8 @@ pub struct SearchClient {
 }
 
 impl SearchClient {
-    /// `secrets` are the values a query must not carry out (rp's
-    /// `literal_secrets`). The key is TAVILY_API_KEY, from viy's secrets
-    /// like any other (kb d215).
+    /// `secrets` are the values a query must not carry out. The key is
+    /// TAVILY_API_KEY, from viy's secrets like any other (kb d215).
     pub fn new(cfg: &Config, secrets: Vec<String>) -> Self {
         let get = |key: &str| cfg.get(key).unwrap_or_default().trim().to_string();
         let depth = cfg
@@ -360,7 +358,7 @@ fn disable_reason(status: u16) -> Option<&'static str> {
     }
 }
 
-/// A tool argument read as rp's `int(x or default)` reads it.
+/// A tool argument read as Python's `int(x or default)` reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntArg {
     /// Absent or empty (null, 0, "", false, [] or {}): the default holds.

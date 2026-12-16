@@ -26,7 +26,7 @@ fn parse(argv: &[Value]) -> ModelArgs {
     }
 }
 
-/// rpctl's text as viy says it: viy's command name and config directory.
+/// The recorded text as viy says it: viy's command name and config directory.
 fn as_viy(text: &str, tree: &ConfigTree) -> String {
     text.replace("rp model", "viy model")
         .replace("(rp down)", "(viy down)")
@@ -35,7 +35,7 @@ fn as_viy(text: &str, tree: &ConfigTree) -> String {
         .replace("$T", &tree.root().to_string_lossy())
 }
 
-/// A profile without the lines of viy's own profile keys, which rp's
+/// A profile without the lines of viy's own profile keys, which the recorded
 /// profiles lack (kb d162); any other file as it is.
 fn without_engine_keys(path: &str, text: &str) -> String {
     if !path.contains("profiles/") {
@@ -88,7 +88,7 @@ fn viy_model_does_what_rp_model_does() {
                 as_viy(case["stderr"].as_str().unwrap(), &tree),
                 "{name}"
             );
-            // viy's own profile keys, which rp's profiles lack (kb d162).
+            // viy's own profile keys, which the recorded profiles lack (kb d162).
             let files: std::collections::BTreeMap<String, String> = tree
                 .files()
                 .unwrap()

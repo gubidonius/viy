@@ -120,8 +120,7 @@ fn enter_takes_the_popups_choice() {
     );
 }
 
-/// rp's readline: Ctrl-J (kb f087), Alt-Enter and a trailing `\` add a
-/// line; only Enter sends.
+/// Ctrl-J, Alt-Enter and a trailing `\` add a line; only Enter sends.
 #[test]
 fn ctrl_j_alt_enter_and_a_trailing_backslash_add_a_line() {
     let mut t = typist();
@@ -157,8 +156,8 @@ fn shift_enter_adds_a_line() {
     assert_eq!(t.composer.text(), "/he\n");
 }
 
-/// `test_paste.py`: a bracketed paste is one block, its newlines (sent as
-/// `\r`) kept, and only a real Enter sends it.
+/// A bracketed paste is one block, its newlines (sent as `\r`) kept, and only a
+/// real Enter sends it.
 #[test]
 fn a_bracketed_paste_is_one_block_that_never_sends() {
     let mut t = typist();
@@ -511,7 +510,7 @@ fn a_draft_comes_back_with_its_placeholders() {
     t.key(KeyCode::Backspace);
     assert_eq!(t.composer.text(), "[Image #1] or ");
     assert_eq!(t.composer.images(), vec![image(1)]);
-    // An older chat's image (rp's `/image`) had no placeholder.
+    // An older chat's image had no placeholder.
     t.composer.set_draft("what is this", vec![image(3)]);
     assert_eq!(t.composer.text(), "what is this [Image #1]");
     t.composer.set_draft("", vec![image(3), image(4)]);

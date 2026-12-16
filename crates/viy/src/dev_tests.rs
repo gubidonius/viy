@@ -1,5 +1,5 @@
-//! `viy dev drive` against the scripted model server: every recorded
-//! scenario without build tools sends what rp sent for it (WP 3.2's gate,
+//! `viy dev drive` against the scripted model server: every recorded scenario
+//! without build tools sends what the recording sent for it (WP 3.2's gate,
 //! with `tools/drive_rp.py --client viy` on fakellm as its twin).
 
 use pretty_assertions::assert_eq;
@@ -79,9 +79,9 @@ fn run_capture(home: &std::path::Path, args: &[&str]) -> (i32, Vec<Value>, Strin
 }
 
 /// Drives scenario `name` through viy against the scripted server, from a
-/// workspace laid out as the scenario says (as drive_rp does): its events,
-/// its requests normalized as drive_rp writes them, and its session log
-/// normalized as drive_rp normalizes rp's.
+/// workspace laid out as the scenario says (as drive_rp does): its events, its
+/// requests normalized as drive_rp writes them, and its session log normalized
+/// as drive_rp normalizes the recorded one.
 fn drive(name: &str) -> (Vec<Value>, Vec<Value>, Option<Vec<Value>>) {
     let file = scenario::dir().join(format!("{name}.json"));
     let script = scenario::load(name).unwrap();
@@ -145,7 +145,7 @@ fn every_scenario_without_build_tools_sends_what_rp_sent() {
         let (_, viy, session) = drive(&name);
         let rp = scenario::rp_log(&name).unwrap().entries;
         assert_eq!(scenario::compare(&rp, &viy), None, "{name}");
-        // And keeps the session rp kept: the same events, keys in order.
+        // And keeps the recorded session: the same events, keys in order.
         let rp_session = scenario::rp_session(&name).unwrap().unwrap();
         assert_eq!(
             scenario::session_diff(&rp_session, &session.unwrap()),
@@ -389,9 +389,9 @@ fn dev_chat_in_plain_answers_each_line_then_closes() {
             .map(|step| step["user"].as_str().unwrap().to_string())
             .collect();
         // Each line after the one before has been answered and named, as
-        // drive_rp waits for rp's title thread: the script holds the
-        // requests in rp's order, and the title request, started in the
-        // background, would otherwise race the next turn's.
+        // drive_rp waits for the title thread: the script holds the requests in
+        // the recorded order, and the title request, started in the background,
+        // would otherwise race the next turn's.
         let feed = async {
             for (i, line) in steps.into_iter().enumerate() {
                 let titles = || {
@@ -419,12 +419,11 @@ fn dev_chat_in_plain_answers_each_line_then_closes() {
         "A haiku is a short Japanese poem of three lines with five, seven and five syllables.\n\
          Rain on the tin roof\na thousand small drums at once\nthen the gutter sighs\n"
     );
-    // Both turns and the title were asked, in rp's order.
+    // Both turns and the title were asked, in the recorded order.
     assert_eq!(mock.requests().len(), 4);
 }
 
-/// rp's `TabTitleTests.test_off_in_config`: on by default, off for `0`,
-/// and on only for `1`, as rp reads it.
+/// On by default, off for `0`, and on only for `1`.
 #[test]
 fn the_tab_title_follows_the_config() {
     let mut cfg = viy_config::Config::defaults();
@@ -466,7 +465,6 @@ fn the_headers_directory_is_written_from_home() {
     assert_eq!(crate::dev::home_relative(Path::new("/srv"), None), "/srv");
 }
 
-/// rpctl test_modes CarouselTests.test_start_mode_comes_from_config.
 #[test]
 fn start_mode_comes_from_config() {
     let mut cfg = viy_config::Config::defaults();
@@ -475,16 +473,16 @@ fn start_mode_comes_from_config() {
     assert_eq!(super::chat_mode(&cfg).name, "auto");
     cfg.set("CHAT_MODE", "yolo");
     assert_eq!(super::chat_mode(&cfg).name, "yolo");
-    // rpctl's name is no mode now (kb d200): normal, never more yes.
+    // The old name is no mode now (kb d200): normal, never more yes.
     cfg.set("CHAT_MODE", "auto-yes");
     assert_eq!(super::chat_mode(&cfg).name, "normal");
     cfg.set("CHAT_MODE", "bogus");
     assert_eq!(super::chat_mode(&cfg).name, "normal");
 }
 
-/// `--rounds`: every main-chat reply on its own line, as rpctl's bench
-/// harnesses logged them; the capped round's tools held back and its
-/// notice the end of the message that carried it (WP 8.7).
+/// `--rounds`: every main-chat reply on its own line, as the bench harnesses
+/// logged them; the capped round's tools held back and its notice the end of
+/// the message that carried it (WP 8.7).
 #[test]
 fn drive_logs_each_round_for_the_benches() {
     let name = "tool-cap-notice";

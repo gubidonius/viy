@@ -63,7 +63,7 @@ fn details_of(value: &Value) -> Details {
     }
 }
 
-/// rpctl's text with viy's commands in it.
+/// The recorded text with viy's commands in it.
 fn as_viy(text: &str) -> String {
     text.replace("in rp logs", "in viy logs")
 }
@@ -91,7 +91,7 @@ fn the_report_reads_the_log_as_rpctls_does() {
                 assert_eq!(stages.len(), want.len(), "{name}");
                 for (got, want) in stages.iter().zip(&want) {
                     assert_eq!((got.key, got.label), (want.key, want.label), "{name}");
-                    // rpctl keeps microseconds in a float; the difference is noise.
+                    // The recording keeps microseconds in a float; the difference is noise.
                     assert!((got.seconds - want.seconds).abs() < 1e-3, "{name}: {got:?}");
                 }
                 assert_eq!(details, details_of(&case["details"]), "{name}");
@@ -146,7 +146,7 @@ fn timestamps_keep_nanoseconds_and_need_utc() {
     }
 }
 
-// ------------------------------------------------- rpctl tests/test_boot_budget.py
+// ------------------------------------------------- the boot budget
 
 #[test]
 fn report_names_the_slowest_stage_when_over_budget() {
@@ -184,7 +184,7 @@ fn measure_splits_the_boot_into_stages() {
     let created = ts("2026-06-25T23:23:03Z");
     let ready = ts("2026-06-25T23:40:05Z");
     let (stages, details) = measure(latest_boot(&log), created, ready, &table(EngineName::Vllm));
-    // Rounded as rpctl's round() and the report round: halves to even.
+    // Rounded as Python's round() and the report round: halves to even.
     let got: Vec<(&str, String)> = stages
         .iter()
         .map(|s| (s.key, format!("{:.0}", s.seconds)))
@@ -326,10 +326,10 @@ fn an_unreadable_history_reads_as_none() {
     assert_eq!(records.read("missing"), None);
 }
 
-// ------------------------------------------------------- rpctl tests/test_idle.py
+// ------------------------------------------------------- idle
 
-/// test_reports_a_key_runpod_refuses, its last assertion: startup.py's
-/// line, which startup_tests.py checks it prints, read back as a fact.
+/// A key RunPod refuses is reported: startup.py's line, which startup_tests.py
+/// checks it prints, read back as a fact.
 #[test]
 fn reports_a_key_runpod_refuses() {
     let line = "RPCTL_PHASE WATCHDOG CANNOT STOP THIS POD: RunPod refused its key (HTTP 403)";

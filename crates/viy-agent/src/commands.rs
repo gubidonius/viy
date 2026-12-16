@@ -1,7 +1,7 @@
-//! The chat's slash commands (rpctl chat.py `handle_command`), those of a
-//! chat without tools; the rest say which phase brings them. Each says
-//! what it did in notices with rp's words, and a command that changes the
-//! history draws it again ([`EventMsg::HistoryRewritten`], ui-plan 4).
+//! The chat's slash commands, those of a chat without tools; the rest say which
+//! phase brings them. Each says what it did in notices, and a command that
+//! changes the history draws it again ([`EventMsg::HistoryRewritten`],
+//! ui-plan 4).
 //!
 //! `/exit`, `/think`, `/md` and `/redraw` belong to the screen, which
 //! handles them itself; one that reaches the chat is told so.
@@ -37,7 +37,7 @@ use crate::sessions;
 use crate::sessions::RowView;
 use crate::sessions::Summary;
 
-/// rp's `/help`, with viy's names.
+/// The `/help` text, with viy's names.
 const HELP: &str = "  /help              show this
   /new               start a fresh chat (this one stays saved; alias /reset)
   /system <text>     set the system prompt (starts a fresh chat if this one
@@ -149,8 +149,8 @@ pub const POD_COMMANDS: [&str; 12] = [
     "reap", "shutdown",
 ];
 
-/// How a replayed tool call is labelled, as the live chat shows it: the
-/// tool's name to its label and the argument shown (rp's `_REPLAY_TOOLS`).
+/// How a replayed tool call is labelled, as the live chat shows it: the tool's
+/// name to its label and the argument shown.
 fn replay_label(name: &str) -> (&str, Option<&'static str>) {
     match name {
         "run_shell" => ("run", Some("command")),
@@ -167,8 +167,7 @@ fn replay_label(name: &str) -> (&str, Option<&'static str>) {
     }
 }
 
-/// One tool call of a replayed chat: its label and what it was given (rp's
-/// `_replay_call`).
+/// One tool call of a replayed chat: its label and what it was given.
 fn replay_call(tc: &Value) -> HistoryItem {
     let f = &tc["function"];
     let name = f["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("?");
@@ -205,8 +204,8 @@ fn replay_call(tc: &Value) -> HistoryItem {
 }
 
 /// What the user typed, without the client's notes or the records of `!`
-/// commands; images as `[image]` (rp's `_user_text`), unless the text
-/// names them with its `[Image #N]` placeholders (kb d191).
+/// commands; images as `[image]`, unless the text names them with its `[Image
+/// #N]` placeholders (kb d191).
 fn user_text(m: &Value) -> String {
     match &m["content"] {
         Value::Array(parts) => {
@@ -244,10 +243,9 @@ fn user_text(m: &Value) -> String {
     }
 }
 
-/// The history as the transcript draws it, from its start (rp's
-/// `show_resumed`, kb d052): what compactions summarised away (`earlier`)
-/// above a marker, then each message; the summary the model goes on from
-/// is not drawn.
+/// The history as the transcript draws it, from its start (kb d052): what
+/// compactions summarised away (`earlier`) above a marker, then each message;
+/// the summary the model goes on from is not drawn.
 pub fn history_items(messages: &[Value], earlier: &[Value]) -> Vec<HistoryItem> {
     let mut shown: Vec<&Value> = earlier.iter().collect();
     let marker = sessions::compacted();
@@ -312,8 +310,7 @@ fn interactive(rows: Vec<Summary>) -> Vec<Summary> {
     rows.into_iter().filter(|r| !r.exec).collect()
 }
 
-/// A message's content as readable text, tool calls included (rp's
-/// `_render_content`).
+/// A message's content as readable text, tool calls included.
 pub fn render_content(m: &Value) -> String {
     let mut c = match &m["content"] {
         Value::Array(parts) => parts
@@ -412,8 +409,7 @@ impl Chat {
         }
     }
 
-    /// `/toolbox`: the tools, one tool, a search, a check, or on/off (rp's
-    /// `_cmd_toolbox`).
+    /// `/toolbox`: the tools, one tool, a search, a check, or on/off.
     fn toolbox_command(&mut self, ctx: &TurnContext, arg: &str) {
         use crate::toolbox;
         let say = |lines: Vec<toolbox::Line>| {
@@ -671,8 +667,7 @@ impl Chat {
         notice(ctx, level, "kb", text);
     }
 
-    /// `/mount`: lists the drives, or lends the model a drive or folder (rp's
-    /// `_cmd_mount`).
+    /// `/mount`: lists the drives, or lends the model a drive or folder.
     async fn mount(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "mount", text);
         let (target, rw) = mounts::parse_arg(arg);
@@ -710,9 +705,9 @@ impl Chat {
                 ),
             );
         }
-        // Typing `rw` is the choice: it is not asked again (kb d193).
-        // The walk runs off the engine's thread; Ctrl-C (the command
-        // cancelled) stops it, as rp's KeyboardInterrupt does.
+        // Typing `rw` is the choice: it is not asked again (kb d193). The walk
+        // runs off the engine's thread; Ctrl-C (the command cancelled) stops
+        // it.
         let stop = Arc::new(AtomicBool::new(false));
         let mut stopped = StopScan {
             stop: Arc::clone(&stop),
@@ -852,8 +847,7 @@ impl Chat {
         );
     }
 
-    /// `/unmount [<drive|path>|all]`: takes mounts back (rp's
-    /// `_cmd_unmount`).
+    /// `/unmount [<drive|path>|all]`: takes mounts back.
     fn unmount(&mut self, ctx: &TurnContext, arg: &str) {
         let say = |level: NoticeLevel, text: String| notice(ctx, level, "unmount", text);
         let target = arg.trim().trim_matches(['\'', '"']);
@@ -920,12 +914,11 @@ impl Chat {
         );
     }
 
-    /// The next user message: the records of the `!` commands run since
-    /// the last one (kb d149), the pending `/mount` and `/ssh` notes, the
-    /// skills its `$name`s attached (kb d184), the line, then its images as
-    /// data URLs, in the order of its `[Image #N]` placeholders (rp's
-    /// `_user_content`, kb d191). A record's output is untrusted text: it
-    /// taints the chat; a skill does not.
+    /// The next user message: the records of the `!` commands run since the
+    /// last one (kb d149), the pending `/mount` and `/ssh` notes, the skills
+    /// its `$name`s attached (kb d184), the line, then its images as data URLs,
+    /// in the order of its `[Image #N]` placeholders (kb d191). A record's
+    /// output is untrusted text: it taints the chat; a skill does not.
     pub fn user_content(&mut self, line: String, images: Vec<String>) -> Value {
         let records = std::mem::take(&mut self.shell_records);
         if !records.is_empty() {
@@ -1025,7 +1018,7 @@ impl Chat {
     }
 
     /// `/resume [query]`: a search hit taken at once, else a pick from the
-    /// list (rp's `_cmd_resume` and `pick_session`).
+    /// list.
     async fn resume(&mut self, ctx: &TurnContext, query: &str) {
         let Some(store) = self.sessions.clone() else {
             return;
@@ -1178,7 +1171,7 @@ impl Chat {
     }
 
     /// (index, message) of each user message `/rewind` can go back to; a
-    /// compaction's summary is not one (rp's `_rewind_points`).
+    /// compaction's summary is not one.
     fn rewind_points(&self) -> Vec<usize> {
         let start = if sessions::opens_with_summary(&self.messages) {
             2
@@ -1190,9 +1183,8 @@ impl Chat {
             .collect()
     }
 
-    /// `/rewind [n]`: back to before user message n; without one, a pick
-    /// (rp's `_cmd_rewind`; the screen picks in the transcript instead,
-    /// kb d045).
+    /// `/rewind [n]`: back to before user message n; without one, a pick (the
+    /// screen picks in the transcript, kb d045).
     async fn rewind(&mut self, ctx: &TurnContext, arg: &str) {
         let points = self.rewind_points();
         if points.is_empty() {
@@ -1264,9 +1256,9 @@ impl Chat {
         self.rewind_to(ctx, points[k - 1], k).await;
     }
 
-    /// Drops the history from message `cut` on, offering to put back the
-    /// files write_file changed in it, and hands that user message back to
-    /// the input box (rp's `_rewind_to`).
+    /// Drops the history from message `cut` on, offering to put back the files
+    /// write_file changed in it, and hands that user message back to the input
+    /// box.
     async fn rewind_to(&mut self, ctx: &TurnContext, cut: usize, k: usize) {
         let calls: Vec<Value> = self.messages[cut..]
             .iter()
@@ -1346,8 +1338,8 @@ impl Chat {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        // Only a data URL goes back: an older chat's image given by
-        // address (rp's `/image <url>`) is not sent again (kb d191).
+        // Only a data URL goes back: an older chat's image given by address is
+        // not sent again (kb d191).
         let (images, by_address): (Vec<String>, Vec<String>) = parts
             .iter()
             .filter(|p| p["type"] == "image_url")

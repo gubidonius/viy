@@ -1,14 +1,9 @@
-//! Waiting for a booting pod, and the report of its boot: rpctl pod.py's
-//! wait section (`StartupError`, `_redact_log`, `_startup_progress`,
-//! `_wait_with_clock`, `wait_ssh`, `wait_ready`, `_await_endpoint`,
-//! `_report_boot`, `_report_watchdog`, `_await_recorded`, `_spawn_capture`,
-//! `capture_boot`).
+//! Waiting for a booting pod, and the report of its boot.
 //!
-//! A wait is a future that reports as it goes ([`Report`]): the terminal
-//! prints it, the chat turns it into events while it runs in the
-//! background (kb d041). rpctl runs each probe on a thread so the clock
-//! keeps ticking; here the clock and the probe are one `select!`. Probes
-//! start on whole seconds of the wait, every `poll`, and their answer
+//! A wait is a future that reports as it goes ([`Report`]): the terminal prints
+//! it, the chat turns it into events while it runs in the background (kb d041).
+//! The clock and the probe are one `select!`, so the clock keeps ticking.
+//! Probes start on whole seconds of the wait, every `poll`, and their answer
 //! counts the moment it comes (flags.md F16, F46).
 //!
 //! This is the boot path (kb d004): nothing here may make a boot slower.
@@ -110,7 +105,7 @@ pub const CAPTURE_SUBCOMMAND: &str = "capture-boot";
 /// Why a wait ended without vLLM.
 #[derive(Debug, thiserror::Error)]
 pub enum WaitError {
-    /// rpctl's `StartupError`: the boot cannot succeed, and this says why.
+    /// The boot cannot succeed, and this says why.
     #[error("{0}")]
     Startup(String),
     /// Ctrl-C.
@@ -127,7 +122,7 @@ pub fn redact_log(line: &str, cfg: &Config) -> String {
         LazyLock::new(|| compile_regex(r"\b(?:sk-|hf_|rpa_)[A-Za-z0-9_-]+"));
     let mut line = line.to_string();
     for (key, value) in cfg.iter() {
-        // rpctl's name parts, and every secret viy keeps (kb d215).
+        // Secret name parts, and every secret viy keeps (kb d215).
         let secret = ["API_KEY", "TOKEN", "PASSWORD", "SECRET"]
             .iter()
             .any(|part| key.contains(part))

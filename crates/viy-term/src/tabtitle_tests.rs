@@ -74,7 +74,7 @@ fn a_long_name_is_cut_to_48_chars() {
     let shown = title(Some(&name), State::Idle, Encoding::Unicode);
     let name = shown.strip_prefix("✳ ").unwrap();
     assert_eq!(name.chars().count(), 48);
-    // Cut mid-word, as rp cuts it.
+    // Cut mid-word.
     assert!(name.ends_with(" wo…"), "{name}");
     // A cut that ends on a space leaves no space before the ellipsis.
     let long = format!("{} {}", "x".repeat(46), "y".repeat(20));
@@ -82,8 +82,8 @@ fn a_long_name_is_cut_to_48_chars() {
     assert_eq!(shown, format!("✳ {}…", "x".repeat(46)));
 }
 
-/// rp's `test_model_title_cannot_inject_escapes`: a title holding BEL, an
-/// OSC 52 clipboard write and C1 controls writes one BEL, its own.
+/// A model's title cannot inject escapes: a title holding BEL, an OSC 52
+/// clipboard write and C1 controls writes one BEL, its own.
 #[test]
 fn model_title_cannot_inject_escapes() {
     let shown = title(

@@ -1,7 +1,6 @@
-//! rpctl's SearchTests (test_netaccess.py), with Tavily through a scripted
-//! HTTP client; with no DuckDuckGo fallback (kb d119), the cases that fell
-//! back now check the error the model gets. The key is TAVILY_API_KEY from
-//! viy's secrets (kb d215), so rpctl's VaultKeyTests became the key's own.
+//! Search, with Tavily through a scripted HTTP client; with no DuckDuckGo
+//! fallback (kb d119), the cases that fell back check the error the model gets.
+//! The key is TAVILY_API_KEY from viy's secrets (kb d215).
 
 use std::time::Duration;
 
@@ -13,9 +12,9 @@ use viy_testkit::http::Reply;
 
 use super::*;
 
-/// rpctl's HITS: a fragment, a duplicate under `www.` with a trailing
-/// slash, a `javascript:` URL, an escape sequence in a title and a zero
-/// width space in content.
+/// The recorded hits: a fragment, a duplicate under `www.` with a trailing
+/// slash, a `javascript:` URL, an escape sequence in a title and a zero width
+/// space in content.
 fn hits() -> Value {
     json!({"results": [
         {"title": "A", "url": "https://a.test/x#frag", "content": "alpha"},
@@ -349,10 +348,8 @@ fn normalise_keeps_k_and_cuts_content() {
     );
 }
 
-/// rpctl's VaultKeyTests.test_search_client_uses_it_and_guards_it and
-/// 5533dd2's first-search check, for the key from viy's secrets: the chat
-/// passes the config's secrets, the key among them, so a query carrying
-/// it never leaves, the first one included.
+/// The key from viy's secrets: the chat passes the config's secrets, the key
+/// among them, so a query carrying it never leaves, the first one included.
 #[tokio::test]
 async fn the_key_is_used_and_a_query_carrying_it_is_refused() {
     let cfg = cfg(&[("TAVILY_API_KEY", "tvly-kept-01234")]);
@@ -437,9 +434,9 @@ const URLS: &[&str] = &[
     "https://f.test/\u{200b}",
 ];
 
-/// rpctl's search, its Tavily request and its cleaning against viy's
-/// (its answers recorded, kb d226): the body sent, the
-/// results, and the errors, rpctl's without its DuckDuckGo part (kb d119).
+/// The search, its Tavily request and its cleaning against their recorded
+/// answers (kb d226): the body sent, the results, and the errors, without the
+/// recorded DuckDuckGo part (kb d119).
 #[tokio::test]
 async fn search_matches_rpctl() {
     use viy_testkit::fuzz::Gen;

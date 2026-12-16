@@ -1,6 +1,5 @@
-//! rpctl tests/test_toolbox.py ChatTests and SandboxTests: the frozen
-//! index, find_tool, `/toolbox`, and running a kept tool by name through
-//! run_shell, sandboxed or not.
+//! The toolbox in a chat: the frozen index, find_tool, `/toolbox`, and running
+//! a kept tool by name through run_shell, sandboxed or not.
 
 use pretty_assertions::assert_eq;
 use serde_json::Map;

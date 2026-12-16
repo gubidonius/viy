@@ -127,7 +127,7 @@ fn a_question_is_a_request_event() {
 
 #[test]
 fn question_kinds_serialize_as_rpctl_names_them() {
-    // rpctl modes.KINDS at the pin, in order.
+    // The question kinds, in their recorded order.
     let kinds = [
         QuestionKind::Destructive,
         QuestionKind::SecretRead,

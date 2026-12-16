@@ -1,7 +1,7 @@
-//! The local backend: vLLM on this machine, rpctl's `LocalBackend`. `viy
-//! up` starts `vllm serve` in the background with the launch flags a pod
-//! gets, bound to 127.0.0.1; `viy down` (or `viy stop`) ends it. The
-//! process is tracked in `local.json`, shared with rp (kb d049).
+//! The local backend: vLLM on this machine. `viy up` starts `vllm serve` in the
+//! background with the launch flags a pod gets, bound to 127.0.0.1; `viy down`
+//! (or `viy stop`) ends it. The process is tracked in `local.json`, shared with
+//! rp (kb d049).
 //!
 //! LOCAL_VLLM_BIN is the vllm executable (`vllm` on PATH by default);
 //! LOCAL_VLLM_PORT the port on 127.0.0.1, VLLM_PORT when empty.

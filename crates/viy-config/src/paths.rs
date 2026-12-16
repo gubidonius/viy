@@ -1,9 +1,8 @@
 //! Where viy's and rp's files live: the home directory and the XDG base
-//! directories, read once from the environment as rpctl's `config._xdg` does,
-//! and the global scope's directories under them. Everything else receives a
-//! [`Paths`] instead of reading `HOME` or `XDG_*` itself, so a test points
-//! all of it at a scratch directory (kb d037). The project scope is
-//! [`crate::Project`].
+//! directories, read once from the environment, and the global scope's
+//! directories under them. Everything else receives a [`Paths`] instead of
+//! reading `HOME` or `XDG_*` itself, so a test points all of it at a scratch
+//! directory (kb d037). The project scope is [`crate::Project`].
 
 use std::ffi::OsString;
 use std::io;
@@ -143,7 +142,7 @@ impl Paths {
         self.pod_state_dir().join("pod.json.lock")
     }
 
-    /// Held for the whole of up, stop and down, by rp and viy alike.
+    /// Held for the whole of up, stop and down.
     pub fn pod_lock_file(&self) -> PathBuf {
         self.legacy_pod_dir().join("pod.lock")
     }
@@ -154,14 +153,14 @@ impl Paths {
         self.pod_state_dir().join("known_hosts")
     }
 
-    /// The background tunnel's stderr, so a forward that dies says why
-    /// (shared with rp, kb d049).
+    /// The background tunnel's stderr, so a forward that dies says why (kb
+    /// d049).
     pub fn tunnel_log_file(&self) -> PathBuf {
         self.pod_state_dir().join("tunnel.log")
     }
 
-    /// When this machine last streamed from the pod (`last_activity`):
-    /// `viy reap` and rp's terminate a pod whose stamp is stale.
+    /// When this machine last streamed from the pod (`last_activity`): `viy
+    /// reap` terminates a pod whose stamp is stale.
     pub fn activity_file(&self) -> PathBuf {
         self.pod_state_dir().join("last_activity")
     }
@@ -225,9 +224,9 @@ impl Paths {
         self.legacy_pod_dir().join("local-vllm.log")
     }
 
-    /// Where `viy reap --install` puts its timer, as rp puts its own:
-    /// `~/.config/systemd/user`, which the user's systemd reads whatever
-    /// this shell's `XDG_CONFIG_HOME` says.
+    /// Where `viy reap --install` puts its timer: `~/.config/systemd/user`,
+    /// which the user's systemd reads whatever this shell's `XDG_CONFIG_HOME`
+    /// says.
     pub fn systemd_user_dir(&self) -> PathBuf {
         self.home.join(".config").join("systemd").join("user")
     }

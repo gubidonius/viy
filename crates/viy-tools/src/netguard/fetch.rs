@@ -1,10 +1,9 @@
-//! The one way viy itself reads a URL from the internet (rpctl
-//! netguard.py `get`): every hop parsed and its name looked up once, every
-//! address public, the connection made to an address that was checked
-//! (never a second lookup, so DNS rebinding cannot swap it), TLS verified
-//! against the host name, redirects followed here and checked again, GET
-//! only with fixed headers, the decoded body capped and a deadline on the
-//! whole read.
+//! The one way viy itself reads a URL from the internet: every hop parsed and
+//! its name looked up once, every address public, the connection made to an
+//! address that was checked (never a second lookup, so DNS rebinding cannot
+//! swap it), TLS verified against the host name, redirects followed here and
+//! checked again, GET only with fixed headers, the decoded body capped and a
+//! deadline on the whole read.
 //!
 //! The HTTP/1 exchange is hyper's over a stream [`Connect`] opens, so the
 //! address is ours, as Codex's TargetCheckedStreamConnector
@@ -37,14 +36,14 @@ use crate::approve::chars::py_strip;
 /// Redirects followed before giving up.
 pub const MAX_REDIRECTS: usize = 5;
 
-/// What a fetch may take, as rpctl's `get` defaults.
+/// What a fetch may take by default.
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Decoded body bytes kept; more makes the response `truncated`.
     pub max_bytes: usize,
     /// The whole fetch, redirects and body included.
     pub deadline: Duration,
-    /// The Accept header, rpctl's for pages when `None`.
+    /// The Accept header, the one for pages when `None`.
     pub accept: Option<String>,
     pub max_redirects: usize,
 }
@@ -63,14 +62,12 @@ impl Default for Options {
 /// Why a fetch gave no page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
-    /// The URL, or a redirect, breaks a rule (rp's `Refused`); the model
-    /// sees why.
+    /// The URL, or a redirect, breaks a rule; the model sees why.
     Refused(String),
-    /// The URL was allowed but reading it failed (rp's `FetchError`).
+    /// The URL was allowed but reading it failed.
     Failed(String),
-    /// Where rpctl's reader raises an exception of another kind, which
-    /// ends the tool call (rpctl's `fetch_url failed: <type>: <message>`)
-    /// and is not retried: the type, then the message.
+    /// Where Python's reader raises an exception of another kind, which ends
+    /// the tool call and is not retried: the type, then the message.
     Raised(&'static str, String),
 }
 
@@ -128,9 +125,8 @@ pub enum ConnectError {
     Other(String),
 }
 
-/// Opens the connection to an address [`vet`] checked: TCP, and TLS for
-/// https verified against `host` (rpctl's `_open_connection`, which its
-/// tests replace the same way).
+/// Opens the connection to an address [`vet`] checked: TCP, and TLS for https
+/// verified against `host` (the tests replace it).
 pub trait Connect: Send + Sync {
     fn connect<'a>(
         &'a self,
@@ -197,8 +193,7 @@ impl Connect for Direct {
     }
 }
 
-/// Why a certificate did not verify, in words (OpenSSL's, where rpctl
-/// shows its `verify_message`).
+/// Why a certificate did not verify, in words (OpenSSL's `verify_message`).
 fn certificate_problem(why: &rustls::CertificateError) -> String {
     use rustls::CertificateError as E;
     match why {
@@ -254,7 +249,7 @@ pub async fn get(
         })??;
         let status = exchange.response.status().as_u16();
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            // rpctl's `if not loc`: an empty header is none.
+            // `if not loc`: an empty header is none.
             let location = joined(exchange.response.headers(), "location");
             let Some(location) = location.filter(|l| !l.is_empty()) else {
                 return Err(FetchError::Failed(format!(
@@ -304,11 +299,11 @@ impl Drop for Exchange {
     }
 }
 
-/// The request target as it goes on the wire. rpctl's http.client sends
-/// the path as written; the http crate refuses `<`, `>` and `` ` `` in a
-/// path and `"`, `<`, `>` in a query, so those are percent-encoded, which
-/// servers read alike. A non-ASCII path fails, as http.client's ASCII
-/// encoding of the request line raises.
+/// The request target as it goes on the wire. Python's http.client sends the
+/// path as written; the http crate refuses `<`, `>` and `` ` `` in a path and
+/// `"`, `<`, `>` in a query, so those are percent-encoded, which servers read
+/// alike. A non-ASCII path fails, as http.client's ASCII encoding of the
+/// request line raises.
 fn wire_path(path: &str) -> Result<String, String> {
     if !path.is_ascii() {
         return Err("its path is not ASCII".into());
@@ -336,8 +331,8 @@ fn wire_path(path: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// rpctl's `_request`: the first three addresses in turn, each within
-/// `wait` for the response head.
+/// The request: the first three addresses in turn, each within `wait` for the
+/// response head.
 async fn request(
     target: &Target,
     addrs: &[IpAddr],
@@ -490,10 +485,10 @@ enum Gz {
     Done,
 }
 
-/// zlib's `decompressobj`, as rpctl's `_read_body` uses it: zlib-wrapped,
-/// raw or gzip deflate, each checked as zlib checks it (a bad header or
-/// check value fails; a stream cut short keeps what it gave; bytes after
-/// the end are ignored).
+/// zlib's `decompressobj`, as Python reads a body with it: zlib-wrapped, raw or
+/// gzip deflate, each checked as zlib checks it (a bad header or check value
+/// fails; a stream cut short keeps what it gave; bytes after the end are
+/// ignored).
 struct Inflate {
     z: flate2::Decompress,
     /// `None` for zlib and raw.
@@ -627,9 +622,8 @@ fn gzip_header_len(head: &[u8]) -> Result<Option<usize>, String> {
     Ok((head.len() >= at).then_some(at))
 }
 
-/// rpctl's `_read_body`: at most `max_bytes` decoded, and whether there
-/// was more. Compressed bytes are read no further than twice the cap and
-/// 64 KiB.
+/// The body: at most `max_bytes` decoded, and whether there was more.
+/// Compressed bytes are read no further than twice the cap and 64 KiB.
 async fn read_body(
     body: &mut hyper::body::Incoming,
     max_bytes: usize,

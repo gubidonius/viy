@@ -11,10 +11,9 @@ use crate::NoticeEvent;
 /// terminal when a line is read.
 pub type Asking = Pin<Box<dyn Future<Output = Answer> + Send>>;
 
-/// A question the engine asks the user (rp's `_confirm`, the failover and
-/// resume questions). The chat mode's yes is decided by the engine
-/// before a question reaches the UI (rpctl `modes.py`); the UI only shows
-/// and collects.
+/// A question the engine asks the user (an approval, the failover and resume
+/// questions). The chat mode's yes is decided by the engine before a question
+/// reaches the UI; the UI only shows and collects.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     /// Lets a chat mode answer for the user; `None` always waits
@@ -24,11 +23,10 @@ pub struct Question {
     pub choices: Choices,
     /// What Enter alone answers.
     pub default: Answer,
-    /// What is answered with nobody to ask: no for every approval
-    /// (rp's `_confirm` without a TTY), the default for `viy up`'s questions
-    /// (rp's `pod._ask`).
+    /// What is answered with nobody to ask: no for every approval, the default
+    /// for `viy up`'s questions.
     pub unattended: Answer,
-    /// What rp prints on the lines before the question (why it asks, the
+    /// What is printed on the lines before the question (why it asks, the
     /// reviewer's verdict): shown with it, and kept with its answer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reason: Vec<NoticeEvent>,
@@ -71,9 +69,9 @@ impl Question {
         }
     }
 
-    /// `[Y/n, q = cancel]` (rp's `/rewind` "put them back?"): Enter is
-    /// yes; `q`, Ctrl-C and nobody to ask cancel ([`Answer::Cancel`]).
-    /// No chat mode answers it.
+    /// `[Y/n, q = cancel]` (`/rewind`'s "put them back?"): Enter is yes; `q`,
+    /// Ctrl-C and nobody to ask cancel ([`Answer::Cancel`]). No chat mode
+    /// answers it.
     pub fn yes_no_cancel(prompt: impl Into<String>) -> Self {
         Self {
             choices: Choices::YesNoCancel,
@@ -83,9 +81,8 @@ impl Question {
         }
     }
 
-    /// One of `options` (rp's numbered lists: `/rewind`, `/resume`):
-    /// Enter takes `default`, nobody to ask and `q` take none
-    /// ([`Answer::No`]).
+    /// One of `options` (numbered lists: `/rewind`, `/resume`): Enter takes
+    /// `default`, nobody to ask and `q` take none ([`Answer::No`]).
     pub fn pick(prompt: impl Into<String>, options: Vec<String>, default: u32) -> Self {
         Self {
             choices: Choices::Pick,
@@ -95,9 +92,9 @@ impl Question {
         }
     }
 
-    /// The choices as rp writes them after the prompt: `[y/N]`, `[Y/n]`
-    /// (rp's `pod._ask` when the default is yes), `[y/N/a=always]`, and
-    /// for a pick rp's `/rewind` `[1-3, Enter = 3, q = cancel]`.
+    /// The choices as written after the prompt: `[y/N]`, `[Y/n]` (when the
+    /// default is yes), `[y/N/a=always]`, and for a pick `/rewind`'s `[1-3,
+    /// Enter = 3, q = cancel]`.
     pub fn hint(&self) -> String {
         let hint = self.choices_hint();
         if self.this_chat {
@@ -125,8 +122,7 @@ impl Question {
     }
 }
 
-/// The kinds of question a chat mode may answer (rpctl `modes.KINDS`; the
-/// serialized names are rp's).
+/// The kinds of question a chat mode may answer, with their serialized names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]

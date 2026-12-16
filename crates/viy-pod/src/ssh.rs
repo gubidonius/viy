@@ -1,17 +1,13 @@
-//! SSH to the pod and its pinned host key: rpctl's `find_ssh_pubkey`,
-//! `host_key_alias`, `ssh_opts`, `ssh_endpoint`, `_tcp_open`,
-//! `pinned_fingerprint`, `forget_host_key`, `logged_host_keys`,
-//! `scan_host_key`, `_pin_checked_key`, `_preflight_ssh` and `wait_ssh`'s
-//! probe. Pinned by the pod/ssh fixture.
+//! SSH to the pod and its pinned host key. Pinned by the pod/ssh fixture.
 //!
-//! Host keys live in rp's `known_hosts` (shared until cutover, kb d006),
-//! not `~/.ssh/known_hosts`, under an alias per pod name and volume
-//! ([`host_key_alias`]): a pod's address changes with every recreate, its
-//! key, kept on the network volume, does not. First contact with a key is
+//! Host keys live in the pod state's `known_hosts` (shared with rp until
+//! cutover, kb d006), not `~/.ssh/known_hosts`, under an alias per pod name and
+//! volume ([`host_key_alias`]): a pod's address changes with every recreate,
+//! its key, kept on the network volume, does not. First contact with a key is
 //! checked against the fingerprint the pod printed in its boot log, which
-//! arrives over RunPod's HTTPS API; with no fingerprint there, it is trust
-//! on first use. That defeats someone on the network path, not RunPod,
-//! who can read the key off the volume.
+//! arrives over RunPod's HTTPS API; with no fingerprint there, it is trust on
+//! first use. That defeats someone on the network path, not RunPod, who can
+//! read the key off the volume.
 //!
 //! The commands run through [`ExecBackend`] (kb d037), so tests script them.
 
@@ -153,11 +149,11 @@ impl Ssh<'_> {
         Ok(self.alias_for(&state::load(self.paths)?))
     }
 
-    /// The host-key options every ssh gets: rp's `known_hosts`, the alias,
-    /// `StrictHostKeyChecking=strict` (`accept-new` pins on first use), an
-    /// ed25519 host key only (the pod's sshd has no other, so an endpoint
-    /// offering another type is never pinned or accepted), and keepalives
-    /// that end a dead connection within 45 s.
+    /// The host-key options every ssh gets: the pod state's `known_hosts`, the
+    /// alias, `StrictHostKeyChecking=strict` (`accept-new` pins on first use),
+    /// an ed25519 host key only (the pod's sshd has no other, so an endpoint
+    /// offering another type is never pinned or accepted), and keepalives that
+    /// end a dead connection within 45 s.
     pub fn opts(&self, strict: &str) -> io::Result<Vec<OsString>> {
         self.opts_under(&self.alias()?, strict)
     }
@@ -376,8 +372,8 @@ impl Ssh<'_> {
         port: u16,
         say: Say<'_>,
     ) -> io::Result<bool> {
-        // One reading of pod.json, so the key is checked and pinned under
-        // one alias even if rp saves the state meanwhile.
+        // One reading of pod.json, so the key is checked and pinned under one
+        // alias even if another process saves the state meanwhile.
         let state = state::load(self.paths)?;
         let alias = self.alias_for(&state);
         let first_contact = self.fingerprint_under(&alias).await?.is_none();

@@ -1,7 +1,7 @@
-//! rpctl's test_shutdown.py (timeout parsing, finding and closing chats,
-//! the order of the steps when it fires), and the countdown, the state
-//! file and the command, against scripted chats and processes. Nothing is
-//! powered off and no pod is touched: every command goes to a FakeExec.
+//! Timeout parsing, finding and closing chats, the order of the steps when it
+//! fires, the countdown, the state file and the command, against scripted chats
+//! and processes. Nothing is powered off and no pod is touched: every command
+//! goes to a FakeExec.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -100,8 +100,7 @@ fn viy_chats_too() {
     assert!(!is_chat(&argv(&["/x/viyx", "chat"])));
 }
 
-/// Not in rp's tests: viy's chat opens bare and with `resume` and `fork`
-/// (kb d067, d083), which rp's `_is_chat` does not know.
+/// viy's chat opens bare and with `resume` and `fork` (kb d067, d083).
 #[test]
 fn viy_opens_its_chat_bare_and_with_resume_and_fork() {
     assert!(is_chat(&argv(&["/home/u/.cargo/bin/viy"])));
@@ -182,9 +181,9 @@ async fn finds_chats_saves_them_and_kills_stuck_ones() {
     }
 }
 
-/// Not in rp's tests: viy's chats opened bare and with `resume` and
-/// `fork` (kb d067, d083) are found, told to save and closed, their
-/// command lines exactly as the real ones (nothing after a bare `viy`).
+/// viy's chats opened bare and with `resume` and `fork` (kb d067, d083) are
+/// found, told to save and closed, their command lines exactly as the real ones
+/// (nothing after a bare `viy`).
 #[tokio::test]
 async fn viys_bare_resume_and_fork_chats_are_found_and_closed() {
     let dir = ScratchDir::new("shutdown-viy-chats").unwrap();
@@ -761,8 +760,8 @@ async fn waking_past_the_deadline_gives_a_minute() {
     );
     assert_eq!(code, 0);
     let notes: Vec<String> = machine.sent().iter().map(|a| a[6].clone()).collect();
-    // Under a minute left, both warnings go out at once, as rp's do: the
-    // 10-minute one is looked at first.
+    // Under a minute left, both warnings go out at once: the 10-minute one is
+    // looked at first.
     let early = "In 30s: open chats close and the pod stops. Cancel: viy shutdown --cancel";
     assert_eq!(
         notes,
@@ -833,7 +832,7 @@ fn a_live_runner_is_the_scheduled_shutdown() {
         )
     );
     assert_eq!(Scheduled::live(paths), Some(scheduled));
-    // rp's spelling, poweroff left out as rp's reader allows.
+    // rp's spelling, poweroff left out as its reader allows.
     fs::write(
         paths.shutdown_state_file(),
         format!(r#"{{"pid": {}, "deadline": 5.0}}"#, process.id()),
@@ -1093,8 +1092,8 @@ async fn the_runner_is_started_detached_and_recorded() {
 
 // --------------------------------------------------------------- the oracle
 
-/// rpctl's `parse_when`, `_is_chat` and `_fmt` against viy's on generated
-/// inputs (its answers recorded, kb d226).
+/// Timeout parsing, chat detection and formatting against their recorded
+/// answers on generated inputs (kb d226).
 mod oracle {
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -1143,8 +1142,8 @@ mod oracle {
         }
     }
 
-    /// Whether `args` is bare viy, past its options: viy's chat, which rp's
-    /// `_is_chat` does not count (kb d067).
+    /// Whether `args` is bare viy, past its options: viy's chat, which the
+    /// recording does not count (kb d067).
     fn viy_alone(args: &[&str]) -> bool {
         let tool = |a: &&str| {
             ["rp", "rpctl", "viy"].contains(a) || a.ends_with("/rp") || a.ends_with("/viy")
@@ -1158,7 +1157,7 @@ mod oracle {
                 .all(|a| a.is_empty() || a.starts_with('-'))
     }
 
-    /// The same answer as rpctl's `_is_chat` for every command line.
+    /// The recorded answer for every command line.
     #[test]
     fn is_chat_matches_rpctl() {
         let mut oracle = Oracle::recorded("viy-pod/shutdown.is_chat_matches_rpctl").unwrap();
@@ -1188,7 +1187,7 @@ mod oracle {
             let args: Vec<&str> = (0..g.below(6)).map(|_| pick(&mut g, &pieces)).collect();
             let ours = is_chat(&argv(&args));
             if viy_alone(&args) {
-                // viy's own chats rp does not know (kb d067).
+                // viy's own chats, which the recording does not know (kb d067).
                 continue;
             }
             let theirs = oracle

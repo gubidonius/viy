@@ -1,9 +1,9 @@
-//! The approver bench's deterministic layer (bench/approver, kb d111): the
-//! job on stdin (`{"bases": [...], "verdicts": [...], "answers": [...]}`,
-//! as the `approve/decisions` fixture's table takes it, each base a case with
-//! `cmd`, `net`, `taint`, `mode`, `rules`) through [`approve::decide`] for
-//! every verdict and answers, written to stdout in that table's format, so
-//! `bench/approver/run.py` can set it beside rpctl's recorded runs.
+//! The approver bench's deterministic layer (bench/approver, kb d111): the job
+//! on stdin (`{"bases": [...], "verdicts": [...], "answers": [...]}`, as the
+//! `approve/decisions` fixture's table takes it, each base a case with `cmd`,
+//! `net`, `taint`, `mode`, `rules`) through [`approve::decide`] for every
+//! verdict and answers, written to stdout in that table's format, so
+//! `bench/approver/run.py` can set it beside the recorded runs.
 //!
 //! The reviewer is not asked: its call is recorded and answered with the
 //! run's verdict, in the table's words. The user answers at a terminal,

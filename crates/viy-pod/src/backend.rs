@@ -1,6 +1,6 @@
-//! Where the model is hosted, from the `BACKEND` key: rpctl's `backend.py`.
-//! The commands and the chat ask a [`Backend`] for the endpoint, its key
-//! and model, and what to say, and run the lifecycle verbs for it:
+//! Where the model is hosted, from the `BACKEND` key. The commands and the chat
+//! ask a [`Backend`] for the endpoint, its key and model, and what to say, and
+//! run the lifecycle verbs for it:
 //!
 //! - `runpod`: vLLM on a RunPod GPU pod, the default ([`crate::commands`]);
 //! - `openai`: a hosted OpenAI-compatible endpoint (OpenRouter, Together,
@@ -41,8 +41,8 @@ impl Backend {
     #[allow(non_upper_case_globals)]
     pub const Runpod: Self = Self::Managed;
 
-    /// The one `BACKEND` names, in any case, empty meaning RunPod; else
-    /// rpctl's message.
+    /// The one `BACKEND` names, in any case, empty meaning RunPod; else the
+    /// unknown-backend message.
     pub fn resolve(cfg: &Config) -> Result<Self, String> {
         let kind = cfg.get("BACKEND").unwrap_or("").trim().to_lowercase();
         match kind.as_str() {
@@ -157,7 +157,7 @@ impl Backend {
     }
 }
 
-/// rpctl's `NotSupported`: `viy <verb>` for a backend without it.
+/// `viy <verb>` for a backend without it: not supported.
 pub fn not_supported(backend: Backend, verb: &str) -> CommandError {
     CommandError::Exit(format!(
         "`viy {verb}` is not available for the '{}' backend.",

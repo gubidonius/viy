@@ -3,17 +3,16 @@
 //! (kb d036), and frames are drawn at most 30 a second, each in one
 //! synchronized write.
 //!
-//! The answer streams as Markdown: its finished blocks become cells, the
-//! open one is drawn again with each delta as the transcript's live tail
-//! ([`markdown::finished`]), which scrolls with it. Reasoning is drawn live
-//! (rp `/think on`) and then kept as a cell; running tools show a card with
-//! the last lines of their output in the tail, a cell when the call ends.
-//! Ctrl-T draws every card's output and every trace whole. The footer
-//! shows the engine's statuses, queued lines and the scroll position
-//! ([`crate::footer`]); the tab title spins while a turn runs and blinks
-//! "Action required" while a box waits ([`tabtitle`]), if the chat turned
-//! it on. Questions are boxes above the input, taking only keys pressed
-//! after they have been seen ([`crate::question`]).
+//! The answer streams as Markdown: its finished blocks become cells, the open
+//! one is drawn again with each delta as the transcript's live tail
+//! ([`markdown::finished`]), which scrolls with it. Reasoning is drawn live and
+//! then kept as a cell; running tools show a card with the last lines of their
+//! output in the tail, a cell when the call ends. Ctrl-T draws every card's
+//! output and every trace whole. The footer shows the engine's statuses, queued
+//! lines and the scroll position ([`crate::footer`]); the tab title spins while
+//! a turn runs and blinks "Action required" while a box waits ([`tabtitle`]),
+//! if the chat turned it on. Questions are boxes above the input, taking only
+//! keys pressed after they have been seen ([`crate::question`]).
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -231,9 +230,9 @@ pub struct App {
     repaint: bool,
     /// Tool output and reasoning drawn whole (Ctrl-T).
     expanded: bool,
-    /// Answers drawn as Markdown (rp `/md on`, its default).
+    /// Answers drawn as Markdown (`/md on`, the default).
     markdown: bool,
-    /// The reasoning trace drawn (rp `/think on`, its default).
+    /// The reasoning trace drawn (`/think on`, the default).
     show_think: bool,
     /// Where a selection is copied (kb d150).
     clipboard: Clipboard,
@@ -342,9 +341,8 @@ impl App {
         self.clipboard = clipboard;
     }
 
-    /// Sets the tab title from now on, in `encoding` (rp's
-    /// `CHAT_TAB_TITLE`): the terminal's own title must already be saved
-    /// ([`Tui::save_title`]).
+    /// Sets the tab title from now on, in `encoding`: the terminal's own title
+    /// must already be saved ([`Tui::save_title`]).
     pub fn tab_title(&mut self, encoding: tabtitle::Encoding) {
         self.tab = Some(encoding);
         self.tab_shown = None;
@@ -781,8 +779,8 @@ impl App {
             }
             EventMsg::QuestionResolved(e) => {
                 if let Some(question) = self.questions.resolve(&e.question_id) {
-                    // Answered by the mode (Shift+Tab at the box): rp's
-                    // "y (auto)" where the user's answer would be.
+                    // Answered by the mode (Shift+Tab at the box): "y (auto)"
+                    // where the user's answer would be.
                     let cell = match &e.by {
                         _ if question.is_secret() => question.secret_cell(false),
                         Some(mode) => question.cell_by(viy_protocol::Answer::Yes, mode),
@@ -1282,8 +1280,8 @@ impl App {
     }
 
     /// The slash commands that are the screen's own: `/exit`, `/redraw`
-    /// (Ctrl-L), and rp's `/think` and `/md`, which only change what is
-    /// shown. True when `rest` (after the `/`) was one.
+    /// (Ctrl-L), `/think` and `/md`, which only change what is shown. True when
+    /// `rest` (after the `/`) was one.
     fn screen_command(&mut self, rest: &str) -> bool {
         let (cmd, arg) = rest.split_once(' ').unwrap_or((rest, ""));
         let arg = arg.trim();
@@ -1322,8 +1320,8 @@ impl App {
         true
     }
 
-    /// Asks the engine to close the chat: it closes the turn running into
-    /// the history and saves the session first, as rp does.
+    /// Asks the engine to close the chat: it closes the turn running into the
+    /// history and saves the session first.
     fn close(&mut self) {
         if !self.closing {
             self.closing = true;
@@ -1792,10 +1790,9 @@ impl App {
     }
 
     /// Queues the tab title into `out` when it changed: while a box waits,
-    /// whatever asked it, the blinking "Action required" from the frame
-    /// that first saw it (kb d199); else the spinner while a turn runs,
-    /// else the idle glyph (rp's `TabTitle`). Written with the frame drawn
-    /// at `now`, in its one write.
+    /// whatever asked it, the blinking "Action required" from the frame that
+    /// first saw it (kb d199); else the spinner while a turn runs, else the
+    /// idle glyph. Written with the frame drawn at `now`, in its one write.
     fn write_title(&mut self, out: &mut impl Write, now: Instant) -> io::Result<()> {
         let Some(encoding) = self.tab else {
             return Ok(());

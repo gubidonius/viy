@@ -1,11 +1,10 @@
-//! The elision against rpctl's: the `chat/elision` fixture (rpctl's
-//! `_elide_before` and `_maybe_elide_tool_results` on the same histories).
+//! The elision against the recorded answers of the `chat/elision` fixture.
 //!
 //! A write_file call whose contents are elided gets its arguments written
-//! again: rpctl with `json.dumps` (", " and ": "), viy compactly (kb d030),
-//! so the arguments are compared as JSON and the characters saved differ
-//! by exactly the two spellings' lengths, which the notice's "~N tokens"
-//! shows.
+//! again: the recordings with Python's `json.dumps` spacing (", " and ": "),
+//! viy compactly (kb d030), so the arguments are compared as JSON and the
+//! characters saved differ by exactly the two spellings' lengths, which the
+//! notice's "~N tokens" shows.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -98,7 +97,7 @@ fn parsed(messages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// How many more characters rpctl's spelling of the rewritten write_file
+/// How many more characters the recorded spelling of the rewritten write_file
 /// arguments has than viy's.
 fn spelling_delta(rp: &[Value], viy: &[Value]) -> isize {
     let args = |ms: &[Value]| -> Vec<String> {
@@ -245,8 +244,7 @@ fn maybe_elide_equals_rpctl() {
     }
 }
 
-/// rpctl test_features.py ContextTests' `_turn`: a write_file of `big`
-/// whose result is `big` too.
+/// A write_file of `big` whose result is `big` too.
 fn write_turn(i: usize, big: &str) -> Vec<Value> {
     let args = json!({"path": format!("f{i}.txt"), "content": big}).to_string();
     vec![
@@ -259,7 +257,7 @@ fn write_turn(i: usize, big: &str) -> Vec<Value> {
     ]
 }
 
-/// rpctl test_workflows.py's `_turn`: a plain exchange.
+/// A plain exchange.
 fn plain_turn(i: usize) -> Vec<Value> {
     vec![
         json!({"role": "user", "content": format!("q{i}")}),
@@ -278,7 +276,6 @@ fn elide_now(d: &mut crate::chat::tests::Direct) {
     d.chat.maybe_elide_tool_results(&ctx, &json!("next"));
 }
 
-// rpctl ContextTests.test_old_tool_output_is_elided_past_the_threshold.
 #[test]
 fn old_tool_output_is_elided_past_the_threshold() {
     let (mut d, _s) = tool_chat();
@@ -318,7 +315,6 @@ fn old_tool_output_is_elided_past_the_threshold() {
     assert!(d.said()[0].contains("elided 4 old tool outputs"));
 }
 
-// rpctl ContextTests.test_nothing_is_elided_below_the_threshold.
 #[test]
 fn nothing_is_elided_below_the_threshold() {
     let (mut d, _s) = tool_chat();
@@ -373,7 +369,6 @@ fn not_read(out: &Value) -> bool {
         .is_some_and(|e| e.contains("have not read it"))
 }
 
-// rpctl WriteGuardForgetsTests.test_elided_read_must_be_read_again.
 #[tokio::test]
 async fn elided_read_must_be_read_again() {
     let (mut d, s) = tool_chat();
@@ -396,7 +391,6 @@ async fn elided_read_must_be_read_again() {
     assert!(not_read(&d.write_new("b.txt").await));
 }
 
-// rpctl WriteGuardForgetsTests.test_a_recent_read_keeps_the_file_writable.
 #[tokio::test]
 async fn a_recent_read_keeps_the_file_writable() {
     let (mut d, s) = tool_chat();
@@ -416,7 +410,6 @@ async fn a_recent_read_keeps_the_file_writable() {
     assert_eq!(d.write_new("a.txt").await["ok"], true);
 }
 
-// rpctl WriteGuardForgetsTests.test_explore_reports_are_not_elided.
 #[test]
 fn explore_reports_are_not_elided() {
     let (mut d, _s) = tool_chat();
@@ -614,9 +607,9 @@ fn incremental_instructions_and_restates_equal_rpctl() {
     }
 }
 
-// ---- rpctl test_workflows.py CompactionTests, BackgroundCompactionTests ----
+// ---- Compaction, background compaction ----
 
-/// rpctl test_workflows.py's `_turn(i)`: a question and its answer.
+/// A question and its answer.
 fn qa(i: usize) -> Vec<Value> {
     vec![
         json!({"role": "user", "content": format!("q{i} {}", "u".repeat(400))}),
@@ -648,7 +641,6 @@ fn starts_summary(m: &Value) -> bool {
         .is_some_and(|c| c.starts_with(SUMMARY_HEAD))
 }
 
-// rpctl CompactionTests.test_request_shares_the_normal_turn_prefix.
 #[tokio::test]
 async fn request_shares_the_normal_turn_prefix() {
     let (mut d, _s) = compacting(json!([streamed("the summary")]), &[]);
@@ -666,7 +658,6 @@ async fn request_shares_the_normal_turn_prefix() {
     assert!(starts_summary(&d.chat.messages[0]));
 }
 
-// rpctl CompactionTests.test_thinking_is_off_unless_configured.
 #[tokio::test]
 async fn thinking_is_off_unless_configured() {
     let off = json!({"enable_thinking": false, "preserve_thinking": false});
@@ -683,8 +674,8 @@ async fn thinking_is_off_unless_configured() {
     assert_ne!(sent(&d)[0]["chat_template_kwargs"], off);
 }
 
-// rpctl CompactionTests.test_a_connection_lost_mid_stream_fails_cleanly,
-// the connection breaking in the scripted HTTP client after one piece.
+// A connection lost mid-stream fails cleanly, the connection breaking in the
+// scripted HTTP client after one piece.
 #[tokio::test]
 async fn a_connection_lost_mid_stream_fails_cleanly() {
     use viy_testkit::http::FakeHttp;
@@ -709,7 +700,6 @@ async fn a_connection_lost_mid_stream_fails_cleanly() {
     assert_eq!(d.chat.messages, qa(1));
 }
 
-// rpctl CompactionTests.test_empty_reply_is_retried_without_tools.
 #[tokio::test]
 async fn empty_reply_is_retried_without_tools() {
     let (mut d, _s) = compacting(json!([{"stream": []}, streamed("the summary")]), &[]);
@@ -726,7 +716,6 @@ async fn empty_reply_is_retried_without_tools() {
     );
 }
 
-// rpctl CompactionTests.test_reasoning_that_fills_the_budget_reports_the_limit.
 #[tokio::test]
 async fn reasoning_that_fills_the_budget_reports_the_limit() {
     let (mut d, _s) = compacting(json!([{"stream": [{"finish": "length"}]}]), &[]);
@@ -741,7 +730,6 @@ async fn reasoning_that_fills_the_budget_reports_the_limit() {
     assert_eq!(d.chat.messages, qa(1));
 }
 
-// rpctl CompactionTests.test_oversize_history_keeps_the_earlier_summary_and_whole_turns.
 #[tokio::test]
 async fn oversize_history_keeps_the_earlier_summary_and_whole_turns() {
     let (mut d, _s) = compacting(json!([streamed("new summary")]), &[]);
@@ -806,7 +794,6 @@ fn shell_turn(output: &str) -> Vec<Value> {
     ]
 }
 
-// rpctl CompactionTests.test_cheap_trim_first_and_model_only_when_needed.
 #[tokio::test]
 async fn cheap_trim_first_and_model_only_when_needed() {
     let (mut d, _s) = compacting(json!([streamed("the summary")]), &[]);
@@ -827,7 +814,6 @@ async fn cheap_trim_first_and_model_only_when_needed() {
     assert_eq!(d.chat.messages[2..], qa(2)[..]);
 }
 
-// rpctl CompactionTests.test_full_or_a_focus_always_summarizes.
 #[tokio::test]
 async fn full_or_a_focus_always_summarizes() {
     let (mut d, _s) = compacting(
@@ -854,7 +840,6 @@ async fn full_or_a_focus_always_summarizes() {
     );
 }
 
-// rpctl CompactionTests.test_an_incremental_pass_that_rewrites_everything_replaces.
 #[tokio::test]
 async fn an_incremental_pass_that_rewrites_everything_replaces() {
     let earlier: String = (0..10)
@@ -889,7 +874,6 @@ async fn an_incremental_pass_that_rewrites_everything_replaces() {
     );
 }
 
-// rpctl CompactionTests.test_large_summaries_are_consolidated.
 #[test]
 fn large_summaries_are_consolidated() {
     let (mut d, _s) = compacting(json!([]), &[]);
@@ -921,7 +905,6 @@ fn large_summaries_are_consolidated() {
     assert_eq!(d.chat.messages[2..], qa(2)[..]);
 }
 
-// rpctl CompactionTests.test_files_read_in_the_kept_turn_stay_writable.
 #[tokio::test]
 async fn files_read_in_the_kept_turn_stay_writable() {
     let (mut d, s) = compacting(json!([streamed("the summary")]), &[]);
@@ -936,7 +919,6 @@ async fn files_read_in_the_kept_turn_stay_writable() {
     assert_eq!(d.write_new("b.txt").await["ok"], true);
 }
 
-// rpctl CompactionTests.test_a_bare_summary_is_not_compacted_again.
 #[tokio::test]
 async fn a_bare_summary_is_not_compacted_again() {
     let (mut d, _s) = compacting(json!([streamed("bigger summary")]), &[]);
@@ -949,7 +931,6 @@ async fn a_bare_summary_is_not_compacted_again() {
     assert!(d.said().iter().any(|s| s.contains("nothing new")));
 }
 
-// rpctl CompactionTests.test_each_pass_is_traced.
 #[tokio::test]
 async fn each_pass_is_traced() {
     let (mut d, s) = compacting(
@@ -982,8 +963,8 @@ async fn each_pass_is_traced() {
     assert!(r.get("ttft_secs").is_some());
 }
 
-/// rpctl BackgroundCompactionTests' chat: the background pass starts at
-/// once and trimming never suffices.
+/// The background compaction tests' chat: the background pass starts at once
+/// and trimming never suffices.
 fn background_chat(responses: Value) -> (crate::chat::tests::Direct, ScratchDir) {
     let (mut d, s) = compacting(responses, &[]);
     d.chat.fractions.background_at = 0.0001;
@@ -1006,7 +987,6 @@ async fn background_done(d: &crate::chat::tests::Direct) {
     panic!("the background summary did not finish");
 }
 
-// rpctl BackgroundCompactionTests.test_summary_written_after_a_turn_is_used_at_compaction.
 #[tokio::test]
 async fn summary_written_after_a_turn_is_used_at_compaction() {
     let (mut d, _s) = background_chat(json!([bg_reply("bg summary")]));
@@ -1033,7 +1013,6 @@ async fn summary_written_after_a_turn_is_used_at_compaction() {
     assert!(d.chat.background.is_none());
 }
 
-// rpctl BackgroundCompactionTests.test_a_changed_history_discards_it.
 #[tokio::test]
 async fn a_changed_history_discards_it() {
     let (mut d, _s) = background_chat(json!([
@@ -1061,7 +1040,6 @@ async fn a_changed_history_discards_it() {
     );
 }
 
-// rpctl BackgroundCompactionTests.test_not_started_below_the_threshold_or_twice.
 #[tokio::test]
 async fn not_started_below_the_threshold_or_twice() {
     let (mut d, _s) = background_chat(json!([
@@ -1079,7 +1057,6 @@ async fn not_started_below_the_threshold_or_twice() {
     assert_eq!(sent(&d).len(), 1); // started once
 }
 
-// rpctl WriteGuardForgetsTests.test_compaction_new_chat_and_resume_forget_reads.
 #[tokio::test]
 async fn compaction_new_chat_and_resume_forget_reads() {
     let (mut d, s) = compacting(json!([streamed("summary")]), &[]);
@@ -1099,8 +1076,8 @@ async fn compaction_new_chat_and_resume_forget_reads() {
     assert!(not_read(&d.write_new("a.txt").await));
 }
 
-// rpctl ChatAutosaveTests.test_compaction_is_logged_without_a_transcript_backup:
-// the session log is the backup, and search still finds what was summarised.
+// Compaction is logged without a transcript backup: the session log is the
+// backup, and search still finds what was summarised.
 #[tokio::test]
 async fn compaction_is_logged_and_the_old_text_still_found() {
     let mut d = crate::chat::tests::direct(json!([streamed("the summary")]), &[]);
@@ -1128,7 +1105,6 @@ async fn compaction_is_logged_and_the_old_text_still_found() {
     );
 }
 
-// rpctl ResumeShowsWholeChatTests.test_a_real_compaction_shows_every_turn_once_on_resume.
 #[tokio::test]
 async fn a_real_compaction_shows_every_turn_once_on_resume() {
     let mut d = crate::chat::tests::direct(

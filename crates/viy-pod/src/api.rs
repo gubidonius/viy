@@ -1,13 +1,12 @@
-//! RunPod's APIs: REST v2 (`api.runpod.io/v2`) for pods and network
-//! volumes, GraphQL for the GPU stock, and the v2 platform log stream,
-//! readable before ssh is. rpctl's `api.py`, which spoke REST v1
-//! (`rest.runpod.io/v1`) until RunPod retired it on 2026-08-02 (kb f150):
-//! viy speaks v2 on the wire and hands its callers v1's shapes, translated
-//! in [`crate::wire`] (kb d151). The pod/api fixture pins the rest: the
-//! errors, their text and what counts as gone.
+//! RunPod's APIs: REST v2 (`api.runpod.io/v2`) for pods and network volumes,
+//! GraphQL for the GPU stock, and the v2 platform log stream, readable before
+//! ssh is. RunPod retired REST v1 (`rest.runpod.io/v1`) on 2026-08-02 (kb
+//! f150): viy speaks v2 on the wire and hands its callers v1's shapes,
+//! translated in [`crate::wire`] (kb d151). The pod/api fixture pins the rest:
+//! the errors, their text and what counts as gone.
 //!
-//! The safety invariant (rpctl docs/architecture.md 4): never confuse "API
-//! unreachable" with "pod gone". Every failure is a [`RunPodError`]:
+//! The safety invariant: never confuse "API unreachable" with "pod gone". Every
+//! failure is a [`RunPodError`]:
 //!
 //! | What happened | `status_code` | `transient()` | How callers read it |
 //! |---|---|---|---|
@@ -19,20 +18,18 @@
 //! | GraphQL answer with `errors` or without `data` | the status, often 200 | by the status, as above | refused |
 //! | Log stream answers other than 200 | the status | by the status, as above | no platform log |
 //!
-//! The text is rpctl's, `"<METHOD> <path> -> HTTP <status>\n<detail>"`
-//! (the detail is the JSON body pretty-printed, or the first 2000
-//! characters of the text), except where `requests` named an exception
-//! class: viy names its own error kind (flags.md F22), as in
+//! The text is `"<METHOD> <path> -> HTTP <status>\n<detail>"` (the detail is
+//! the JSON body pretty-printed, or the first 2000 characters of the text); a
+//! failure without a status names viy's own error kind (flags.md F22), as in
 //! `"GET /pods -> connection failed: ..."`.
 //!
-//! RunPod's quota is per user, in minute, hour and day windows, and a
-//! request it refuses with 429 may count against it too
-//! (https://docs.runpod.io/api-reference-v2/rate-limits). So a 429 holds
-//! the client and every clone of it: until RunPod's `Retry-After` (or the
-//! reset of the window its `RateLimit` header shows spent, or
-//! [`RATE_LIMIT_FALLBACK`]) has passed, calls fail at once without being
-//! sent, and the error says how long is left (kb d140). rpctl 573dbaa
-//! polled on through a 429.
+//! RunPod's quota is per user, in minute, hour and day windows, and a request
+//! it refuses with 429 may count against it too
+//! (https://docs.runpod.io/api-reference-v2/rate-limits). So a 429 holds the
+//! client and every clone of it: until RunPod's `Retry-After` (or the reset of
+//! the window its `RateLimit` header shows spent, or [`RATE_LIMIT_FALLBACK`])
+//! has passed, calls fail at once without being sent, and the error says how
+//! long is left (kb d140).
 
 use std::fmt;
 use std::sync::Arc;
@@ -156,8 +153,8 @@ impl LogEntry {
             .map(|t| t.to_utc())
     }
 
-    /// The order rpctl sorts by (`api.log_time(entry) or entry["ts"]`): the
-    /// time to the nanosecond as text, else the timestamp as written.
+    /// The order log entries sort by: the time to the nanosecond as text, else
+    /// the timestamp as written.
     fn sort_key(&self) -> String {
         match self.time() {
             Some(time) => time.format("%Y-%m-%dT%H:%M:%S%.9f").to_string(),
@@ -244,7 +241,8 @@ impl RunPod {
         self.held_for().unwrap_or(RATE_LIMIT_FALLBACK)
     }
 
-    /// As [`RunPod::new`], with CLIENT_TAG off sending rp's User-Agent.
+    /// As [`RunPod::new`], with CLIENT_TAG off sending python-requests'
+    /// User-Agent.
     pub fn configured(
         api_key: impl Into<String>,
         http: Arc<dyn HttpClient>,
@@ -257,10 +255,10 @@ impl RunPod {
         this
     }
 
-    /// Every call's headers, rp's `requests.Session` ones in its order,
-    /// without Accept-Encoding and Connection (kb d046), the User-Agent
-    /// the provider marker unless CLIENT_TAG is off (kb d137); `requests`'
-    /// default timeouts, [`viy_http::DEFAULT_TIMEOUT`].
+    /// Every call's headers, Python `requests.Session`'s in their order,
+    /// without Accept-Encoding and Connection (kb d046), the User-Agent the
+    /// provider marker unless CLIENT_TAG is off (kb d137); `requests`' default
+    /// timeouts, [`viy_http::DEFAULT_TIMEOUT`].
     fn request(&self, method: Method, url: String) -> Request {
         Request::new(method, url)
             .header("User-Agent", self.user_agent)
@@ -531,13 +529,13 @@ impl RunPod {
         }
     }
 
-    /// A pod from rpctl's v1 create body (`viy_vllm::build_pod_body`):
-    /// one v2 request per GPU type of its `gpuTypeIds`, in order, until one
-    /// is placed. A type refused for capacity (400) or not open to this
-    /// account (403) passes to the next, as RunPod's v2 guide has it; any
-    /// other refusal ends the search. With every type refused, the error is
-    /// the last capacity refusal, so that failover reads it as v1's one
-    /// "no instances" answer, else the last refusal.
+    /// A pod from the v1 create body (`viy_vllm::build_pod_body`): one v2
+    /// request per GPU type of its `gpuTypeIds`, in order, until one is placed.
+    /// A type refused for capacity (400) or not open to this account (403)
+    /// passes to the next, as RunPod's v2 guide has it; any other refusal ends
+    /// the search. With every type refused, the error is the last capacity
+    /// refusal, so that failover reads it as v1's one "no instances" answer,
+    /// else the last refusal.
     pub async fn create_pod(&self, body: Value) -> Result<Option<Value>, RunPodError> {
         let mut refusal: Option<RunPodError> = None;
         // Never empty: a body without types is still one request.
@@ -571,12 +569,11 @@ impl RunPod {
             .map(drop)
     }
 
-    /// The last `tail` lines of the pod's platform log, oldest first: a
-    /// bounded read of the v2 SSE stream, which never closes. Only log
-    /// payloads count, not keepalives. It stops after a quiet gap of 2 s,
-    /// and fails if no entry had come by then; and it stops at the end of
-    /// `budget`, once anything at all arrives after it (rpctl looks at the
-    /// budget when a line comes), or at once if entries are in hand.
+    /// The last `tail` lines of the pod's platform log, oldest first: a bounded
+    /// read of the v2 SSE stream, which never closes. Only log payloads count,
+    /// not keepalives. It stops after a quiet gap of 2 s, and fails if no entry
+    /// had come by then; and it stops at the end of `budget`, once anything at
+    /// all arrives after it, or at once if entries are in hand.
     pub async fn pod_logs(
         &self,
         pod_id: &str,
@@ -612,8 +609,7 @@ impl RunPod {
             let mut next = std::pin::pin!(response.chunk());
             let read = match tokio::time::timeout_at(deadline, &mut next).await {
                 Ok(read) => read,
-                // Nothing in hand: rpctl still waits for the next line or
-                // the quiet gap.
+                // Nothing in hand: wait for the next line or the quiet gap.
                 Err(_budget_spent) if entries.is_empty() => match next.await {
                     Err(error) => return Err(unavailable(error)),
                     Ok(_) => break,
@@ -688,12 +684,11 @@ fn log_entry(line: &[u8]) -> Option<LogEntry> {
     })
 }
 
-/// rp's `requests` declares a length on every request with a body and a
+/// Python's `requests` declares a length on every request with a body and a
 /// zero one on a bodiless request other than GET and HEAD; hyper leaves the
-/// header off when there is no body.
-/// When RunPod takes requests again after this 429: its `Retry-After` in
-/// seconds, else the largest reset among the windows its `RateLimit` header
-/// shows spent (`"hour";r=0;t=1812, ...`).
+/// header off when there is no body. When RunPod takes requests again after
+/// this 429: its `Retry-After` in seconds, else the largest reset among the
+/// windows its `RateLimit` header shows spent (`"hour";r=0;t=1812, ...`).
 fn retry_after(response: &viy_http::Response) -> Option<Duration> {
     if let Some(seconds) = response
         .header("retry-after")
@@ -754,8 +749,8 @@ fn quote(s: &str) -> String {
     Value::from(s).to_string()
 }
 
-/// A JSON value as Python's `str()` shows it in rpctl's messages and
-/// listings: `None`, `True`, strings bare.
+/// A JSON value as Python's `str()` shows it in messages and listings: `None`,
+/// `True`, strings bare.
 pub(crate) fn shown(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => "None".to_string(),
@@ -766,9 +761,8 @@ pub(crate) fn shown(value: Option<&Value>) -> String {
     }
 }
 
-/// Python's truth of a JSON value, as rp tests one: not null, false, 0,
-/// or empty. GraphQL's `errors`, and pod.json's `tunnel_only` and
-/// `tunnel_pid`.
+/// Python's truth of a JSON value: not null, false, 0, or empty. GraphQL's
+/// `errors`, and pod.json's `tunnel_only` and `tunnel_pid`.
 pub(crate) fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,

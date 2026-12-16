@@ -1,5 +1,5 @@
-//! `viy migrate --finish`: the cutover from rp (ROADMAP phase 8, kb d135).
-//! What rp kept that viy left alone until now comes over in one run:
+//! `viy migrate --finish`: the cutover from rp (kb d135). What rp kept that viy
+//! left alone until now comes over in one run:
 //!
 //! - rp's saved chats, copied into viy's sessions folder with what /rewind
 //!   restores (`<id>.files/`), each under the lock rp takes on it; a chat
@@ -595,8 +595,7 @@ fn rp_sessions_dir(paths: &Paths) -> PathBuf {
     paths.rpctl_data_dir().join("sessions")
 }
 
-/// rp's encrypted folder of the model's repositories (rpctl sandboxgit.py
-/// `CIPHER_DIR`).
+/// rp's encrypted folder of the model's repositories.
 fn rp_sandbox_git(paths: &Paths) -> PathBuf {
     paths.rpctl_data_dir().join("sandbox-git")
 }

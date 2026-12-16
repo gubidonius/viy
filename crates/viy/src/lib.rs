@@ -1,7 +1,4 @@
-//! The `viy` command: argument parsing and dispatch, rpctl's `__main__.py`.
-//!
-//! The parser has all of rpctl's 19 subcommands (WP 1.6); those whose work
-//! package has not come yet say so and exit 1. The pod commands are in
+//! The `viy` command: argument parsing and dispatch. The pod commands are in
 //! [`pods`], `viy shutdown` in [`shutdown`].
 
 pub mod chat;
@@ -61,8 +58,7 @@ impl Terminal {
     }
 }
 
-/// How a command failed: rpctl's `SystemExit`, a message for stderr or
-/// none, and the exit status.
+/// How a command failed: a message for stderr or none, and the exit status.
 #[derive(Debug)]
 pub struct Failure {
     message: Option<String>,
@@ -102,9 +98,9 @@ impl From<&str> for Failure {
 }
 
 /// Runs `viy` with `args` (without the program name) and returns the exit
-/// status: 0, 1 when the command fails (its message on `err`, as rpctl's
-/// `SystemExit`), 2 for a usage error, 130 after Ctrl-C. Output goes to
-/// `out` and `err`, so tests can capture it.
+/// status: 0, 1 when the command fails (its message on `err`), 2 for a usage
+/// error, 130 after Ctrl-C. Output goes to `out` and `err`, so tests can
+/// capture it.
 pub fn run(
     args: impl IntoIterator<Item = OsString>,
     out: &mut (dyn Write + Send),

@@ -1,8 +1,7 @@
-//! The proxy that serves one command's listener (rpctl egress.py `Proxy`).
+//! The proxy that serves one command's listener.
 //!
-//! rpctl serves each connection on a thread of its own; here each is a
-//! task on the runtime the proxy was made on (kb d012), and `close` ends
-//! the listener and every connection through one signal.
+//! Each connection is a task on the runtime the proxy was made on (kb d012),
+//! and `close` ends the listener and every connection through one signal.
 
 use std::io;
 use std::net::IpAddr;
@@ -50,7 +49,7 @@ const OVER_SEND_TIMEOUT: Duration = Duration::from_millis(500);
 /// The pause before accepting again after an accept error.
 const ACCEPT_RETRY: Duration = Duration::from_millis(10);
 
-/// The proxy's caps (rp's `Proxy` keyword arguments).
+/// The proxy's caps.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Seconds without traffic either way before a connection is closed.
@@ -127,7 +126,7 @@ struct State {
     active: usize,
     total: usize,
     listener: Option<StdListener>,
-    /// In the order first reached, as rp's dict.
+    /// In the order first reached.
     reached: IndexMap<String, Reached>,
     blocked: Vec<(Target, u64)>,
     failed: Vec<(Target, u64)>,
@@ -158,14 +157,14 @@ struct Inner {
 #[derive(Clone)]
 pub struct Proxy(Arc<Inner>);
 
-/// What the proxy saw, for the tracer (rp's `events`).
+/// What the proxy saw, for the tracer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub kind: &'static str,
     pub fields: Value,
 }
 
-/// The run_shell result's `network` entry (rp's `report`).
+/// The run_shell result's `network` entry.
 pub type Report = serde_json::Map<String, Value>;
 
 impl Proxy {
@@ -699,8 +698,8 @@ impl Egress for Proxy {
     }
 }
 
-/// Shuts a listening socket down at once, as rp's `_shut`: a connection
-/// attempt after this is refused, whatever task still holds a copy.
+/// Shuts a listening socket down at once: a connection attempt after this is
+/// refused, whatever task still holds a copy.
 fn shut(l: &StdListener) {
     use std::os::fd::AsRawFd;
     // SAFETY: a valid descriptor this proxy holds.

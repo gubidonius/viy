@@ -1,25 +1,24 @@
-//! `viy dev`: developer tools, hidden from `--help`. `viy dev drive
-//! SCENARIO --url URL` runs a scenario through the chat against the model
-//! server at URL and prints every event as a JSON line; problems of the run
-//! go to stderr with exit status 1. As drive_rp's child does for rp, the
-//! chat gets rpctl's DEFAULTS plus the scenario's `config`, with
-//! `VLLM_API_KEY` set to `fake-key`, and before the first step asks the
-//! server for its context length. `--result FILE` writes what the request
-//! log is normalized with: the chat's date and the questions asked, and
-//! the path of the chat's session log.
-//! `--live` drives a real server instead: viy's own config, with the
-//! scenario's `config` on top, and the scripted responses unused.
-//! `--dir DIR` runs the chat as from DIR. A scripted run refuses
-//! instruction files from outside that directory and viy's config
-//! directory, as drive_rp refuses them from outside its tree: a scenario
-//! never carries the files of the project it was started in.
+//! `viy dev`: developer tools, hidden from `--help`. `viy dev drive SCENARIO
+//! --url URL` runs a scenario through the chat against the model server at URL
+//! and prints every event as a JSON line; problems of the run go to stderr with
+//! exit status 1. As with `tools/drive_rp.py`'s child, the chat gets the
+//! recorded DEFAULTS plus the scenario's `config`, with `VLLM_API_KEY` set to
+//! `fake-key`, and before the first step asks the server for its context
+//! length. `--result FILE` writes what the request log is normalized with: the
+//! chat's date and the questions asked, and the path of the chat's session log.
+//! `--live` drives a real server instead: viy's own config, with the scenario's
+//! `config` on top, and the scripted responses unused. `--dir DIR` runs the
+//! chat as from DIR. A scripted run refuses instruction files from outside that
+//! directory and viy's config directory, as drive_rp refuses them from outside
+//! its tree: a scenario never carries the files of the project it was started
+//! in.
 //!
-//! The chat is saved as a session in viy's sessions directory, as every
-//! chat is (kb d083) and as drive_rp saves rp's.
+//! The chat is saved as a session in viy's sessions directory, as every chat is
+//! (kb d083).
 //!
 //! The server, the workspace (the working directory) and HOME and the XDG
-//! directories are the caller's: `tools/drive_rp.py --client viy` sets them
-//! up as for rp (implementation plan 3.4).
+//! directories are the caller's: `tools/drive_rp.py --client viy` sets them up
+//! as for the recording (implementation plan 3.4).
 //!
 //! `viy dev chat --url URL` opens the chat in viy's terminal UI (the shell
 //! of WP 3.6) against the model server at URL, with viy's own config and
@@ -84,7 +83,7 @@ impl DevArgs {
     }
 }
 
-/// What a scripted run's config starts from: rpctl's DEFAULTS and the key
+/// What a scripted run's config starts from: the recorded DEFAULTS and the key
 /// the scenario server takes.
 pub fn scripted_base() -> Config {
     let mut cfg = Config::defaults();
@@ -186,10 +185,10 @@ fn payload_answer(chat: &viy_agent::chat::Chat, job: &Value) -> Value {
     }
 }
 
-/// `viy dev with-model CMD...`: CMD with the model server in its
-/// environment, the pod's activity touched while it runs (a bench sends
-/// requests, not chat turns, and rpctl's reaper goes by that file). The
-/// key goes into CMD's environment only; nothing prints it.
+/// `viy dev with-model CMD...`: CMD with the model server in its environment,
+/// the pod's activity touched while it runs (a bench sends requests, not chat
+/// turns, and the reaper goes by that file). The key goes into CMD's
+/// environment only; nothing prints it.
 fn with_model(
     command: &[std::ffi::OsString],
     paths: &Paths,
@@ -362,16 +361,15 @@ fn chat_ui(
     Ok(())
 }
 
-/// The mode a chat starts in: CHAT_MODE, else normal (rpctl's
-/// `modes.get(...) or modes.DEFAULT`).
+/// The mode a chat starts in: CHAT_MODE, else normal.
 pub(crate) fn chat_mode(cfg: &Config) -> &'static Mode {
     cfg.get("CHAT_MODE")
         .and_then(modes::get)
         .unwrap_or(modes::DEFAULT)
 }
 
-/// Whether the chat sets the tab title (rp's `CHAT_TAB_TITLE`: on only
-/// for `1`, its default).
+/// Whether the chat sets the tab title (`CHAT_TAB_TITLE`: on only for `1`, its
+/// default).
 pub(crate) fn tab_title(cfg: &Config) -> bool {
     cfg.get("CHAT_TAB_TITLE").unwrap_or("1") == "1"
 }
@@ -462,8 +460,8 @@ pub(crate) async fn tui_chat(
     result.map_err(|e| Failure::from(format!("the terminal: {e}")))
 }
 
-/// The desktop popup for one of the chat's notifications: normal
-/// urgency, as rp's "rp up needs an answer" (kb d186, d199).
+/// The desktop popup for one of the chat's notifications: normal urgency, as
+/// "viy up needs an answer" (kb d186, d199).
 fn alert(notification: Notification) -> Alert {
     Alert {
         title: Notification::SUMMARY.into(),
@@ -631,7 +629,7 @@ fn chat_with(
         config_dir: paths.config_dir(),
         home: paths.home.clone(),
         project_dir: project.root().to_path_buf(),
-        // rpctl's state folder: rp and viy lock each other out of a write.
+        // The pod state folder: rp and viy lock each other out of a write.
         locks_dir: paths.pod_state_dir().join("locks"),
         quarantine_dir: paths.state_dir().join("quarantine"),
         sandbox_tmp_dir: paths.state_dir().join("sandbox-tmp"),

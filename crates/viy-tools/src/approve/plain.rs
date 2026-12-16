@@ -1,6 +1,4 @@
-//! Plain commands, the "always" prefixes and the rules file (rpctl
-//! approve.py `plain_pipeline`, `prefix_for`, `load_rules`, `add_rule`,
-//! `rules_allow_net`).
+//! Plain commands, the "always" prefixes and the rules file.
 //!
 //! A command is plain, and so eligible for rule matching, when it is nothing
 //! but words, quotes and the four list and pipe operators; anything else
@@ -16,8 +14,8 @@ use std::path::Path;
 use super::pipe::basename;
 use super::pipe::is_python;
 
-/// Never offered as an "always" prefix: allowing `python` allows
-/// `python -c <anything>`. rpctl's list plus viy (kb d014).
+/// Never offered as an "always" prefix: allowing `python` allows `python -c
+/// <anything>`. Plus viy (kb d014).
 pub const NO_PREFIX: [&str; 41] = [
     "bash", "sh", "zsh", "dash", "env", "sudo", "xargs", "find", "make", "python", "python3",
     "node", "npx", "perl", "ruby", "php", "deno", "bun", "eval", "exec", "timeout", "nohup",
@@ -87,8 +85,7 @@ fn tokens(cmd: &str) -> Option<Vec<Tok>> {
                     word.push(c);
                 }
             }
-            // rpctl calls an empty word (`''`) opaque, and reads a quoted
-            // `'&&'` as the operator; viy calls both opaque.
+            // An empty word (`''`) and a quoted `'&&'` are opaque.
             if quoted_only && word.chars().all(|c| "&|;".contains(c)) {
                 return None;
             }
@@ -162,7 +159,7 @@ fn is_python_versioned(prog: &str) -> bool {
 
 // ------------------------------------------------------------------- rules
 
-/// A rule's first word: network without review (rp's).
+/// A rule's first word: network without review.
 pub const NET_ALLOW: &str = "net-allow";
 /// A rule's first word: outside the sandbox without a question, while the
 /// chat holds no untrusted text (kb d195).
@@ -268,11 +265,11 @@ pub const NO_UNSANDBOXED_WRAPPERS: [&str; 13] = [
     "nsenter", "unshare", "runuser", "sg",
 ];
 
-/// The `net-allow` prefixes in a rules file's text, as lists of words.
-/// Lines whose words cannot be split, and prefixes `prefix_for` would not
-/// offer, are skipped. So is a line holding `#`: the `shlex` crate reads a
-/// word starting with one as a comment, which would leave a shorter, wider
-/// rule than rpctl reads.
+/// The `net-allow` prefixes in a rules file's text, as lists of words. Lines
+/// whose words cannot be split, and prefixes `prefix_for` would not offer, are
+/// skipped. So is a line holding `#`: the `shlex` crate reads a word starting
+/// with one as a comment, which would leave a shorter, wider rule than Python's
+/// `shlex` reads.
 pub fn parse_rules(text: &str) -> Vec<Vec<String>> {
     parse_rules_for(text, NET_ALLOW)
 }

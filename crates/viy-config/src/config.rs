@@ -1,10 +1,10 @@
-//! The layered configuration, lowest to highest: DEFAULTS, the global file,
-//! the selected model profile, viy's secret store, the project's files and
-//! the environment (rpctl's `config.load`, and kb d215 for the store). A
-//! config is an ordered string map; each call site parses the keys it reads
-//! (kb d011). A project file may make the approval mode, the sandbox network
-//! and ask_claude stricter, never looser, and sets no secret, nor where one
-//! is sent or what runs holding one ([`SECRET_ROUTES`]).
+//! The layered configuration, lowest to highest: DEFAULTS, the global file, the
+//! selected model profile, viy's secret store, the project's files and the
+//! environment (kb d215 for the store). A config is an ordered string map; each
+//! call site parses the keys it reads (kb d011). A project file may make the
+//! approval mode, the sandbox network and ask_claude stricter, never looser,
+//! and sets no secret, nor where one is sent or what runs holding one
+//! ([`SECRET_ROUTES`]).
 
 use std::io;
 use std::path::Path;
@@ -207,10 +207,10 @@ impl Config {
                 restore(self, key);
             }
         }
-        // Down the list only: yolo to auto or normal, auto to normal. The
-        // one before counts as the chat would start in it (case and spaces
-        // ignored, a name that is no mode is normal); the project's must
-        // name a mode exactly, as rp's guard compares it.
+        // Down the list only: yolo to auto or normal, auto to normal. The one
+        // before counts as the chat would start in it (case and spaces ignored,
+        // a name that is no mode is normal); the project's must name a mode
+        // exactly.
         let mode = self.get("CHAT_MODE");
         if mode != before.get("CHAT_MODE") {
             let was = before

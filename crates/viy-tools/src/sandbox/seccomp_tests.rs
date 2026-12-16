@@ -83,7 +83,7 @@ fn equals_rpctls_filter_but_for_vsock_sockets() {
         checked += 1;
     }
     assert_eq!(checked, 4 * 15 * 13);
-    // rpctl lets vsock through, which is the one difference.
+    // The recorded filter lets vsock through, which is the one difference.
     assert_eq!(
         evaluate(&rp, AUDIT_ARCH_X86_64, NR_SOCKET, AF_VSOCK),
         Some(RET_ALLOW)
@@ -117,7 +117,7 @@ fn bytes_round_trip() {
     assert_eq!(bytes.len(), instructions().len() * 8);
     assert_eq!(decode(&bytes), Some(instructions()));
     assert_eq!(decode(&bytes[..9]), None);
-    // rpctl's first instruction, byte for byte: ld [4].
+    // The recorded first instruction, byte for byte: ld [4].
     assert_eq!(&bytes[..8], &[0x20, 0, 0, 0, 4, 0, 0, 0]);
 }
 

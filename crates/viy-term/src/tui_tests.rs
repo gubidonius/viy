@@ -72,9 +72,8 @@ fn assert_given_back(screen: &vt100::Screen) {
     assert_eq!(screen.mouse_protocol_mode(), vt100::MouseProtocolMode::None);
 }
 
-/// The shell's title saved as often as given back, the giving back last
-/// (rp's `test_spins_while_busy_and_restores_on_close`, on every restore
-/// path).
+/// The shell's title saved as often as given back, the giving back last (on
+/// every restore path).
 fn assert_title_given_back(bytes: &[u8]) {
     let count = |seq: &str| {
         bytes

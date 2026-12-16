@@ -1,5 +1,5 @@
-//! Drives the user lends the model with /mount (rpctl's `mounts.py`): a USB
-//! stick, a second disk, or any folder outside the workspace.
+//! Drives the user lends the model with /mount: a USB stick, a second disk, or
+//! any folder outside the workspace.
 //!
 //! A mount is read-only unless the user types rw (kb d193). While it
 //! lasts (until /unmount or the end of the chat):
@@ -63,9 +63,8 @@ pub const WALK_SKIP: [&str; 9] = [
     "target",
     "dist",
 ];
-/// The first words of a note from the client to the model (rpctl
-/// sessions.py `CLIENT_NOTE_PREFIX`, viy-agent's sessions; rp's `[rp chat: `
-/// renamed, flag F21).
+/// The first words of a note from the client to the model (viy-agent's
+/// sessions; rp's `[rp chat: ` renamed, flag F21).
 pub const NOTE_PREFIX: &str = "[viy chat: ";
 /// rp's, in the chats rp saved.
 const RP_NOTE_PREFIX: &str = "[rp chat: ";
@@ -236,7 +235,7 @@ pub fn resolve(arg: &str, table: &[Volume], home: &Path) -> Result<PathBuf, Stri
     }
 }
 
-/// A name in quotes, as rp writes it with `{arg!r}` for plain names.
+/// A name in quotes, as Python's `{arg!r}` writes a plain name.
 fn py_quote(s: &str) -> String {
     if s.contains('\'') && !s.contains('"') {
         format!("\"{s}\"")
@@ -271,7 +270,7 @@ pub fn short_name(target: &Path, table: &[Volume], home: &Path) -> Option<String
 
 /// The row of the filesystem `path` is on.
 pub fn volume_of<'a>(path: &Path, table: &'a [Volume]) -> Option<&'a Volume> {
-    // The deepest; the first of equals, as rp's.
+    // The deepest; the first of equals.
     table
         .iter()
         .filter(|v| path.starts_with(&v.target))
@@ -410,8 +409,8 @@ pub fn secret_files_until(root: &Path, limit: usize, stop: &AtomicBool) -> Optio
     Some(found)
 }
 
-/// A new [`Mount`] for `path`: its secret files and the time one walk
-/// takes; `None` when `stop` was set during the walk (rp's Ctrl-C).
+/// A new [`Mount`] for `path`: its secret files and the time one walk takes;
+/// `None` when `stop` was set during the walk (Ctrl-C).
 pub fn scan(path: &Path, rw: bool, stop: &AtomicBool) -> Option<Mount> {
     let t0 = Instant::now();
     let secrets = secret_files_until(path, 200, stop)?;

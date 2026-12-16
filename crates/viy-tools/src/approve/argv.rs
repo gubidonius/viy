@@ -1,14 +1,14 @@
-//! The argv view of a command, as Codex's `is_dangerous_command` reads one
-//! (kb d033): the command is split into simple commands at unquoted
-//! operators, each into words with the `shlex` crate, and wrappers are
-//! unwrapped (`sudo`, `env VAR=x`, `timeout 5`, `xargs`, `sh -c '...'`,
-//! `eval`, `find -exec ... ;`), so the program and its options are seen as
-//! the shell will run them: `"rm" -rf x`, `/bin/rm x -rf` and
-//! `git -C dir clean -fd` ask here, where rpctl's patterns miss them.
+//! The argv view of a command, as Codex's `is_dangerous_command` reads one (kb
+//! d033): the command is split into simple commands at unquoted operators, each
+//! into words with the `shlex` crate, and wrappers are unwrapped (`sudo`, `env
+//! VAR=x`, `timeout 5`, `xargs`, `sh -c '...'`, `eval`, `find -exec ... ;`), so
+//! the program and its options are seen as the shell will run them: `"rm" -rf
+//! x`, `/bin/rm x -rf` and `git -C dir clean -fd` ask here, where the regex
+//! patterns miss them.
 //!
 //! What this view cannot follow (`$(...)`, backticks, unbalanced quotes) it
-//! skips: the literal view still checks that text, so skipping only ever
-//! means asking as rpctl does.
+//! skips: the literal view still checks that text, so skipping only ever means
+//! asking.
 
 use super::chars::assignment;
 use super::pipe::SHELLS;

@@ -1,17 +1,16 @@
-//! The answer's Markdown (flags F34, ui-plan 12): pulldown-cmark's events
-//! drawn as rows of a width, in rp's look (`markdown.py`): headings by
-//! colour without their `#`, bullets `•◦▪` by depth, task boxes `☑ ☐`,
-//! quotes behind `│ `, code between `╭─ lang` and `╰─`, a link's address
-//! after its label, LaTeX as Unicode ([`crate::latex`]), and tables boxed,
-//! aligned and wrapped inside the width, or written as `header: value`
-//! records when the columns cannot fit. A blank row goes where the source
-//! has a blank line, as rp prints line by line.
+//! The answer's Markdown (flags F34, ui-plan 12): pulldown-cmark's events drawn
+//! as rows of a width: headings by colour without their `#`, bullets `•◦▪` by
+//! depth, task boxes `☑ ☐`, quotes behind `│ `, code between `╭─ lang` and
+//! `╰─`, a link's address after its label, LaTeX as Unicode ([`crate::latex`]),
+//! and tables boxed, aligned and wrapped inside the width, or written as
+//! `header: value` records when the columns cannot fit. A blank row goes where
+//! the source has a blank line.
 //!
-//! rp holds back open inline spans because printed text can't change; the
-//! live region redraws instead, so the answer is cut at [`finished`]: every
-//! top-level block but the last can no longer change and moves up into
-//! the transcript, the last one is drawn again with each delta (Codex's
-//! `markdown_stream.rs` commits at newlines the same way).
+//! Printed text can't change, but the live region redraws instead, so the
+//! answer is cut at [`finished`]: every top-level block but the last can no
+//! longer change and moves up into the transcript, the last one is drawn again
+//! with each delta (Codex's `markdown_stream.rs` commits at newlines the same
+//! way).
 //!
 //! The structure is Codex's `markdown_render.rs` writer (an indent stack,
 //! an inline style stack, a table collected then laid out), without its
@@ -40,9 +39,9 @@ use crate::wrap::text_width;
 use crate::wrap::wrap_rows;
 use crate::wrap::wrap_spans;
 
-/// A rule is at most this wide (rp: `min(width, 80)`).
+/// A rule is at most this wide (`min(width, 80)`).
 const RULE_WIDTH: usize = 80;
-/// Columns narrower than this on average make records (rp's `6 * ncol`).
+/// Columns narrower than this on average make records.
 const MIN_COLUMN: usize = 6;
 
 /// One drawn row and where it comes from: a key that grows down the
@@ -125,10 +124,10 @@ pub fn render(source: &str, width: usize) -> Vec<Row> {
     writer.rows
 }
 
-/// `$...$`, `$$...$$` are pulldown-cmark's; rp also takes `\(...\)` and
-/// `\[...\]`, which CommonMark reads as escaped brackets. They are swapped
-/// for private-use placeholders before parsing (outside code), so they
-/// can't pair with a `$` around them, and drawn back from the table.
+/// `$...$`, `$$...$$` are pulldown-cmark's; viy also takes `\(...\)` and
+/// `\[...\]`, which CommonMark reads as escaped brackets. They are swapped for
+/// private-use placeholders before parsing (outside code), so they can't pair
+/// with a `$` around them, and drawn back from the table.
 const TEX_OPEN: char = '\u{E000}';
 const TEX_CLOSE: char = '\u{E001}';
 
@@ -284,7 +283,7 @@ fn link_style() -> Style {
         .add_modifier(Modifier::UNDERLINED)
 }
 
-/// rp's `_HEAD_STYLE`: bold, coloured by level.
+/// Headings: bold, coloured by level.
 fn heading_style(level: HeadingLevel) -> Style {
     match level {
         HeadingLevel::H1 => bold().fg(Color::Magenta).add_modifier(Modifier::UNDERLINED),
@@ -657,8 +656,8 @@ impl<'a> Writer<'a> {
         restore(code, &self.tex)
     }
 
-    /// `$$...$$`: its lines indented, as rp draws display math; inline when
-    /// text precedes it on the line.
+    /// `$$...$$`: its lines indented, as display math; inline when text
+    /// precedes it on the line.
     fn display_math(&mut self, math: &str) {
         let empty = self.line.as_ref().is_none_or(|l| l.spans.is_empty());
         if !empty || self.table.is_some() {
@@ -1041,9 +1040,9 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// A table cell's row: its spans and the cells they take.
 type CellRow = (Vec<Span<'static>>, usize);
 
-/// rp's `render_table`: column widths from the widest cell (at least 3),
-/// shrunk from the column with the most to spare (down to 6) until the
-/// table fits; records (false) when even that can't fit.
+/// A table: column widths from the widest cell (at least 3), shrunk from the
+/// column with the most to spare (down to 6) until the table fits; records
+/// (false) when even that can't fit.
 fn table_lines(
     head: Vec<TableCell>,
     body: Vec<Vec<TableCell>>,
@@ -1156,8 +1155,7 @@ fn table_lines(
     (out, true)
 }
 
-/// rp's `_render_records`: one block per row, `header: value`, a blank
-/// line between rows.
+/// Records: one block per row, `header: value`, a blank line between rows.
 fn records(head: &[TableCell], body: &[Vec<TableCell>]) -> Vec<Line<'static>> {
     let names: Vec<String> = head.iter().map(TableCell::plain).collect();
     let mut out = Vec::new();

@@ -1,17 +1,15 @@
 //! The input history (ui-plan 5): what was sent from the input box, per
 //! project, recalled with Up and Down.
 //!
-//! rp keeps readline's history in `.rpctl/history`, read at chat start and
-//! written whole at exit, 2000 entries. viy keeps its own,
-//! `.viy/history` ([`viy_config::Project::history_file`] gives the path),
-//! as Codex keeps `history.jsonl`
-//! (`codex-rs/message-history/src/lib.rs`): one JSON object per line,
-//! `{"ts": <unix seconds>, "text": "..."}`, so a message with newlines is
-//! one entry, and a shell command's has `"shell": "!"` or `"!!"` (kb d149); each entry appended as it is sent, in one write under an
-//! exclusive lock, owner-only, so two chats in one project both keep
-//! theirs. The newest 2000 are kept, rp's length. rp's file is copied in by
-//! `viy migrate --finish` at cutover ([`import`], kb d043, d135), not read
-//! by the chat.
+//! viy keeps the history in `.viy/history`
+//! ([`viy_config::Project::history_file`] gives the path), as Codex keeps
+//! `history.jsonl` (`codex-rs/message-history/src/lib.rs`): one JSON object per
+//! line, `{"ts": <unix seconds>, "text": "..."}`, so a message with newlines is
+//! one entry, and a shell command's has `"shell": "!"` or `"!!"` (kb d149);
+//! each entry appended as it is sent, in one write under an exclusive lock,
+//! owner-only, so two chats in one project both keep theirs. The newest 2000
+//! are kept. rp's readline history is copied in by `viy migrate --finish` at
+//! cutover ([`import`], kb d043, d135), not read by the chat.
 //!
 //! Recall follows Codex's `chat_composer_history.rs`: Up and Down browse
 //! when the box is empty, or still holds the entry they last recalled with
@@ -33,7 +31,7 @@ use serde_json::Value;
 use serde_json::json;
 use viy_protocol::ImageInput;
 
-/// Entries kept: rp's `readline.set_history_length(2000)`.
+/// Entries kept, as readline's `set_history_length(2000)`.
 pub const MAX_ENTRIES: usize = 2000;
 
 /// The file is cut back to [`MAX_ENTRIES`] once it holds this many more,

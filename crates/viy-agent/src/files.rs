@@ -1,6 +1,4 @@
-//! The file tools: `read_file`, `write_file`, `list_dir` (rpctl chat.py
-//! `_tool_read_file`, `_tool_write_file`, `_tool_list_dir`, with
-//! `_resolve_in_workspace`, `_guard_path` and `_write_conflict`).
+//! The file tools: `read_file`, `write_file`, `list_dir`.
 //!
 //! - Confinement: a path is relative to the workspace, or absolute inside a
 //!   folder the user mounted; nothing else is reachable, `..` included.
@@ -10,13 +8,12 @@
 //! - The write guard: an existing file must have been read (or written) by
 //!   this chat, and unchanged since, or the write would erase what another
 //!   chat, a helper or a command put there; checked and written under a lock
-//!   shared with every rp and viy process on the workspace. A new
+//!   shared with every viy process on the workspace. A new
 //!   knowledge-base fact may not reuse a taken number.
 //! - A bare git repository assembled by writes is moved out (quarantine).
 //!
-//! The tool card lines rp prints (`[read] ...`) are the UI's, from the tool
-//! loop's events (WP 4.10); the warnings, questions and quarantine lines are
-//! said here.
+//! The tool card lines (`[read] ...`) are the UI's, from the tool loop's events
+//! (WP 4.10); the warnings, questions and quarantine lines are said here.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -116,8 +113,7 @@ pub struct FileTools {
     pub max_output: usize,
     /// Optional per-profile override for read_file (whole files and line ranges).
     pub file_read_max_chars: Option<usize>,
-    /// Where the workspace locks live: rpctl's state folder, so rp and viy
-    /// lock each other out.
+    /// Where the workspace locks live: `locks` under the pod state folder.
     pub locks_dir: PathBuf,
     /// Where quarantined paths go, under a timestamp.
     pub quarantine_dir: PathBuf,
@@ -141,8 +137,8 @@ fn line(level: NoticeLevel, text: String) -> NoticeEvent {
     }
 }
 
-/// `start_line`/`end_line`, or the `offset`/`limit` spelling models also
-/// use: the first and last line to show (rpctl workflows.py `line_span`).
+/// `start_line`/`end_line`, or the `offset`/`limit` spelling models also use:
+/// the first and last line to show.
 pub fn line_span(args: &Map<String, Value>, lines: usize) -> Option<(usize, usize)> {
     let num = |k: &str| -> Option<i64> {
         match args.get(k)? {
@@ -199,9 +195,9 @@ pub fn clip(text: &str, limit: usize) -> String {
     format!("{start}\n...[{} chars omitted]...\n{end}", n - limit)
 }
 
-/// `^([fsd])(\d+)-.+\.md$`: a knowledge-base file's letter and number.
-/// As rpctl's Python pattern: `\d` is any digit (every Unicode numeric
-/// character here), and `$` also matches before a final newline.
+/// `^([fsd])(\d+)-.+\.md$`: a knowledge-base file's letter and number. `\d` is
+/// any digit (every Unicode numeric character here), and `$` also matches
+/// before a final newline.
 fn kb_id(name: &str) -> Option<(char, &str)> {
     let name = name.strip_suffix('\n').unwrap_or(name);
     let letter = name
@@ -219,10 +215,10 @@ fn kb_id(name: &str) -> Option<(char, &str)> {
     .then_some((letter, &rest[..digits]))
 }
 
-/// A run of digits as rpctl's `int()` compares them: leading zeros dropped,
-/// any length. A non-ASCII digit keeps its character, so two spellings of
-/// one number may not compare equal; the check then refuses no less than
-/// it must only when the spellings agree (see [`FileTools::write_conflict`]).
+/// A run of digits compared as a number: leading zeros dropped, any length. A
+/// non-ASCII digit keeps its character, so two spellings of one number may not
+/// compare equal; the check then refuses no less than it must only when the
+/// spellings agree (see [`FileTools::write_conflict`]).
 fn digits_value(digits: &str) -> String {
     let v = digits.trim_start_matches('0');
     if v.is_empty() {
@@ -254,9 +250,9 @@ fn plus_one(n: &str) -> String {
     digits.iter().map(|d| char::from(b'0' + d)).collect()
 }
 
-/// The path the model gave. `Ok(None)` when it gave none or a false-like
-/// one (rpctl's `if not rel`: null, false, 0, "", [], {}); an error for any
-/// other value that is not a string, which rpctl's tool cannot take either.
+/// The path the model gave. `Ok(None)` when it gave none or a false-like one
+/// (null, false, 0, "", [], {}); an error for any other value that is not a
+/// string.
 fn path_arg(args: &Map<String, Value>) -> Result<Option<String>, Outcome> {
     let falsy = |v: &Value| match v {
         Value::Null => true,
@@ -322,9 +318,8 @@ impl FileTools {
         self.seen.retain(|p, _| keep.contains(p));
     }
 
-    /// The write guard's key for a read_file or write_file call; `None`
-    /// for other tools and for paths that do not resolve (rp's
-    /// `_call_path`).
+    /// The write guard's key for a read_file or write_file call; `None` for
+    /// other tools and for paths that do not resolve.
     pub(crate) fn call_path(&self, call: &Value) -> Option<PathBuf> {
         let function = &call["function"];
         if !matches!(function["name"].as_str(), Some("read_file" | "write_file")) {
@@ -338,8 +333,7 @@ impl FileTools {
         self.resolve_in_workspace(rel).ok()
     }
 
-    /// The write guard's keys of the files `messages` read or wrote (rp's
-    /// `_paths_touched`).
+    /// The write guard's keys of the files `messages` read or wrote.
     pub fn paths_touched(&self, messages: &[Value]) -> HashSet<PathBuf> {
         messages
             .iter()
@@ -523,8 +517,8 @@ impl FileTools {
         {
             return None;
         }
-        // A number in digits other than ASCII: rpctl reads its value, which
-        // viy cannot compare; refuse it rather than risk a taken id.
+        // A number in digits other than ASCII cannot be compared; refuse it
+        // rather than risk a taken id.
         if !num.chars().all(|c| c.is_ascii_digit()) {
             return Some((
                 format!("id {letter}{num} is not in ASCII digits"),
@@ -565,8 +559,7 @@ impl FileTools {
         ))
     }
 
-    /// An exclusive lock for this workspace, shared by every rp and viy
-    /// process (rpctl's `_workspace_lock`: the same file).
+    /// An exclusive lock for this workspace, shared by every viy process.
     pub(crate) fn lock(&self) -> std::io::Result<fs::File> {
         let ws = resolve(&self.workspace);
         let name = format!(

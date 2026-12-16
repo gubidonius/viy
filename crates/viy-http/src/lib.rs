@@ -9,11 +9,10 @@
 //! run as long as data keeps coming. [`send`] applies them, not the
 //! implementations, so the fake times out exactly as the real client does.
 //!
-//! Requests carry the headers their caller gives and nothing that names
-//! viy (CLAUDE.md): reqwest adds no User-Agent of its own, the GPU
-//! provider's API gets [`user_agent::PROVIDER_API`], and every other
-//! destination the one rp sends there ([`user_agent`], flags.md F23,
-//! kb d021, d137).
+//! Requests carry the headers their caller gives and nothing that names viy
+//! (CLAUDE.md): reqwest adds no User-Agent of its own, the GPU provider's API
+//! gets [`user_agent::PROVIDER_API`], and every other destination a common
+//! client's ([`user_agent`], flags.md F23, kb d021, d137).
 
 mod reqwest_client;
 
@@ -28,8 +27,8 @@ pub use reqwest_client::ReqwestHttp;
 /// A boxed future, as Codex's traits return.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The User-Agent each destination gets: the one rp sends there (kb d021),
-/// except the GPU provider's API (kb d137).
+/// The User-Agent each destination gets: a common client's (kb d021), except
+/// the GPU provider's API (kb d137).
 pub mod user_agent {
     /// The GPU provider's API (RunPod's REST, GraphQL and log APIs, and any
     /// provider's after it): one fixed string, the same for every user and
@@ -37,18 +36,17 @@ pub mod user_agent {
     /// client. It carries nothing else.
     pub const PROVIDER_API: &str = "n9jvdbjb6a";
 
-    /// rp's `requests` 2.34.2 (its pipx venv): every destination but
-    /// fetched pages and the provider's API, as rp sends it there.
+    /// python-requests 2.34.2: every destination but fetched pages and the
+    /// provider's API.
     pub const RP_REQUESTS: &str = "python-requests/2.34.2";
 
-    /// fetch_url's pages: rp's Firefox 130 without its trailing
-    /// `rpctl-fetch` (kb d021, f018).
+    /// fetch_url's pages: Firefox 130's (kb d021, f018).
     pub const FETCH: &str =
         "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0";
 }
 
-/// `requests`' timeout when rp gives one number: 60 s to connect and 60 s
-/// for each read.
+/// `requests`' timeout when given one number: 60 s to connect and 60 s for each
+/// read.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// One request: what goes on the wire, and how long to wait.

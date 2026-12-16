@@ -2,9 +2,8 @@
 //! the values of the commands that take a fixed set, offered in a popup
 //! above the input as Codex's `bottom_pane/command_popup.rs` does.
 //!
-//! The commands and their values are rp chat's `HELP` (rpctl b6de7f1
-//! chat.py 534-595), aliases left out, with `/backend`, `/profile` and
-//! `/model` (kb d204, d208), then viy's pod commands (kb d041, d068) in
+//! The commands and their values, aliases left out, with `/backend`, `/profile`
+//! and `/model` (kb d204, d208), then viy's pod commands (kb d041, d068) in
 //! their subcommands' words. Running them is the engine's.
 
 /// A slash command as `/help` lists it.

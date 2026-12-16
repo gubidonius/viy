@@ -21,11 +21,10 @@ fn lock_file(paths: &Paths) -> String {
     fs::read_to_string(paths.pod_lock_file()).unwrap()
 }
 
-/// Another process holding `pod.lock` as `<verb>`, the way `_exclusive`
-/// does: python3 run as `program` (a link to it, so its command line says
-/// what it is), with `extra` arguments. It runs in the lock's directory
-/// and names the file without it: the path says `rpctl`, which rp's test
-/// would take for rp.
+/// Another process holding `pod.lock` as `<verb>`, the way `up` does: python3
+/// run as `program` (a link to it, so its command line says what it is), with
+/// `extra` arguments. It runs in the lock's directory and names the file
+/// without it: the path says `rpctl`, which would make any process read as rp.
 pub(crate) fn holder(program: &Path, lock: &Path, verb: &str, extra: &[&str]) -> Child {
     let script = "import fcntl, os, sys\n\
                   f = open(sys.argv[1], 'a+')\n\
@@ -99,7 +98,7 @@ fn a_second_command_is_refused_and_told_who_holds_the_lock() {
     let _held = PodLock::exclusive(&paths, "up").unwrap();
     let err = PodLock::exclusive(&paths, "stop").unwrap_err();
     let pid = std::process::id();
-    // This test binary is neither tool, so it is named as rp names it.
+    // This test binary is neither tool, so messages call it rp.
     assert_eq!(
         err.to_string(),
         format!(
@@ -241,8 +240,8 @@ fn down_never_kills_itself() {
     assert_eq!(notices, [PreemptNotice::GaveUp]);
 }
 
-/// Not in rp's tests: the chat reads who holds the lock without taking it
-/// (kb d041); a holder gone, or a pid that is neither tool, holds nothing.
+/// The chat reads who holds the lock without taking it (kb d041); a holder
+/// gone, or a pid that is neither tool, holds nothing.
 #[test]
 fn the_holder_is_read_without_taking_the_lock() {
     let (dir, paths) = scratch();

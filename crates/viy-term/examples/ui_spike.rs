@@ -322,8 +322,8 @@ impl App {
         Ok(())
     }
 
-    /// Highlights the last message to pick from; rp's `/rewind` list with
-    /// Enter on the last, in the transcript itself.
+    /// Highlights the last message to pick from: a `/rewind` list with Enter on
+    /// the last, in the transcript itself.
     fn start_pick(&mut self) {
         if self.turns.is_empty() {
             self.commit(vec![Line::from("nothing to rewind".dim())]);
@@ -358,10 +358,10 @@ impl App {
         }
     }
 
-    /// rp's `_rewind_to`: the chat goes back to before message `k`, the
-    /// message is back in the box to edit, and what is sent next continues
-    /// the chat from there. viy keeps the dropped turns in the session log
-    /// as rp does; the spike just drops them.
+    /// Rewinding: the chat goes back to before message `k`, the message is back
+    /// in the box to edit, and what is sent next continues the chat from there.
+    /// viy keeps the dropped turns in the session log; the spike just drops
+    /// them.
     fn rewind_to(&mut self, k: usize) {
         let dropped = self.turns.len() - k;
         let turn = self.turns.remove(k);

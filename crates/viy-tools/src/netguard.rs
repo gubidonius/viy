@@ -1,24 +1,24 @@
 //! The rules every connection viy or the sandbox makes to the internet goes
-//! through (rpctl netguard.py): the URL rules of fetch_url ([`parse`]),
-//! which names and addresses are refused, the one lookup whose every
-//! address must be public ([`vet`]), the reader that connects to a checked
-//! address ([`get`]), and the exfiltration check for what the model sends
-//! out ([`outbound_secret`]). The egress proxy shares the host rules.
+//! through: the URL rules of fetch_url ([`parse`]), which names and addresses
+//! are refused, the one lookup whose every address must be public ([`vet`]),
+//! the reader that connects to a checked address ([`get`]), and the
+//! exfiltration check for what the model sends out ([`outbound_secret`]). The
+//! egress proxy shares the host rules.
 //!
 //! - http and https only; no user:password@; no control characters,
 //!   spaces or backslashes; at most [`MAX_URL`] characters; ports 80, 443,
-//!   8080, 8443. The URL is split as rpctl's Python splits it
-//!   ([`url`]), so the host checked is the host rpctl would check.
+//!   8080, 8443. The URL is split as Python's `urllib` splits it
+//!   ([`url`]), so the host checked is the host the recording would check.
 //! - A name is IDNA-encoded and lower-cased; local names (`localhost`,
 //!   `*.local`, `*.internal`, ...) are refused before any lookup.
-//!   An ASCII name is taken as rpctl's codec takes it (every label 1-63
+//!   An ASCII name is taken as Python's codec takes it (every label 1-63
 //!   characters, nothing else checked); a non-ASCII one is encoded by UTS
-//!   46, where rpctl's Python uses IDNA 2003 (flags F53).
+//!   46, where Python's codec uses IDNA 2003 (flags F53).
 //! - An address is refused unless globally routable: loopback, private,
 //!   link-local (cloud metadata), CGNAT, multicast, reserved, and IPv4
 //!   hidden in IPv6 (mapped, 6to4, Teredo, NAT64) unwrapped and checked.
 //!   The classes are Python 3.10.12's `ipaddress` tables, the interpreter
-//!   rpctl runs on (kb d018), not Rust's.
+//!   the recording ran on (kb d018), not Rust's.
 //! - A lookup answers within 5 s, and one address that is not public
 //!   refuses the name: a mixed answer is how rebinding attacks start.
 
@@ -61,7 +61,7 @@ const LOCAL_SUFFIXES: [&str; 8] = [
     ".corp",
 ];
 
-/// How long a lookup may take (rp's `resolve` timeout).
+/// How long a lookup may take.
 pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The request breaks a rule; the message says which, and the model sees it.
@@ -77,9 +77,9 @@ impl std::fmt::Display for Refused {
 /// Why [`vet`] gave no addresses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VetError {
-    /// An address the name resolves to is not public (rp's `Refused`).
+    /// An address the name resolves to is not public.
     Refused(String),
-    /// The lookup failed (rp's `FetchError`).
+    /// The lookup failed.
     Failed(String),
 }
 
@@ -107,7 +107,7 @@ fn default_port(scheme: &str) -> Option<u16> {
     }
 }
 
-/// Checks the URL's shape and normalises it (rpctl's `parse`).
+/// Checks the URL's shape and normalises it.
 pub fn parse(url: &str) -> Result<Target, Refused> {
     let url = url.trim_matches(is_py_space);
     if url.is_empty() {
@@ -151,7 +151,7 @@ pub fn parse(url: &str) -> Result<Target, Refused> {
         return Err(Refused("the URL has no host".into()));
     }
     let ascii_host = check_host(host)?;
-    // Port 0 is no port, as rpctl's `port or default`.
+    // Port 0 is no port, as Python's `port or default`.
     let port = port.filter(|&p| p != 0).unwrap_or(default);
     if !ALLOWED_PORTS.contains(&port) {
         return Err(Refused(format!(
@@ -192,10 +192,10 @@ pub fn parse(url: &str) -> Result<Target, Refused> {
     })
 }
 
-/// Why `text` (a URL or a search query about to leave this machine) is
-/// refused because it carries a secret, or `None` (rpctl's
-/// `outbound_secret`): a value of one of the user's secret settings, or
-/// a token-shaped string, as written or percent-decoded once or twice.
+/// Why `text` (a URL or a search query about to leave this machine) is refused
+/// because it carries a secret, or `None`: a value of one of the user's secret
+/// settings, or a token-shaped string, as written or percent-decoded once or
+/// twice.
 pub fn outbound_secret(text: &str, literals: &[String]) -> Option<&'static str> {
     if text.is_empty() {
         return None;
@@ -241,9 +241,9 @@ pub fn unquote(text: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// An IP literal as Python's `ipaddress.ip_address` reads one, without a
-/// scope id (`fe80::1%eth0`), which no public address carries: viy refuses
-/// such a literal as a name, where rpctl reads it as an address.
+/// An IP literal as Python's `ipaddress.ip_address` reads one, without a scope
+/// id (`fe80::1%eth0`), which no public address carries: viy refuses such a
+/// literal as a name, where Python reads it as an address.
 pub fn parse_ip(text: &str) -> Option<IpAddr> {
     text.parse().ok()
 }
@@ -261,9 +261,8 @@ pub fn check_host(host: &str) -> Result<String, Refused> {
     let Some(encoded) = idna_encode(host) else {
         return Err(Refused("the host name is not a valid domain name".into()));
     };
-    // IDNA maps a trailing 。 ． ｡ to "." after the caller stripped the
-    // ASCII ones: strip again, or `localhost。` passes as `localhost.`
-    // (flags F54, fixed in rpctl 728277d).
+    // IDNA maps a trailing 。 ． ｡ to "." after the caller stripped the ASCII
+    // ones: strip again, or `localhost。` passes as `localhost.` (flags F54).
     let ascii = encoded.to_ascii_lowercase();
     let ascii = ascii.trim_end_matches('.');
     if ascii.is_empty()
@@ -299,8 +298,8 @@ fn idna_encode(host: &str) -> Option<String> {
     ok.then_some(out)
 }
 
-/// Why connecting to `ip` is refused, or `None` for a public address. A
-/// scope id (`%eth0`) is ignored, as rp's.
+/// Why connecting to `ip` is refused, or `None` for a public address. A scope
+/// id (`%eth0`) is ignored.
 pub fn address_problem(ip: &str) -> Option<String> {
     let bare = ip.split('%').next().unwrap_or_default();
     match parse_ip(bare) {
@@ -498,8 +497,8 @@ impl Class {
     }
 }
 
-/// Looks a name up: every address it has, in the resolver's order, or why
-/// not, in rp's words. A trait so tests fake the internet.
+/// Looks a name up: every address it has, in the resolver's order, or why not.
+/// A trait so tests fake the internet.
 pub trait Resolver: Send + Sync {
     fn resolve<'a>(&'a self, host: &'a str, port: u16) -> Pending<'a, Result<Vec<IpAddr>, String>>;
 }
@@ -534,8 +533,8 @@ impl Resolver for SystemResolver {
     }
 }
 
-/// An I/O error's kind as a word, where rpctl gives Python's exception
-/// class (kb d092).
+/// An I/O error's kind as a word, where Python gives its exception class (kb
+/// d092).
 pub(crate) fn kind(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => "TimedOut".into(),

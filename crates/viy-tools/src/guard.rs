@@ -1,12 +1,9 @@
-//! The paths the model must not write, or must not read without a yes
-//! (rpctl sandbox.py `protected_reason`, `secret_reason`, `git_hooks_dir`,
-//! `workspace_problem`). The file tools and the shell sandbox share this
-//! policy.
+//! The paths the model must not write, or must not read without a yes. The file
+//! tools and the shell sandbox share this policy.
 //!
-//! Where rpctl names itself, viy protects both tools' names and code (kb
-//! d014): `.rpctl` and `.viy`, `rp` and `viy` at the project root, rp's
-//! installed package and viy's own binary and source tree
-//! ([`client_paths`]).
+//! viy protects both tools' names and code (kb d014): `.rpctl` and `.viy`, `rp`
+//! and `viy` at the project root, rp's installed package and viy's own binary
+//! and source tree ([`client_paths`]).
 
 use std::io::Read as _;
 use std::path::Path;
@@ -17,7 +14,7 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-/// How long `git config` may take, as rpctl's.
+/// How long `git config` may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 use crate::resolve::resolve;
@@ -128,8 +125,8 @@ pub fn git_hooks_dir(root: &Path) -> Option<PathBuf> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    // As rpctl's timeout=10: a command can make .git/config a FIFO or a
-    // link to /dev/zero, which git would read for ever.
+    // A timeout: a command can make .git/config a FIFO or a link to /dev/zero,
+    // which git would read for ever.
     let deadline = Instant::now() + GIT_TIMEOUT;
     let status = loop {
         match child.try_wait() {
@@ -158,9 +155,9 @@ pub fn git_hooks_dir(root: &Path) -> Option<PathBuf> {
 }
 
 /// The folder a `.git` file names (`gitdir: <path>`, as a worktree or a
-/// submodule has), resolved against the file's folder; `None` for a
-/// `.git` that is not such a file (rpctl sandbox.py `gitdir_target`). git
-/// takes its hooks and config from there. A FIFO or a device is not read.
+/// submodule has), resolved against the file's folder; `None` for a `.git` that
+/// is not such a file. git takes its hooks and config from there. A FIFO or a
+/// device is not read.
 pub fn gitdir_target(git: &Path) -> Option<PathBuf> {
     let meta = std::fs::metadata(git).ok()?;
     if !meta.is_file() || meta.len() > 4096 {
@@ -204,15 +201,13 @@ pub fn workspace_problem(ws: &Path, home: &Path, rules_path: &Path) -> Option<St
     None
 }
 
-/// The clients' own code, which the model must never write (kb d014):
-/// viy's binary; when it was built in a source tree
-/// (`<repo>/target/<profile>/viy`), that tree's sources and every file
-/// cargo reads or runs at the next build there (the manifests and lock,
-/// `.cargo/`, the toolchain pin, a build script at the root), as rpctl
-/// protects its own `pyproject.toml` and `setup.py`; and rp's installed
-/// `rpctl` package, found through the `rp` on PATH (a pipx venv, or the
-/// folder its editable install maps `rpctl` to). All resolved, as the
-/// paths they are compared with.
+/// The clients' own code, which the model must never write (kb d014): viy's
+/// binary; when it was built in a source tree (`<repo>/target/<profile>/viy`),
+/// that tree's sources and every file cargo reads or runs at the next build
+/// there (the manifests and lock, `.cargo/`, the toolchain pin, a build script
+/// at the root); and rp's installed `rpctl` package, found through the `rp` on
+/// PATH (a pipx venv, or the folder its editable install maps `rpctl` to). All
+/// resolved, as the paths they are compared with.
 pub fn client_paths() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(exe) = std::env::current_exe() {

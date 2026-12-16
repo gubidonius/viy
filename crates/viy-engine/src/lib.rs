@@ -90,9 +90,8 @@ pub trait Engine: Sync {
     }
 }
 
-/// A config value a pod body cannot take: not a number where one is needed
-/// (rp stops with Python's exception there; viy names the key, kb d047), or
-/// not one of the values an engine accepts.
+/// A config value a pod body cannot take: not a number where one is needed (viy
+/// names the key, kb d047), or not one of the values an engine accepts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{key} must be {kind}, not {value:?}")]
 pub struct BadValue {

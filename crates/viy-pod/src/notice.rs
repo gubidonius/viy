@@ -1,6 +1,5 @@
-//! What the pod functions tell the user as they go: rpctl's
-//! `_say(msg, color)`, as a value the caller renders. The text is rpctl's,
-//! with `viy` for `rp` where it names a command.
+//! What the pod functions tell the user as they go, as a value the caller
+//! renders.
 
 use std::fmt;
 
@@ -28,7 +27,7 @@ impl fmt::Display for Notice {
     }
 }
 
-/// rpctl's colours: `C_DIM`, `C_OK`, `C_WARN`, `C_ERR`, or none.
+/// The colour of a notice, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Plain,
@@ -44,7 +43,7 @@ pub enum Tone {
 pub type Say<'a> = &'a mut (dyn FnMut(Notice) + Send);
 
 /// A desktop notification for someone waiting on a billing pod in another
-/// window (rpctl's `notify`), sent by the caller.
+/// window, sent by the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
     pub title: String,
@@ -78,15 +77,14 @@ pub(crate) fn say(report: Reporter<'_>, tone: Tone, text: impl Into<String>) {
 
 pub use viy_protocol::Asking;
 
-/// Who answers a pod command's questions (rpctl's `pod._ask`): a terminal,
-/// the chat's question box, a test. `None` when nobody is there to ask,
-/// and the command takes the question's `unattended` answer itself. As
-/// Codex's `request_user_input`, the answer is awaited, not blocked on; in
-/// the chat it is a request event answered by an `Op` (kb d036,
-/// `viy_agent::TurnContext::asker`).
+/// Who answers a pod command's questions: a terminal, the chat's question box,
+/// a test. `None` when nobody is there to ask, and the command takes the
+/// question's `unattended` answer itself. As Codex's `request_user_input`, the
+/// answer is awaited, not blocked on; in the chat it is a request event
+/// answered by an `Op` (kb d036, `viy_agent::TurnContext::asker`).
 pub type Asker<'a> = &'a (dyn Fn(&Question) -> Option<Asking> + Send + Sync);
 
-/// A wait's clock, once a second: rpctl's `  MM:SS label (state)` line.
+/// A wait's clock, once a second: the `  MM:SS label (state)` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clock {
     /// Whole seconds since the wait began.
@@ -103,11 +101,10 @@ impl fmt::Display for Clock {
     }
 }
 
-/// How a terminal shows the clock and passing lines, as rpctl prints
-/// them: on a tty the clock is one line redrawn every second, which the
-/// next notice starts below, and a passing line is redrawn in place and
-/// erased; elsewhere the clock is a line when the wait or its state
-/// changes and every 30 s, and passing lines are left out.
+/// How a terminal shows the clock and passing lines: on a tty the clock is one
+/// line redrawn every second, which the next notice starts below, and a passing
+/// line is redrawn in place and erased; elsewhere the clock is a line when the
+/// wait or its state changes and every 30 s, and passing lines are left out.
 #[derive(Debug, Default)]
 pub struct ClockPrinter {
     tty: bool,

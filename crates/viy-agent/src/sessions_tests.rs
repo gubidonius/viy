@@ -1,8 +1,8 @@
-//! rpctl's SessionLogTests, the session halves of RedactTests and
-//! TitleTests, and the `chat/sessions` fixture: every script of steps run
-//! again through viy's sessions must leave the events, replay, sidecars,
-//! listings, searches and resolves rpctl's left, and viy must read each of
-//! rpctl's logs, byte for byte as rp wrote them, as rp reads it.
+//! Session logs, the session halves of redaction and titles, and the
+//! `chat/sessions` fixture: every script of steps run again through viy's
+//! sessions must leave the recorded events, replay, sidecars, listings,
+//! searches and resolves, and viy must read each recorded log, byte for byte as
+//! it was written, as the recording reads it.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -394,8 +394,8 @@ fn stale_sidecar_is_rebuilt() {
     assert!(side.exists());
 }
 
-/// rp's `test_trash_moves_the_log`, as Codex's archive: the log leaves
-/// the lists for `archived_sessions/`, and comes back.
+/// Archiving, as Codex archives: the log leaves the lists for
+/// `archived_sessions/`, and comes back.
 #[test]
 fn archive_moves_the_log_and_unarchive_brings_it_back() {
     let s = store();
@@ -738,7 +738,7 @@ fn run_case(case: &Value) -> Value {
                 fs::write(dir.join("1"), "before").unwrap();
             }
             "unlink_sidecar" => fs::remove_file(sidecar(logs[&log_name].path())).unwrap(),
-            // rp's trash is Codex's archive here (kb d083).
+            // A chat is archived as Codex archives it (kb d083).
             "trash" => {
                 r = match store.archive(logs[&log_name].id()) {
                     Ok(()) => json!("ok"),
@@ -793,8 +793,8 @@ fn run_case(case: &Value) -> Value {
     let got = json!({
         "results": results,
         "files": files,
-        // A folder not there is an empty one: rp makes its trash before
-        // finding the chat busy, viy its archive only to move a chat in.
+        // A folder not there is an empty one: viy makes its archive only to
+        // move a chat in.
         "trash": listing(store.archived().dir()).unwrap_or_default(),
         "list": lists,
         "search": searches,
@@ -806,9 +806,9 @@ fn run_case(case: &Value) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// `v` without the `source` of every listing row and sidecar: rp's names
-/// the `/save` transcript a chat was imported from, and viy keeps no
-/// transcripts (kb d082).
+/// `v` without the `source` of every listing row and sidecar: it names the
+/// `/save` transcript a chat was imported from, and viy keeps no transcripts
+/// (kb d082).
 fn without_source(v: &mut Value) {
     match v {
         Value::Object(map) => {
@@ -822,8 +822,8 @@ fn without_source(v: &mut Value) {
     }
 }
 
-/// `v` with each log's raw bytes left out: viy writes its own JSON (kb
-/// d031), compared as events; and without rp's `source`.
+/// `v` with each log's raw bytes left out: viy writes its own JSON (kb d031),
+/// compared as events; and without the recorded `source`.
 fn without_raw(v: &Value) -> Value {
     let mut v = v.clone();
     without_source(&mut v);
@@ -848,12 +848,12 @@ fn every_case_equals_rpctl() {
         }));
         let got = run_case(case);
         assert_eq!(got, want, "{name}");
-        // Values equal, and keys in rp's order.
+        // Values equal, and keys in the recorded order.
         assert_eq!(got.to_string(), want.to_string(), "{name}: key order");
     }
 }
 
-/// rp's own logs, as it wrote them, read by viy: the replay rp got.
+/// The recorded logs, as written, read by viy: the replay recorded with them.
 #[test]
 fn viy_reads_every_log_rpctl_wrote() {
     let fixture = fixtures::load("chat/sessions").unwrap();

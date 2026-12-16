@@ -1,6 +1,6 @@
-//! rpctl tests/test_remote.py MatchTests, ArgvTests, BoxTests,
-//! ResolveTests and NoteTests (the chat's are in viy-agent), and the
-//! oracle fuzz of the decision and the text against rpctl's own functions.
+//! Matching, argv, the box, resolving and notes (the chat's are in viy-agent),
+//! and the oracle fuzz of the decision and the text against their recorded
+//! answers.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -784,8 +784,8 @@ fn remote_matches_rpctl() {
             g.string(&pieces, 4)
         )
         .replace('\u{1c}', " ");
-        // rpctl raises on a line shlex cannot split (an unclosed quote),
-        // and its /ssh listing with it; viy skips the line (kb d129)
+        // Python raises on a line shlex cannot split (an unclosed quote), and
+        // the old /ssh listing with it; viy skips the line (kb d129)
         match call("remote.config_hosts", json!([cfg])) {
             Outcome::Raised { kind, .. } if kind == "ValueError" => {}
             theirs => assert_eq!(

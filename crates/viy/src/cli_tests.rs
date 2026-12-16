@@ -6,12 +6,12 @@ use viy_testkit::fixtures;
 use super::*;
 use crate::model::ModelAction;
 
-/// rpctl's text as viy says it.
+/// The recorded text as viy says it.
 fn as_viy(text: &str) -> String {
     text.replace("rp ", "viy ").replace("(.rpctl/)", "(.viy/)")
 }
 
-/// rpctl's longer description as viy's: without `chats import`, as viy
+/// The recorded longer description as viy's: without `chats import`, as viy
 /// keeps no transcripts (kb d082).
 fn viy_description(rpctl: &str) -> String {
     as_viy(rpctl)
@@ -27,12 +27,12 @@ fn viy_description(rpctl: &str) -> String {
         )
 }
 
-/// rpctl's help where viy's says something else on purpose.
+/// The recorded help where viy's says something else on purpose.
 fn viy_help(subcommand: &str, rpctl: &str) -> String {
     match subcommand {
-        // rp's migrate copied an old in-repo .env (kb d043).
+        // The recorded migrate copied an old in-repo .env (kb d043).
         "migrate" => "copy rp's config and model profiles to viy's (rp's stay in place)".into(),
-        // viy's reap and shutdown stop the pod where rp's take it down (kb d177).
+        // viy's reap and shutdown stop the pod where the recorded ones take it down (kb d177).
         "reap" | "shutdown" => as_viy(rpctl).replace("viy down", "viy stop"),
         _ => as_viy(rpctl),
     }
@@ -129,10 +129,10 @@ fn subcommands_and_flags_are_rps() {
         .filter(|s| !s.is_hide_set())
         .map(clap::Command::get_name)
         .collect();
-    // rp's, the saved chats' commands as Codex's (kb d083): `chats` is
-    // resume, fork, archive, unarchive and delete, `ask` is exec; and
-    // viy's own after cutover: `skills` (kb d183), `login` and `logout`
-    // (kb d204), `profile` (kb d205), `secret` (kb d215).
+    // The recorded ones, the saved chats' commands as Codex's (kb d083):
+    // `chats` is resume, fork, archive, unarchive and delete, `ask` is exec;
+    // and viy's own after cutover: `skills` (kb d183), `login` and `logout` (kb
+    // d204), `profile` (kb d205), `secret` (kb d215).
     let rp_names: Vec<&str> = subcommands
         .iter()
         .flat_map(|s| match s["name"].as_str().unwrap() {
@@ -214,7 +214,7 @@ fn word(value: &impl clap::ValueEnum) -> String {
         .unwrap_or_default()
 }
 
-/// argparse's namespace for a parsed command line: rpctl's `dest` names,
+/// argparse's namespace for a parsed command line: the recorded `dest` names,
 /// values as the fixture writes them (numbers as strings).
 fn namespace(cli: &Cli) -> Value {
     let mut ns = match &cli.command {
@@ -242,11 +242,11 @@ fn namespace(cli: &Cli) -> Value {
             "background": a.background, "stop": a.stop, "status": a.status,
             "forget_key": a.forget_key,
         }),
-        // Without rp's -c and -r, which are `viy resume` (kb d083).
+        // Without the recorded -c and -r, which are `viy resume` (kb d083).
         Command::Chat(a) => json!({
             "url": a.url, "system": a.system, "cont": false, "resume": null,
         }),
-        // Codex's commands; rp has nothing to compare them with.
+        // Codex's commands; the recording has nothing to compare them with.
         Command::Resume(_)
         | Command::Fork(_)
         | Command::Archive(_)
@@ -264,7 +264,7 @@ fn namespace(cli: &Cli) -> Value {
         Command::Volume(a) => {
             json!({"volume_action": word(&a.action), "volume_id": a.volume_id})
         }
-        // viy's own; rp has nothing to compare it with.
+        // viy's own; the recording has nothing to compare it with.
         Command::CaptureBoot { boot_id, pod_id } => json!({"boot_id": boot_id, "pod_id": pod_id}),
         Command::Relay { socket } => json!({"socket": socket}),
         Command::Dev(_)
@@ -283,20 +283,20 @@ fn namespace(cli: &Cli) -> Value {
 /// and the command then fails on are refused at parse time.
 fn deviation(argv: &[&str]) -> Option<i32> {
     match argv {
-        // `viy` alone is `viy chat`; `rp` alone is a usage error (kb d067).
+        // `viy` alone is `viy chat`; in the recording it is a usage error (kb d067).
         [] => Some(0),
-        // rp: int("abc") raises ValueError in cmd_up, a traceback.
+        // The recording: int("abc") raises ValueError in cmd_up, a traceback.
         ["up", "--timeout", "abc"] => Some(2),
-        // rp lists `rows[-n:]` with n = -3; a count is not negative.
+        // The recording lists `rows[-n:]` with n = -3; a count is not negative.
         ["boots", "-n", "-3"] => Some(2),
-        // rp's saved-chat commands are Codex's in viy (kb d083).
+        // The recorded saved-chat commands are Codex's in viy (kb d083).
         ["chats", ..] | ["ask", ..] => Some(2),
         ["chat", rest @ ..] if rest.iter().any(|a| is_resume_flag(a)) => Some(2),
         _ => None,
     }
 }
 
-/// rp's `chat -c` / `-r` in any spelling argparse takes, abbreviations
+/// The recorded `chat -c` / `-r` in any spelling argparse takes, abbreviations
 /// included.
 fn is_resume_flag(arg: &str) -> bool {
     let long = |name: &str| arg.len() > 3 && name.starts_with(arg.split('=').next().unwrap_or(arg));

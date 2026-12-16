@@ -1,13 +1,12 @@
 //! The chat on its pod server (kb d041, d068): the engine, the chat and
 //! [`PodServer`] together against a scripted RunPod and vLLM (RouteHttp,
-//! nothing on the network), on paused time: a line without a ready pod is
-//! given back and kept nowhere, a pod brought up elsewhere is noticed and
-//! the turn goes to it, an up in another terminal shows the pod booting,
-//! `/up` boots in the background with rpctl's failover question as a
-//! question box while the chat stays usable, Ctrl-C stops a command
-//! running beside the chat, quitting stops a boot as Ctrl-C does, `/down`
-//! stops this chat's own up first, and the commands are parsed as the
-//! subcommands are.
+//! nothing on the network), on paused time: a line without a ready pod is given
+//! back and kept nowhere, a pod brought up elsewhere is noticed and the turn
+//! goes to it, an up in another terminal shows the pod booting, `/up` boots in
+//! the background with the failover question as a question box while the chat
+//! stays usable, Ctrl-C stops a command running beside the chat, quitting stops
+//! a boot as Ctrl-C does, `/down` stops this chat's own up first, and the
+//! commands are parsed as the subcommands are.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -85,7 +84,7 @@ fn rig_with(
     for (key, value) in over {
         cfg.set(key, value);
     }
-    // RunPod scripted in v1, as rpctl's tests have it (kb d151).
+    // RunPod scripted in v1, as the recorded tests have it (kb d151).
     let api = Arc::new(V1::new(Arc::new(RouteHttp::new(answer))));
     let http: Arc<dyn HttpClient> = api.clone();
     let chat = crate::dev::chat(&cfg, "", Arc::clone(&http), &paths, &project, true).unwrap();
@@ -352,7 +351,7 @@ async fn a_pod_brought_up_elsewhere_is_noticed_and_the_turn_goes_to_it() {
         vllm(r).unwrap_or_else(|| no_runpod(r))
     });
     rig.pod_state(PodState::Absent).await;
-    // rp up in another terminal: pod.json first, vLLM not answering yet.
+    // An up in another terminal: pod.json first, vLLM not answering yet.
     write_state(&rig.paths, &tracked());
     let events = rig.line("what is 2+2").await;
     assert_eq!(
@@ -363,7 +362,7 @@ async fn a_pod_brought_up_elsewhere_is_noticed_and_the_turn_goes_to_it() {
     let became = rig
         .until(|m| matches!(m, EventMsg::PodStatus(s) if s.state == PodState::Ready))
         .await;
-    // rp chat's preflight warning, once the pod is there.
+    // The chat's preflight warning, once the pod is there.
     assert!(
         notices(&became)
             .iter()
@@ -419,8 +418,8 @@ fn the_lock_holder_says_what_another_terminal_does() {
     assert_eq!(holder_state(holder("up", 7), 7), None);
 }
 
-/// RunPod with no GPU on the primary and one on the backup volume, and
-/// the pod there answering at once (rpctl's failover, viy-pod's test).
+/// RunPod with no GPU on the primary and one on the backup volume, and the pod
+/// there answering at once (viy-pod's failover test).
 fn failover_runpod(r: &viy_http::Request) -> Reply {
     let backup = json!({"id": "bk", "name": "qwen38-weights-backup", "dataCenterId": "US-MO-1"});
     let volumes = json!([

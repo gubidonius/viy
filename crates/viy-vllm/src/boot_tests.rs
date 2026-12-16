@@ -88,7 +88,7 @@ fn each_config_builds_what_rpctls_boot_py_does() {
             (Ok(mut body), Some(rp)) => {
                 assert_eq!(body["dockerStartCmd"], json!([script]), "{name}");
                 body["dockerStartCmd"] = json!([BOOT_SCRIPT_MARKER]);
-                // Ordered: the body's keys in rpctl's order (flags.md F02).
+                // Ordered: the body's keys in their recorded order (flags.md F02).
                 assert_eq!(body.to_string(), rp.to_string(), "{name}: pod body");
             }
             (Err(err), None) => {
@@ -132,7 +132,7 @@ fn quoting_is_shlex_quotes() {
     }
 }
 
-// ------------------------------------------------ rpctl tests/test_boot_budget.py
+// ------------------------------------------------ the boot budget
 
 const HOW_TO_APPROVE: &str = "\nThe pod's boot path changed. Boot-time budget is a hard 180s (kb d004).\n\
      1. Measure a real boot with the change and read the breakdown.\n\
@@ -141,10 +141,9 @@ const HOW_TO_APPROVE: &str = "\nThe pod's boot path changed. Boot-time budget is
 
 /// Normalised foreground skeleton of the boot script: comments dropped, the
 /// backgrounded sshd subshell and the embedded startup.py elided. Each line
-/// runs before vLLM starts (or is explicitly backgrounded with &).
-/// Approved 2026-06-26 after measured boots: 92s total (vLLM launched
-/// through startup.py to skip the 16.5s multimodal warmup; MM_WARMUP=1
-/// restores it). rpctl's value, unchanged.
+/// runs before vLLM starts (or is explicitly backgrounded with &). Approved
+/// 2026-06-26 after measured boots: 92s total (vLLM launched through startup.py
+/// to skip the 16.5s multimodal warmup; MM_WARMUP=1 restores it).
 const APPROVED_FOREGROUND: &str = r#"set -uo pipefail
 export HF_HOME=/workspace/hf
 export VLLM_CACHE_ROOT=/root/.cache/vllm
@@ -198,13 +197,12 @@ const APPROVED_VLLM_FLAGS: [&str; 17] = [
     "--trust-remote-code",
     "--safetensors-load-strategy",
     // Approved 2026-06-26 after measured boots: 172s with a one-time
-    // torch.compile rebuild (72s), then 103s with the cache hit
-    // (torch.compile 4s), against 97-117s without it. rpctl kb
-    // f052-rp-up-prefix-cache-boot.
+    // torch.compile rebuild (72s), then 103s with the cache hit (torch.compile
+    // 4s), against 97-117s without it.
     "--enable-prefix-caching",
 ];
 
-/// rpctl's `foreground_skeleton`, line for line.
+/// The boot script's foreground skeleton, line for line.
 fn foreground_skeleton(cfg: &Config) -> String {
     let script = build_boot_script(cfg, "KEY");
     let repo = at(cfg, "MODEL_REPO");
@@ -243,8 +241,8 @@ fn foreground_skeleton(cfg: &Config) -> String {
         if line.starts_with("cat > /run/rpctl-startup.py") {
             skip_heredoc = true;
         }
-        // Flags are checked by vllm_flags_are_approved.
-        // rpctl's line.index raises without " 2>&1"; so does this.
+        // Flags are checked by vllm_flags_are_approved. The flags line must end
+        // in " 2>&1", or this panics.
         let line = match line.find("vllm serve ") {
             Some(start) => {
                 let end = line.find(" 2>&1").unwrap();
@@ -318,7 +316,7 @@ fn prewarm_and_watch_are_backgrounded() {
     assert!(skeleton.contains("python3 /run/rpctl-startup.py watch &"));
 }
 
-// ---------------------------------------------------- rpctl tests/test_startup.py
+// ---------------------------------------------------- startup
 
 #[test]
 fn boot_script_syntax() {
@@ -332,8 +330,8 @@ fn boot_script_syntax() {
     assert!(bash.wait().unwrap().success());
 }
 
-/// The fake sshd of rpctl's test: it accepts the key only with mode 0600
-/// in a 0700 directory and with the public half the pod was given.
+/// A fake sshd: it accepts the key only with mode 0600 in a 0700 directory and
+/// with the public half the pod was given.
 const FAKE_SSHD: &str = r#"#!/usr/bin/env python3
 import os, sys, subprocess
 from pathlib import Path
@@ -346,10 +344,10 @@ print('key accepted',flush=True)
 if '-D' in sys.argv: Path(os.environ['TEST_READY']).touch()
 "#;
 
-/// Runs the script's sshd part to its end, at most 10 s as rpctl's test
-/// does; its stderr. Output goes to a file, so no pipe can fill up while
-/// it runs, and the script gets its own process group, so a timeout kills
-/// the backgrounded subshell and tee with it.
+/// Runs the script's sshd part to its end, at most 10 s; its stderr. Output
+/// goes to a file, so no pipe can fill up while it runs, and the script gets
+/// its own process group, so a timeout kills the backgrounded subshell and tee
+/// with it.
 fn run_sshd_part(script: &str, public_key: &str, ready: &Path) -> String {
     let stderr = ready.with_file_name("stderr");
     let mut child = Command::new("bash")
@@ -461,8 +459,8 @@ fn default_image_is_docker_hub() {
     assert_eq!(image, "vllm/vllm-openai:v0.33.0");
 }
 
-/// rpctl's tests of startup.py alone, run on the embedded copy (F17: the
-/// foreground source hash among them).
+/// startup.py's own tests, run on the embedded copy (F17: the foreground source
+/// hash among them).
 #[test]
 fn startup_py_passes_its_tests() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/startup_tests.py");
@@ -476,7 +474,7 @@ fn startup_py_passes_its_tests() {
     assert!(stderr.contains("Ran 29 tests"), "{stderr}");
 }
 
-// ------------------------------------------------------- rpctl tests/test_idle.py
+// ------------------------------------------------------- idle
 
 #[test]
 fn pod_env_carries_the_limits_and_the_watchdog_key() {
@@ -499,7 +497,6 @@ fn hosts_are_limited_to_drivers_the_image_supports() {
     assert!(body.get("allowedCudaVersions").is_none());
 }
 
-// rpctl's test_features.py ContextTests.test_prefix_caching_flag_follows_config.
 #[test]
 fn prefix_caching_flag_follows_config() {
     let on = with([("VLLM_PORT", "8000"), ("SERVED_MODEL_NAME", "m")]);
@@ -512,8 +509,6 @@ fn prefix_caching_flag_follows_config() {
     assert!(!build_vllm_args(&off, "k", None).contains(&"--enable-prefix-caching".to_string()));
 }
 
-// rpctl's test_features.py
-// ContextTests.test_draft_head_quantization_goes_into_the_speculative_config.
 #[test]
 fn draft_head_quantization_goes_into_the_speculative_config() {
     let spec = |extra: &[(&str, &str)]| -> Option<serde_json::Value> {

@@ -1,7 +1,6 @@
-//! rpctl tests/test_remote.py ChatTests and ModeTests: lending a server,
-//! what runs there and after whose yes, the reviewer, the note. ssh itself
-//! and the grant-time tools are fakes ([`remote::Ssh`], [`remote::Machine`]);
-//! the reviewer is the mock model server.
+//! `/ssh`: lending a server, what runs there and after whose yes, the reviewer,
+//! the note. ssh itself and the grant-time tools are fakes ([`remote::Ssh`],
+//! [`remote::Machine`]); the reviewer is the mock model server.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -431,8 +430,7 @@ async fn resumed_chat_with_ssh_output_is_tainted() {
     );
 }
 
-// rpctl's ModeTests.test_only_auto_yes_answers_remote: its auto-yes is
-// viy's auto; yolo, viy's own, answers every kind (kb d200).
+// Its auto-yes is viy's auto; yolo, viy's own, answers every kind (kb d200).
 #[test]
 fn only_auto_yes_answers_remote() {
     for (name, answers) in [("normal", false), ("auto", true), ("yolo", true)] {
@@ -441,9 +439,8 @@ fn only_auto_yes_answers_remote() {
     }
 }
 
-// From the WP 8.2 review: ssh runs in the workspace, which is made first
-// (rp mkdirs before matching); and a server that never answered taints
-// nothing.
+// From the WP 8.2 review: ssh runs in the workspace, which is made first; and a
+// server that never answered taints nothing.
 #[tokio::test]
 async fn the_workspace_is_made_and_a_failed_start_taints_nothing() {
     let mut f = chat(&[verdict("low", "ok"), verdict("low", "ok")], &[], "normal");

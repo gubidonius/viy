@@ -1,19 +1,16 @@
-//! The driver behind `viy dev drive`: a scenario's steps through the engine,
-//! as `tools/drive_rp.py` takes them through rp's chat (implementation plan
-//! 3.4, tests/scenarios/README.md). Each step is a submission: a `user` line
-//! a turn, a `command` a slash command, and the next one goes in when the
-//! last has ended. Questions are answered from the scenario's `approvals`,
-//! in order, by the `Op` naming each question; an unscripted question, or an
-//! answer never asked for, is a problem of the run, as in drive_rp. A
-//! background title started by a turn is waited for before the next step,
-//! as drive_rp joins rp's title thread, so the requests come in a fixed
-//! order.
+//! The driver behind `viy dev drive`: a scenario's steps through the engine
+//! (implementation plan 3.4, tests/scenarios/README.md). Each step is a
+//! submission: a `user` line a turn, a `command` a slash command, and the next
+//! one goes in when the last has ended. Questions are answered from the
+//! scenario's `approvals`, in order, by the `Op` naming each question; an
+//! unscripted question, or an answer never asked for, is a problem of the run.
+//! A background title started by a turn is waited for before the next step, so
+//! the requests come in a fixed order.
 //!
-//! The model server, the workspace and the temporary XDG directories are
-//! the caller's: `tools/drive_rp.py --client viy` gives `viy dev drive`
-//! all three, as it gives them to rp. A scenario's `web` section is served
-//! by the same server: [`scenario_web`] points the chat's web tools there,
-//! as drive_rp points rp's.
+//! The model server, the workspace and the temporary XDG directories are the
+//! caller's: `tools/drive_rp.py` gives `viy dev drive` all three. A scenario's
+//! `web` section is served by the same server: [`scenario_web`] points the
+//! chat's web tools there.
 
 use std::collections::HashMap;
 use std::net::IpAddr;

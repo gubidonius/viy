@@ -135,8 +135,8 @@ fn nothing_named_is_a_pick() {
     );
 }
 
-/// rpctl test_features.py BackendTests::test_require_key_per_backend, for
-/// `openai`; on RunPod a key already there is kept as it is.
+/// A key is required per backend: for `openai`; on RunPod a key already there
+/// is kept as it is.
 #[test]
 fn require_key_per_backend() {
     let paths = Paths::under("/home/u");

@@ -1,5 +1,4 @@
-//! rpctl's DEFAULTS at the pinned commit, in its order: the lowest config
-//! layer. The comments are rpctl's own and name rp's commands and modules.
+//! DEFAULTS in their recorded order: the lowest config layer.
 //! `config/layering`'s `defaults_only` case checks keys, order and values.
 
 /// Every key a config file can set, and its default.
@@ -52,15 +51,15 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // so this usually postpones compaction a long way. 0 disables it.
     ("TOOL_ELIDE_THRESHOLD", "0.6"),
     ("TOOL_ELIDE_KEEP_TURNS", "2"),
-    // rp's CHAT_AUTOSAVE is not kept: viy saves every chat, as Codex
-    // records every session (kb d083).
-    // Client-side. After a chat's first reply, ask the model for a 3-6 word
-    // title in the background (one short request, thinking off). A title you
-    // set with /rename is never replaced. 0 keeps the first-message title.
+    // CHAT_AUTOSAVE is gone: viy saves every chat, as Codex records every
+    // session (kb d083). Client-side. After a chat's first reply, ask the model
+    // for a 3-6 word title in the background (one short request, thinking off).
+    // A title you set with /rename is never replaced. 0 keeps the first-message
+    // title.
     ("CHAT_AUTO_TITLE", "1"),
-    // Client-side. rp chat animates the terminal tab's title while a turn is
-    // in progress (model thinking or writing, tools running) and shows a
-    // static mark when it waits for you. 0 leaves the title alone.
+    // Client-side. viy animates the terminal tab's title while a turn is in
+    // progress (model thinking or writing, tools running) and shows a static
+    // mark when it waits for you. 0 leaves the title alone.
     ("CHAT_TAB_TITLE", "1"),
     // Client-side, viy only. viy chat draws the centipede header at the top
     // of the transcript (it scrolls away with it), unless NO_COLOR is set:
@@ -109,17 +108,16 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("NETWORK_VOLUME_NAME", "qwen38-weights"),
     ("NETWORK_VOLUME_SIZE_GB", "100"),
     ("NETWORK_VOLUME_ID", ""),
-    // When DATA_CENTER_ID has no GPU free, rp up offers the backup volume
-    // (<NETWORK_VOLUME_NAME>-backup) in a second region, and to move it to where
-    // RunPod shows one of GPU_TYPE_IDS free when that region is full too
-    // (rpctl/regions.py).
+    // When DATA_CENTER_ID has no GPU free, viy up offers the backup volume
+    // (<NETWORK_VOLUME_NAME>-backup) in a second region, and to move it to
+    // where RunPod shows one of GPU_TYPE_IDS free when that region is full too.
     ("FAILOVER", "1"),
     // When every region offered refuses the pod (RunPod's stock overstates
     // what it will place), keep retrying them, the primary and the old backup
     // for this many minutes; the first one to take the pod wins. 0 = one try.
     ("FAILOVER_RETRY_MIN", "15"),
     // viy reap deletes a backup volume no pod has used for this long; 0 keeps
-    // it (rp's 30, kb d178).
+    // it (kb d178).
     ("BACKUP_IDLE_DAYS", "7"),
     // viy reap deletes the primary volume (NETWORK_VOLUME_ID) no pod has
     // served from for this many days, its stopped pod first; 0 keeps it.
@@ -168,7 +166,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // together with VLLM_IMAGE. Empty = any host. RunPod matches this list
     // exactly and its REST API accepts nothing above 13.0, so 13.1/13.2 hosts
     // are excluded; when that alone refuses a pod (GraphQL shows free GPUs only
-    // on drivers >= the lowest value here), rp up asks again without it.
+    // on drivers >= the lowest value here), viy up asks again without it.
     ("CUDA_VERSIONS", "13.0"),
     ("VLLM_PORT", "8000"),
     // --- the serving engine, viy only (docs/strata-engine.md) -------------
@@ -218,9 +216,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // 120 s without one, the expert cache making room for it; 0: it loads
     // with the model and keeps its VRAM (kb d194).
     ("STRATA_VISION_ELASTIC", "1"),
-    // The host RAM a Strata pod asks for (minRamPerGpu): the model's
-    // experts and table live in RAM. RunPod lists RTX PRO 6000 hosts from
-    // 62 GB. Not sent for vLLM, whose pod body stays rpctl's (kb d003).
+    // The host RAM a Strata pod asks for (minRamPerGpu): the model's experts
+    // and table live in RAM. RunPod lists RTX PRO 6000 hosts from 62 GB. Not
+    // sent for vLLM, whose pod body is unchanged.
     ("MIN_RAM_GB", "150"),
     // --- transport --------------------------------------------------------
     // 1 = reach vLLM only through an SSH tunnel to the pod's direct TCP port.
@@ -228,7 +226,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // their edge, so every prompt, completion and bearer token crosses their
     // network as plaintext. With TUNNEL=1 no http port is exposed at all, vLLM
     // binds to loopback in the container, and the encryption ends inside the
-    // container instead of at their proxy. Costs a `rp tunnel` running
+    // container instead of at their proxy. Costs a `viy tunnel` running
     // alongside. 0 restores the old direct-proxy behaviour.
     //
     // This hides the traffic from the proxy, NOT from RunPod: they have root on
@@ -274,12 +272,12 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("SANDBOX_GIT_PASSWORD", ""),
     // Name of the active model profile in profiles/<name>.env, when you keep
     // more than one model around. Empty = just use the keys above. This is the
-    // seam a future model swap hangs off (see `rp` docs).
+    // seam a future model swap hangs off.
     ("MODEL_PROFILE", ""),
     // Which backend hosts the model:
-    //   runpod  vLLM on a RunPod GPU pod, managed by rp up/stop/down
+    //   runpod  vLLM on a RunPod GPU pod, managed by viy up/stop/down
     //   openai  a hosted OpenAI-compatible endpoint (ENDPOINT_* below); no pod
-    //   local   vLLM on this machine, started by rp up and stopped by rp down
+    //   local   vLLM on this machine, started by viy up and stopped by viy down
     ("BACKEND", "runpod"),
     // BACKEND=openai. ENDPOINT_URL may include or omit the trailing /v1.
     // ENDPOINT_MODEL empty means SERVED_MODEL_NAME.
@@ -299,15 +297,15 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("SEARCH_MAX_RESULTS", "5"),
     ("SEARCH_MAX_CHARS_PER_RESULT", "1200"),
     ("SEARCH_MAX_ROUNDS", "4"),
-    // fetch_url (rpctl/webfetch.py, rpctl/netguard.py): on with web search.
-    // FETCH_MAX_CHARS is one part of a page sent to the model (~3.3k tokens);
-    // FETCH_MAX_BYTES caps the decoded download, FETCH_TIMEOUT the whole read.
+    // fetch_url: on with web search. FETCH_MAX_CHARS is one part of a page sent
+    // to the model (~3.3k tokens); FETCH_MAX_BYTES caps the decoded download,
+    // FETCH_TIMEOUT the whole read.
     ("FETCH_ENABLED", "1"),
     ("FETCH_MAX_CHARS", "12000"),
     ("FETCH_MAX_BYTES", "3000000"),
     ("FETCH_TIMEOUT", "30"),
     // --- instruction files ------------------------------------------------
-    // Client-side. AGENTS.md / QWEN.md / CLAUDE.md found in the rpctl config
+    // Client-side. AGENTS.md / QWEN.md / CLAUDE.md found in viy's config
     // dir and in every directory from / down to the workspace are pasted into
     // the system prompt on every request (outermost first; later wins).
     // /instructions shows which; /instructions off disables for a session.
@@ -318,8 +316,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // --- system prompt guidance (client-side) ------------------------------
     // 1 = the system prompt also carries the date (fixed at chat start, so the
     // prefix cache survives midnight), the OS and workspace, and rules for
-    // judging what to do and how to answer (ANSWER_GUIDE / TOOL_WORK_GUIDE in
-    // rpctl/chat.py). 0 = the tool-use guide only, as before 2026-07-03.
+    // judging what to do and how to answer (ANSWER_GUIDE / TOOL_WORK_GUIDE).
+    // 0 = the tool-use guide only, as before 2026-07-03.
     ("SYSTEM_GUIDE", "1"),
     // The rule to use explore reports without re-reading their files (kb
     // f086), separately switchable because a no-re-verify line backfired once
@@ -331,16 +329,16 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // (no network, no home directory, the client's code and your .git
     // read-only; see SANDBOX_GIT)
     // without asking; only destructive commands and risky network requests
-    // ask (rpctl/approve.py). /tools off to disable for a session, or set
+    // ask. /tools off to disable for a session, or set
     // TOOLS_ENABLED=0 in .env to default it off.
     ("TOOLS_ENABLED", "1"),
-    // The mode viy chat starts in (rpctl/modes.py; Shift+Tab cycles them):
+    // The mode viy chat starts in (Shift+Tab cycles them):
     //   normal  every question waits for your answer
     //   auto    says yes to destructive commands, env-file reads,
     //           ask_claude, network commands, fetch_url and commands on
     //           /ssh servers; writes to the client's own files still ask,
     //           and once untrusted text is in the chat so does whatever
-    //           could send data to a host nobody trusted (kb d196); rp's
+    //           could send data to a host nobody trusted (kb d196); the old
     //           auto-yes (kb d200)
     //   yolo    says yes to every approval question, commands outside the
     //           sandbox and untrusted text in the chat included (kb d200)
@@ -348,7 +346,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("CHAT_MODE", "normal"),
     // Where sandboxed network commands can connect (netaccess Stage 6):
     //   proxy  their own network namespace whose only way out is the
-    //          client's egress proxy (rpctl/egress.py): HTTP(S) to package
+    //          client's egress proxy: HTTP(S) to package
     //          registries, hosts written in the command and hosts you allowed
     //          at a fetch_url prompt; everything else is blocked and reported
     //   host   share this machine's network (bwrap --share-net): reaches your
@@ -356,17 +354,16 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     //          warns on every network command
     ("SANDBOX_NET", "proxy"),
     // 1: in a workspace with a .git directory, the sandbox's .git is the
-    // model's own repository (rpctl/sandboxgit.py): writable, local only,
-    // encrypted with gocryptfs in viy's data folder, its password
-    // SANDBOX_GIT_PASSWORD in viy's secrets (/git init makes both). Yours
-    // stays read-only; /git import brings its branches in as sandbox/*.
-    // 0: .git read-only.
+    // model's own repository: writable, local only, encrypted with gocryptfs in
+    // viy's data folder, its password SANDBOX_GIT_PASSWORD in viy's secrets
+    // (/git init makes both). Yours stays read-only; /git import brings its
+    // branches in as sandbox/*. 0: .git read-only.
     ("SANDBOX_GIT", "1"),
     // Extra hosts every network command may reach, comma-separated (a private
     // registry). *.example.com allows its subdomains; nothing else is a pattern.
     ("SANDBOX_NET_ALLOW", ""),
     // Where the model's files land and shell commands run. Empty means the
-    // whole project (the directory you launched rp in) -- the agent works on
+    // whole project (the directory you launched viy in) -- the agent works on
     // your real files, like a coding agent. A relative path scopes it to a
     // subfolder of the project; an absolute path is used as given.
     ("WORKSPACE_DIR", ""),
@@ -380,15 +377,15 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // than a search does. Used when tools are on.
     // 25: codebase questions used 7-13 rounds at xhigh (kb d009).
     ("TOOLS_MAX_ROUNDS", "25"),
-    // Parallel work and tracing (rpctl/workflows.py, rpctl/trace.py).
+    // Parallel work and tracing.
     ("TOOLS_PARALLEL", "1"),
     ("EXPLORE_ENABLED", "1"),
     ("EXPLORE_MAX_TASKS", "4"),
     ("EXPLORE_PARALLEL", ""), // empty: MAX_NUM_SEQS - 1
     ("EXPLORE_MAX_ROUNDS", "10"),
-    // ask_claude (rpctl/consult.py, docs/claude-consult-plan.md): Qwen hands a
-    // task to the full Claude Code agent, which works in the workspace (act)
-    // or only answers (advise). Runs on this machine; never on the boot path.
+    // ask_claude (docs/claude-consult-plan.md): Qwen hands a task to the full
+    // Claude Code agent, which works in the workspace (act) or only answers
+    // (advise). Runs on this machine; never on the boot path.
     ("CONSULT_ENABLED", "1"),
     ("CONSULT_MODE", "act"),
     ("CONSULT_MODEL", "claude-opus-5-5"),
@@ -407,9 +404,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // The chat's Claude route (`/backend claude`, kb d206): the Claude Code
     // binary it runs headless.
     ("CLAUDE_BIN", "claude"),
-    // The toolbox (rpctl/toolbox.py, docs/toolbox-plan.md): command-line
-    // tools kept between chats, indexed in the system prompt (frozen per
-    // chat, so the prefix cache holds) and on run_shell's PATH.
+    // The toolbox (docs/toolbox-plan.md): command-line tools kept between
+    // chats, indexed in the system prompt (frozen per chat, so the prefix cache
+    // holds) and on run_shell's PATH.
     ("TOOLBOX_ENABLED", "1"),
     ("TOOLBOX_INDEX_MAX", "40"), // index lines; find_tool reaches the rest
     ("WRITE_REQUIRES_READ", "1"),
