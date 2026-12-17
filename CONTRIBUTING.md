@@ -81,7 +81,8 @@ viy treats the model as hostile, and its tests say what it does.
   paths" check until I have read those changes and labelled it. That is
   expected, you don't have to fix it.
 - I squash merge, so your pull request becomes one commit, and you are its
-  author. Leave AI tools out of the author and `Co-authored-by` lines.
+  author. Leave AI tools out of the author and `Co-authored-by` lines. The
+  "AI attribution" check fails a pull request that has them.
 
 ## License
 

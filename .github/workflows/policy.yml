@@ -98,3 +98,38 @@ jobs:
           fi
           echo "::error::This pull request changes the files listed above. The maintainer reads them and then adds the label sensitive-paths-read; after a new push the label is removed and added again."
           exit 1
+
+  # viy's history credits people only: no commit authored or committed by an
+  # AI tool, and no co-author trailer or "generated with" line for one.
+  # main's ai_attribution.py, so a pull request cannot change what it checks.
+  ai-attribution:
+    name: AI attribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's commits
+        if: github.event_name == 'pull_request_target'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pr/head"
+      - name: Find commits that credit an AI tool
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request_target ]; then
+            range="HEAD..$HEAD_SHA"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..HEAD"
+          else
+            range=HEAD
+          fi
+          python3 -I tools/ci/ai_attribution.py "$range"
