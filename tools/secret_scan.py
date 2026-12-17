@@ -12,7 +12,7 @@ Checks the staged diff (or, with --all, every tracked file) for:
 
 Never prints a secret: findings name the file, the line and the rule only.
 
-Usage:
+Usage, from inside the repository to scan:
     python3 tools/secret_scan.py          # staged changes (pre-commit hook)
     python3 tools/secret_scan.py --all    # every tracked file
 
@@ -28,7 +28,19 @@ import re
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+def repo_root():
+    """The repository to scan: the one the current directory is in, as a
+    hook runs it from there; else the one this file is in."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        top = ""
+    return pathlib.Path(top) if top else pathlib.Path(__file__).resolve().parent.parent
+
+
+ROOT = repo_root()
 
 BLOCKED_NAMES = [".env", ".env.*", "*.env", "config.bak.*", "*.pem", "*.key",
                  "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
