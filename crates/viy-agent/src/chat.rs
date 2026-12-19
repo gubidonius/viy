@@ -695,7 +695,7 @@ impl Chat {
     }
 
     /// Ends the session with `reason` when the chat closes: `exec` for `viy
-    /// exec`.
+    /// exec`, whose errors then say to sign in at the terminal.
     pub fn end_with(&mut self, reason: &'static str) {
         self.end_reason = reason;
     }
@@ -2473,10 +2473,13 @@ impl Turns for ChatTurns {
 
     fn admit(self: Arc<Self>, ctx: TurnContext) -> BoxFuture<'static, Result<(), String>> {
         Box::pin(async move {
-            // A subscription with no profile, or a profile gone: nothing to
-            // send to (kb d208).
+            // A subscription with no profile or a profile gone: nothing to
+            // send to (kb d208); a profile with no key: nothing to send
+            // with.
             if self.on_subscription.load(Ordering::SeqCst) {
-                return match self.with_chat(|chat| chat.missing_profile()).flatten() {
+                let why =
+                    self.with_chat(|chat| chat.missing_profile().or_else(|| chat.missing_key()));
+                return match why.flatten() {
                     Some(why) => Err(why),
                     None => Ok(()),
                 };

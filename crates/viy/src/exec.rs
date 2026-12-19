@@ -110,6 +110,9 @@ pub fn cmd_exec(
         let paths = &selected;
         let url = base_url(&cfg, args.url.as_deref(), paths, &http, advisory).await?;
         let mut chat = dev::chat(&cfg, &url, Arc::clone(&http), paths, start, saved)?;
+        // Before the chat it goes on in is opened: its route says how to
+        // sign in again at the terminal, not with a slash command.
+        chat.end_with("exec");
         let store = Sessions::new(paths.sessions_dir(), Arc::new(SystemTimeProvider));
         match target {
             Target::New => chat.mark_exec(),
@@ -135,7 +138,6 @@ pub fn cmd_exec(
         if let Some(system) = &args.system {
             chat.set_system(Some(system.clone()));
         }
-        chat.end_with("exec");
         chat.skip_tool_probe();
         if let Some(id) = chat.session_id().filter(|_| saved) {
             let _ = writeln!(err, "session id: {id}");

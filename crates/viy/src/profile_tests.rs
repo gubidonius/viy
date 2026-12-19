@@ -56,13 +56,14 @@ impl Programs for Fake {
         assert!(home.is_dir(), "the home exists before the sign-in");
         assert_eq!(leaf(home), email, "the home is named for the email");
         self.calls.lock().unwrap().push(format!(
-            "login {} {email}{}",
+            "login {} {email}{}{}",
             backend.name(),
             if how.device_auth {
                 " --device-auth"
             } else {
                 ""
-            }
+            },
+            if how.in_chat { " --in-chat" } else { "" }
         ));
         let who = self
             .next
@@ -271,6 +272,7 @@ fn list_remove_login_and_default() {
         backend: "chatgpt".into(),
         email: "me@x.com".into(),
         device_auth: true,
+        in_chat: false,
     });
     act(login, state, &fake).unwrap();
     assert_eq!(fake.calls(), ["login chatgpt me@x.com --device-auth"]);
@@ -596,6 +598,41 @@ fn add_in_a_chat_ends_with_the_sign_in() {
     )
     .unwrap();
     assert_eq!(said, "chatgpt me@x.com: signed in\n");
+}
+
+/// A chat's `/login` runs `viy profile login ... --in-chat`: the sign-in
+/// asks in the chat, and it is the profile's own sign-in again, not a new
+/// profile.
+#[test]
+fn login_in_a_chat_signs_the_profile_in_again_there() {
+    let scratch = ScratchDir::new("profile-login-in-chat").unwrap();
+    let state = scratch.path();
+    let fake = Fake::default();
+    act(add("abliteration", "me@a.com"), state, &fake).unwrap();
+    fake.calls();
+    let login = |in_chat| {
+        Some(ProfileAction::Login {
+            backend: "abliteration".into(),
+            email: "me@a.com".into(),
+            device_auth: false,
+            in_chat,
+        })
+    };
+    act(login(true), state, &fake).unwrap();
+    act(login(false), state, &fake).unwrap();
+    assert_eq!(
+        fake.calls(),
+        [
+            "login abliteration me@a.com --in-chat",
+            "login abliteration me@a.com"
+        ]
+    );
+    assert_eq!(load(state).unwrap().all().len(), 1);
+    // The flag parses, hidden from the help.
+    let cli = crate::cli::parse(
+        ["profile", "login", "abliteration", "me@a.com", "--in-chat"].map(Into::into),
+    );
+    assert!(cli.is_ok(), "{cli:?}");
 }
 
 /// kb d210: an abliteration.ai profile is a key, said to work with what

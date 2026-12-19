@@ -5,9 +5,11 @@
 //! ([`viy_abliteration`]). `/backend` picks the backend, a GPU rental's
 //! pod (RunPod, Nebius) or a subscription, `/profile` the account on it
 //! (kb d208), `/model` and `/effort` the account's model and how hard it
-//! thinks. A subscription can be picked before it has a profile: the chat
-//! is on it with none, and a turn waits, with a warning, until `/profile`
-//! gives it one. The choice is the chat's: kept in its log, so
+//! thinks, and `/login` signs the chat's profile in again. A subscription
+//! can be picked before it has a profile: the chat is on it with none, and
+//! a turn waits, with a warning, until `/profile` gives it one; an
+//! abliteration.ai profile with no key waits for `/login` the same way.
+//! The choice is the chat's: kept in its log, so
 //! `/resume` and `/fork` go on where it was, and `/new` keeps it; a chat
 //! that never chose is on the pod.
 //!
@@ -236,6 +238,44 @@ impl Chat {
         })
     }
 
+    /// Why a turn cannot go to the chat's profile although it has one: an
+    /// abliteration.ai profile whose home holds no API key. Said instead,
+    /// the line given back.
+    pub fn missing_key(&self) -> Option<String> {
+        let account = self.account()?;
+        self.keyless(account).map(|why| format!("not sent: {why}"))
+    }
+
+    /// `abliteration me@a.com has no API key: /login gives it one` when
+    /// `account` is a key and its home holds none: never given, forgotten,
+    /// or kept with tok by viy 0.3.x, which is none now.
+    fn keyless(&self, account: &Account) -> Option<String> {
+        if !account.backend.takes_a_key() {
+            return None;
+        }
+        let dir = Accounts::home_in(&self.places.state_dir, account);
+        let lacks = match viy_abliteration::Home::new(dir).has_key() {
+            Ok(true) => return None,
+            Ok(false) => "has no API key".to_string(),
+            Err(e) => format!("has no API key that can be read ({e})"),
+        };
+        let id = account.id();
+        Some(format!(
+            "{id} {lacks}: {} gives it one",
+            self.sign_in_hint(&id)
+        ))
+    }
+
+    /// What signs the profile `id` in again: `/login` in a chat, `viy
+    /// profile login <id>` for `viy exec`, which takes no slash commands.
+    fn sign_in_hint(&self, id: &str) -> String {
+        if self.end_reason == "exec" {
+            format!("viy profile login {id}")
+        } else {
+            "/login".into()
+        }
+    }
+
     /// Where the turns go, as the log keeps it.
     pub fn route(&self) -> Route {
         match (self.account(), self.sub_backend()) {
@@ -303,7 +343,10 @@ impl Chat {
         let sub = match account.backend {
             Backend::Chatgpt => {
                 let home = viy_codex::Home::new(dir, self.program("CODEX_BIN", "codex"));
-                Sub::Chatgpt(Arc::new(viy_codex::Subscription::for_account(home, &id)))
+                let sign_in = self.sign_in_hint(&id);
+                Sub::Chatgpt(Arc::new(viy_codex::Subscription::for_account(
+                    home, sign_in,
+                )))
             }
             Backend::Claude => {
                 let home = viy_claude::Home::new(dir, self.program("CLAUDE_BIN", "claude"));
@@ -317,7 +360,10 @@ impl Chat {
                     args: vec!["relay".into()],
                 };
                 Sub::Claude(Arc::new(viy_claude::Subscription::new(
-                    home, run, relay, &id,
+                    home,
+                    run,
+                    relay,
+                    self.sign_in_hint(&id),
                 )))
             }
             Backend::Abliteration => {
@@ -332,7 +378,7 @@ impl Chat {
                     self.network(),
                     base,
                     Arc::new(move || keys.key()),
-                    format!("viy profile login {id}"),
+                    self.sign_in_hint(&id),
                 );
                 Sub::Abliteration(Arc::new(api), home)
             }
@@ -559,10 +605,14 @@ impl Chat {
                  (/backend picks another)",
                 account.id()
             ));
+            return;
         }
+        self.route_note = self
+            .keyless(&account)
+            .map(|why| format!("{why} (nothing is sent until it has one)"));
     }
 
-    /// Says, once, that a resumed chat's profile was gone.
+    /// Says, once, that a resumed chat's profile was gone, or has no key.
     pub(crate) fn say_route_note(&mut self, ctx: &TurnContext) {
         if let Some(note) = self.route_note.take() {
             notice(ctx, NoticeLevel::Warn, "backend", note);
@@ -826,12 +876,9 @@ impl Chat {
             Ok(email) => email,
             Err(why) => return warn(why),
         };
-        let program = match &self.places.viy {
-            Some(program) => program.clone(),
-            None => match this_program() {
-                Ok(program) => program,
-                Err(why) => return warn(why),
-            },
+        let program = match self.viy_program() {
+            Ok(program) => program,
+            Err(why) => return warn(why),
         };
         let id = format!("{} {email}", backend.name());
         let doing = if backend.takes_a_key() {
@@ -865,12 +912,101 @@ impl Chat {
         }
     }
 
-    /// Sends the turns to `account`, as `what` (`/backend`, `/profile`)
-    /// asked: with the chat's model when it stays on the same backend and
-    /// the account offers it, else the account's default.
-    async fn switch_to(&mut self, ctx: &TurnContext, what: &str, account: &Account) {
-        let Some(catalog) = self.models(ctx, account).await else {
+    /// `/login`: signs the chat's profile in again, as `viy profile login
+    /// <backend> <email>` does at the terminal, run as `/profile add` runs
+    /// `viy profile add`: on abliteration.ai a new API key, asked in the
+    /// hidden-input box, checked and kept; on ChatGPT and Claude the
+    /// browser's sign-in. The profile's client is made again, so the next
+    /// turn goes with the new key or sign-in. Esc stops it.
+    pub(crate) async fn login_command(&mut self, ctx: &TurnContext, arg: &str) {
+        let warn = |text: String| notice(ctx, NoticeLevel::Warn, "login", text);
+        if !arg.is_empty() {
+            return warn(
+                "usage: /login (it signs in the chat's profile; /profile picks another)".into(),
+            );
+        }
+        let Some(backend) = self.sub_backend() else {
+            return notice(
+                ctx,
+                NoticeLevel::Info,
+                "login",
+                "/login signs in again the profile a chat on a subscription is on; the pod needs \
+                 no sign-in (/backend chatgpt, claude or abliteration first)",
+            );
+        };
+        if let Some(why) = self.missing_profile() {
+            return warn(why.replacen("not sent", "/login", 1));
+        }
+        let Some(account) = self.account().cloned() else {
             return;
+        };
+        let program = match self.viy_program() {
+            Ok(program) => program,
+            Err(why) => return warn(why),
+        };
+        let id = account.id();
+        let doing = if backend.takes_a_key() {
+            format!("a new API key for {id}: its console opens, to make one there (Esc stops it)")
+        } else {
+            format!("signing in {id} again: the browser opens (Esc stops it)")
+        };
+        notice(ctx, NoticeLevel::Info, "login", doing);
+        let args = [
+            "profile",
+            "login",
+            backend.name(),
+            &account.email,
+            "--in-chat",
+        ];
+        match run_sign_in(ctx, &program, &args, backend.takes_a_key()).await {
+            Ok(true) => {}
+            Ok(false) if backend.takes_a_key() => {
+                return warn(format!("{id} was given no new key"));
+            }
+            Ok(false) => return warn(format!("{id} is not signed in again")),
+            Err(why) => return warn(why),
+        }
+        // The client holds the old key or sign-in: the next one reads the
+        // new.
+        self.subscription = None;
+        self.switch_to(ctx, "login", &account).await;
+    }
+
+    /// The viy that `/profile add` and `/login` run: this one, or a test's.
+    fn viy_program(&self) -> Result<PathBuf, String> {
+        match &self.places.viy {
+            Some(program) => Ok(program.clone()),
+            None => this_program(),
+        }
+    }
+
+    /// Sends the turns to `account`, as `what` (`/backend`, `/profile`,
+    /// `/login`) asked: with the chat's model when it stays on the same
+    /// backend and the account offers it, else the account's default. An
+    /// abliteration.ai profile without a key is gone to all the same, from
+    /// the model list its home keeps, with a warning: its turns wait for
+    /// `/login`.
+    async fn switch_to(&mut self, ctx: &TurnContext, what: &str, account: &Account) {
+        let keyless = self.keyless(account);
+        let listed = match self.subscription(account) {
+            Ok(sub) => sub.models().await,
+            Err(why) => Err(why),
+        };
+        let catalog = match listed {
+            Ok(catalog) => catalog,
+            Err(why) => {
+                // No key, and no list kept to go to it with: only the
+                // terminal can give it one.
+                let why = match keyless {
+                    Some(_) => format!(
+                        "{} has no API key: viy profile login {0} gives it one, at a terminal \
+                         (this chat stays where it was)",
+                        account.id()
+                    ),
+                    None => why,
+                };
+                return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
+            }
         };
         let same = self.account().is_some_and(|a| a.backend == account.backend);
         let current = same.then(|| catalog.get(&self.settings.model)).flatten();
@@ -908,6 +1044,14 @@ impl Chat {
                 model.slug
             ),
         );
+        if let Some(why) = keyless {
+            notice(
+                ctx,
+                NoticeLevel::Warn,
+                what,
+                format!("{why} (nothing is sent until it has one)"),
+            );
+        }
     }
 
     /// `, $10.92 left` on abliteration.ai, whose turns are paid from a

@@ -2,9 +2,9 @@
 //! the values of the commands that take a fixed set, offered in a popup
 //! above the input as Codex's `bottom_pane/command_popup.rs` does.
 //!
-//! The commands and their values, aliases left out, with `/backend`, `/profile`
-//! and `/model` (kb d204, d208), then viy's pod commands (kb d041, d068) in
-//! their subcommands' words. Running them is the engine's.
+//! The commands and their values, aliases left out, with `/backend`, `/profile`,
+//! `/login` and `/model` (kb d204, d208), then viy's pod commands (kb d041,
+//! d068) in their subcommands' words. Running them is the engine's.
 
 /// A slash command as `/help` lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +139,7 @@ pub const COMMANDS: &[Command] = &[
         "pick or sign in the subscription's account",
         &[],
     ),
+    cmd("login", "", "sign the chat's profile in again", &[]),
     cmd("model", "[name]", "pick the subscription's model", &[]),
     cmd(
         "provider",

@@ -173,7 +173,9 @@ The weights stay on the volume.
 On ChatGPT, Claude and abliteration.ai there is nothing to start. `/profile`
 switches the profile, `/model` the model and `/effort` how hard the model
 thinks. If the backend has no profile yet, viy doesn't send your prompt and
-tells you how to add one.
+tells you how to add one. When a sign-in ends or an abliteration.ai key stops
+working, `/login` signs the profile in again, or takes a new key, and you stay
+in the chat.
 
 viy also works without a running pod. You can't send new prompts then, but
 you can still go through your chats and read and search your old messages.

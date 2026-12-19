@@ -71,6 +71,9 @@ pub enum ProfileAction {
             help = "ChatGPT: sign in with a code shown here, in a browser anywhere"
         )]
         device_auth: bool,
+        /// A chat's `/login` runs it, and takes the new sign-in itself.
+        #[arg(long, hide = true)]
+        in_chat: bool,
     },
     /// Sign out of a profile and delete it.
     Remove {
@@ -128,8 +131,8 @@ pub(crate) struct Whoami {
 pub(crate) struct How {
     /// ChatGPT: a code shown at the terminal.
     pub device_auth: bool,
-    /// A chat's `/profile add` runs it: what it asks for hidden comes on
-    /// stdin ([`viy_agent::chat::route::SECRET_ASK`]).
+    /// A chat's `/profile add` or `/login` runs it: what it asks for
+    /// hidden comes on stdin ([`viy_agent::chat::route::SECRET_ASK`]).
     pub in_chat: bool,
 }
 
@@ -623,11 +626,12 @@ pub(crate) fn run(
             backend: b,
             email,
             device_auth,
+            in_chat,
         }) => {
             let account = accounts.find(backend(b)?, email)?.clone();
             let how = How {
                 device_auth: *device_auth,
-                in_chat: false,
+                in_chat: *in_chat,
             };
             sign_in(&mut accounts, programs, &account, &how, out)
         }

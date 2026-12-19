@@ -112,12 +112,13 @@ impl Subscription {
         Self::with_launch(Box::new(Codex { home }), QUIET)
     }
 
-    /// The subscription of the account `name`, signed in to in `home`
-    /// (kb d205): a sign-in that ended says to sign in to `name` again.
-    pub fn for_account(home: Home, name: &str) -> Self {
+    /// The subscription of an account signed in to in `home` (kb d205): a
+    /// sign-in that ended says to sign in again with `sign_in` (`/login`
+    /// in a chat, `viy profile login chatgpt me@x.com` at the terminal).
+    pub fn for_account(home: Home, sign_in: impl Into<String>) -> Self {
         let mut sub = Self::new(home);
         if let Some(inner) = Arc::get_mut(&mut sub.inner) {
-            inner.sign_in = format!("viy profile login {name}");
+            inner.sign_in = sign_in.into();
         }
         sub
     }

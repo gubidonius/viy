@@ -127,9 +127,11 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// The subscription of the profile `name` (`claude me@x.com`), signed in to in `home`
-    /// (kb d205), run in `run`, its tools reached through `relay`.
-    pub fn new(home: Home, run: Run, relay: Relay, name: &str) -> Self {
+    /// The subscription of a profile signed in to in `home` (kb d205), run
+    /// in `run`, its tools reached through `relay`; a sign-in that ended
+    /// says to sign in again with `sign_in` (`/login` in a chat, `viy
+    /// profile login claude me@x.com` at the terminal).
+    pub fn new(home: Home, run: Run, relay: Relay, sign_in: impl Into<String>) -> Self {
         Self::with_launch(
             Box::new(ClaudeCode {
                 home,
@@ -137,7 +139,7 @@ impl Subscription {
             }),
             run,
             relay,
-            format!("viy profile login {name}"),
+            sign_in.into(),
         )
     }
 

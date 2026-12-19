@@ -69,6 +69,9 @@ const HELP: &str = "  /help              show this
                      picks one. add signs one in through the browser (on
                      abliteration.ai: takes an API key, typed hidden) and
                      goes to it
+  /login             sign the chat's profile in again: the browser's
+                     sign-in, or on abliteration.ai a new API key, typed
+                     hidden
   /model [name]      the subscription's model; no argument picks one
   /maxtok <int>      max tokens per reply, reasoning trace included
   /think on|off      stream the reasoning trace, or hide it behind a spinner
@@ -549,6 +552,7 @@ impl Chat {
             "effort" => self.effort_command(ctx, arg).await,
             "backend" => self.backend_command(ctx, arg).await,
             "profile" => self.profile_command(ctx, arg).await,
+            "login" => self.login_command(ctx, arg).await,
             "model" => self.model_command(ctx, arg).await,
             "tools" => self.tools_command(ctx, arg).await,
             "mode" => {

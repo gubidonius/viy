@@ -1249,3 +1249,208 @@ async fn profile_add_on_abliteration_takes_the_key_hidden() {
     );
     assert_eq!(d.chat.route().profile.as_deref(), Some("new@a.com"));
 }
+
+/// The keys the chat's requests to abliteration.ai carried, once each, in
+/// the order they were first sent.
+fn keys_sent(d: &Direct) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for r in d.mock.requests() {
+        if r.path == "/v1/chat/completions"
+            && let Some(key) = r.header("authorization")
+            && !keys.iter().any(|k| k == key)
+        {
+            keys.push(key.to_string());
+        }
+    }
+    keys
+}
+
+/// The home of the abliteration.ai profile `email` in `state`, its key
+/// gone as viy 0.3.x left it with tok: naming a vault entry.
+fn keyless_home(state: &std::path::Path, email: &str) -> viy_abliteration::Home {
+    let me = Account {
+        backend: Backend::Abliteration,
+        email: email.into(),
+        plan: None,
+    };
+    let home = viy_abliteration::Home::new(Accounts::load(state).unwrap().home(&me));
+    std::fs::write(
+        home.key_file(),
+        format!("{{\"vault\":\"abliteration-{email}\"}}\n"),
+    )
+    .unwrap();
+    home
+}
+
+/// An abliteration.ai profile whose home has no key: the chat goes to it
+/// and says so, at `/backend` and when a chat on it opens again, sends no
+/// turn and no summary, and `/login` asks for a key in the hidden-input
+/// box, after which the turns carry it. A second `/login` replaces the
+/// key the chat's client already holds.
+#[tokio::test]
+async fn login_gives_a_keyless_abliteration_profile_its_key() {
+    let (mut d, state) = rig();
+    abliteration_profile(state.path(), "me@a.com", true);
+    abliteration_rig(&mut d);
+    let home = keyless_home(state.path(), "me@a.com");
+    d.chat.command(&d.ctx, "/backend abliteration").await;
+    let no_key = "abliteration me@a.com has no API key: /login gives it one";
+    let waits = format!("{no_key} (nothing is sent until it has one)");
+    assert_eq!(
+        said(&events(&mut d)),
+        [
+            "backend abliteration me@a.com: Abliterated Large Flash \
+             (abliterated-model-large-flash), effort high (/profile, /model, /effort; /backend \
+             picks another)",
+            waits.as_str(),
+        ]
+    );
+    assert_eq!(d.chat.missing_key(), Some(format!("not sent: {no_key}")));
+    d.chat.command(&d.ctx, "/compact").await;
+    assert_eq!(said(&events(&mut d)), [format!("/compact: {no_key}")]);
+    // A chat on it, opened again, says so first.
+    let route = d.chat.route();
+    d.chat.follow_route(Some(&route));
+    d.chat.say_route_note(&d.ctx);
+    assert_eq!(said(&events(&mut d)), [waits]);
+    // What `viy profile login abliteration me@a.com --in-chat` does: asks
+    // for the key, and keeps it.
+    let bin = ScratchDir::new("route-login").unwrap();
+    let viy = bin.path().join("viy");
+    write_script(
+        &viy,
+        &format!(
+            "echo \"asked: $*\"\nprintf '\\036secret abliteration.ai API key for me@a.com: \\n'\n\
+             read key || exit 1\n\
+             printf '{{\"key\": \"%s\"}}\\n' \"$key\" > '{file}'\n\
+             echo 'abliteration me@a.com: key works'\n",
+            file = home.key_file().display(),
+        ),
+    );
+    d.chat.places.viy = Some(viy);
+    let asking = [
+        "a new API key for abliteration me@a.com: its console opens, to make one there (Esc \
+         stops it)",
+        "asked: profile login abliteration me@a.com --in-chat",
+    ];
+    // None given: no key still.
+    let (prompts, seen) = with_secrets(&mut d, "/login", vec![None]).await;
+    assert_eq!(prompts, ["abliteration.ai API key for me@a.com:"]);
+    assert_eq!(
+        said(&seen),
+        [
+            asking[0],
+            asking[1],
+            "abliteration me@a.com was given no new key"
+        ]
+    );
+    assert!(d.chat.missing_key().is_some());
+    // Given: the chat stays on the profile and its turns carry the key.
+    let (_, seen) = with_secrets(&mut d, "/login", vec![Some("ak_new")]).await;
+    assert_eq!(
+        said(&seen),
+        [
+            asking[0],
+            asking[1],
+            "abliteration me@a.com: key works",
+            "login abliteration me@a.com: Abliterated Large Flash \
+             (abliterated-model-large-flash), effort high",
+        ]
+    );
+    assert_eq!(d.chat.missing_key(), None);
+    d.send("hi").await;
+    assert_eq!(keys_sent(&d), ["Bearer ak_new"]);
+    // A new key for a key the chat already sent with.
+    with_secrets(&mut d, "/login", vec![Some("ak_newer")]).await;
+    d.send("again").await;
+    assert_eq!(keys_sent(&d), ["Bearer ak_new", "Bearer ak_newer"]);
+    // The engine sends a turn now.
+    let ctx = d.ctx.clone();
+    let turns = Arc::new(super::super::ChatTurns::new(d.chat));
+    assert_eq!(Arc::clone(&turns).admit(ctx).await, Ok(()));
+}
+
+/// The engine gives the line back with the warning while the profile has
+/// no key; `viy exec`, which takes no slash commands, says to sign in at
+/// the terminal, there and in the API's own error.
+#[tokio::test]
+async fn a_keyless_profile_says_where_to_sign_in() {
+    let (mut d, state) = rig();
+    abliteration_profile(state.path(), "me@a.com", true);
+    abliteration_rig(&mut d);
+    keyless_home(state.path(), "me@a.com");
+    d.chat.end_with("exec");
+    d.chat.follow_route(Some(&Route {
+        backend: "abliteration".into(),
+        profile: Some("me@a.com".into()),
+        model: Some("abliterated-model-large-flash".into()),
+        effort: Some("high".into()),
+    }));
+    d.send("hi").await;
+    let shown = said(&events(&mut d));
+    assert!(
+        shown.iter().any(|s| s.contains(
+            "abliteration.ai: no API key (none is kept in the profile's folder): viy profile \
+             login abliteration me@a.com gives the profile one"
+        )),
+        "{shown:?}"
+    );
+    assert!(keys_sent(&d).is_empty());
+    let ctx = d.ctx.clone();
+    let turns = Arc::new(super::super::ChatTurns::new(d.chat));
+    assert_eq!(
+        Arc::clone(&turns).admit(ctx).await,
+        Err(
+            "not sent: abliteration me@a.com has no API key: viy profile login abliteration \
+             me@a.com gives it one"
+                .into()
+        )
+    );
+}
+
+/// A keyless profile with no model list kept cannot be gone to: the
+/// warning names the terminal command, as `/login` needs the chat on it.
+#[tokio::test]
+async fn a_keyless_profile_without_a_model_list_is_signed_in_at_the_terminal() {
+    let (mut d, state) = rig();
+    abliteration_profile(state.path(), "me@a.com", true);
+    abliteration_rig(&mut d);
+    let home = keyless_home(state.path(), "me@a.com");
+    std::fs::remove_file(home.catalog_file()).unwrap();
+    d.chat.command(&d.ctx, "/backend abliteration").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        [
+            "abliteration me@a.com has no API key: viy profile login abliteration me@a.com \
+             gives it one, at a terminal (this chat stays where it was)"
+        ]
+    );
+    assert!(!d.chat.on_subscription());
+}
+
+/// `/login` signs in the chat's profile: on the pod, on a subscription
+/// with no profile, and with an argument, it says what it does instead.
+#[tokio::test]
+async fn login_needs_the_chat_on_a_profile() {
+    let (mut d, _state) = rig();
+    d.chat.command(&d.ctx, "/login").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        [
+            "/login signs in again the profile a chat on a subscription is on; the pod needs no \
+             sign-in (/backend chatgpt, claude or abliteration first)"
+        ]
+    );
+    d.chat.command(&d.ctx, "/backend claude").await;
+    events(&mut d);
+    d.chat.command(&d.ctx, "/login").await;
+    d.chat.command(&d.ctx, "/login me@x.com").await;
+    assert_eq!(
+        said(&events(&mut d)),
+        [
+            "/login: no Claude profile on this chat: /profile add <email> adds one, /profile \
+             picks one (/backend picks another backend)",
+            "usage: /login (it signs in the chat's profile; /profile picks another)",
+        ]
+    );
+}
