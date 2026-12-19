@@ -4,15 +4,18 @@ the release archive.
 
 Usage:
     python3 tools/ci/third_party.py --target TRIPLE --out FILE
-    python3 tools/ci/third_party.py --metadata JSON --out FILE
+    python3 tools/ci/third_party.py --metadata JSON --tree TXT --out FILE
 
-Reads `cargo metadata` for the target (or a saved copy of its output),
-walks the viy package's normal dependencies (build and dev dependencies and
-procedural macros are not linked into the binary) and writes, for each
-crate from a registry, its license expression and the LICENSE, COPYING and
-NOTICE files in its source folder. A text already written for an earlier
-crate is named, not repeated. Run it after a build, so the sources are on
-disk. Stdlib only.
+`cargo tree` says which crates the viy package links for the target: its
+normal dependencies with the features the build turns on (build and dev
+dependencies and procedural macros are not linked into the binary).
+`cargo metadata` says where each one's source is; its own graph is not
+used, since it also holds optional dependencies only tests or other
+features turn on. For each crate from a registry the file gets its license
+expression and the LICENSE, COPYING and NOTICE files in its source folder.
+A text already written for an earlier crate is named, not repeated. Run it
+after a build, so the sources are on disk. `--metadata` and `--tree` take
+saved copies of the two commands' output. Stdlib only.
 """
 
 import argparse
@@ -34,42 +37,50 @@ license files it ships follow.
 """
 
 
+def cargo(args, what):
+    run = subprocess.run(["cargo", *args], capture_output=True, text=True)
+    if run.returncode != 0:
+        raise SystemExit(f"third_party: cargo {what} failed:\n{run.stderr}")
+    return run.stdout
+
+
 def metadata(target):
     # Not --offline: the metadata wants every package's manifest, also those
     # the build did not download (dev dependencies, other targets).
-    run = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked",
-         "--filter-platform", target],
-        capture_output=True, text=True,
-    )
-    if run.returncode != 0:
-        raise SystemExit(f"third_party: cargo metadata failed:\n{run.stderr}")
-    return json.loads(run.stdout)
+    return json.loads(cargo(
+        ["metadata", "--format-version", "1", "--locked", "--filter-platform", target],
+        "metadata",
+    ))
 
 
-def linked(meta):
-    """The registry packages the viy binary links, sorted by name and
-    version."""
-    packages = {p["id"]: p for p in meta["packages"]}
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    roots = [p["id"] for p in meta["packages"]
-             if p["name"] == ROOT and p.get("source") is None]
-    if len(roots) != 1:
-        raise SystemExit(f"third_party: no single workspace package named {ROOT}")
-    seen, stack = set(), roots
-    while stack:
-        pid = stack.pop()
-        if pid in seen:
+def tree_args(target):
+    return ["tree", "-p", ROOT, "-e", "normal,no-proc-macro", "--target", target,
+            "--prefix", "none", "--format", "{p}", "--locked"]
+
+
+def built(tree):
+    """The (name, version) pairs in `cargo tree --prefix none --format {p}`
+    output: lines like `serde v1.0.230`, `serde v1.0.230 (*)` or
+    `viy-agent v0.4.0 (/path)`."""
+    pairs = set()
+    for line in tree.splitlines():
+        words = line.split()
+        if len(words) < 2 or not words[1].startswith("v"):
             continue
-        seen.add(pid)
-        for dep in nodes[pid]["deps"]:
-            if not any(k.get("kind") is None for k in dep["dep_kinds"]):
-                continue
-            if any("proc-macro" in t["kind"] for t in packages[dep["pkg"]]["targets"]):
-                continue
-            stack.append(dep["pkg"])
-    found = [packages[i] for i in seen if packages[i].get("source")]
-    return sorted(found, key=lambda p: (p["name"], p["version"]))
+        pairs.add((words[0], words[1][1:]))
+    if not any(name == ROOT for name, _ in pairs):
+        raise SystemExit(f"third_party: cargo tree does not list {ROOT}")
+    return pairs
+
+
+def linked(meta, pairs):
+    """The registry packages among `pairs`, sorted by name and version."""
+    found = {(p["name"], p["version"]): p for p in meta["packages"]}
+    missing = sorted(pairs - found.keys())
+    if missing:
+        raise SystemExit(f"third_party: not in cargo metadata: {missing}")
+    chosen = [found[k] for k in pairs if found[k].get("source")]
+    return sorted(chosen, key=lambda p: (p["name"], p["version"]))
 
 
 def license_files(package):
@@ -112,13 +123,20 @@ def render(packages):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--target", help="the target triple to ask cargo metadata for")
-    src.add_argument("--metadata", type=pathlib.Path, help="saved cargo metadata JSON")
+    ap.add_argument("--target", help="the target triple to ask cargo for")
+    ap.add_argument("--metadata", type=pathlib.Path, help="saved cargo metadata JSON")
+    ap.add_argument("--tree", type=pathlib.Path, help="saved cargo tree output")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     a = ap.parse_args(argv)
-    meta = json.loads(a.metadata.read_text()) if a.metadata else metadata(a.target)
-    packages = linked(meta)
+    if a.target is None and (a.metadata is None or a.tree is None):
+        ap.error("give --target, or --metadata and --tree")
+    if a.target is not None and (a.metadata or a.tree):
+        ap.error("--target or saved output, not both")
+    if a.target:
+        meta, tree = metadata(a.target), cargo(tree_args(a.target), "tree")
+    else:
+        meta, tree = json.loads(a.metadata.read_text()), a.tree.read_text()
+    packages = linked(meta, built(tree))
     a.out.write_text(render(packages), encoding="utf-8")
     print(f"third_party: {len(packages)} crates in {a.out}")
     return 0
