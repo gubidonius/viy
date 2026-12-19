@@ -703,7 +703,7 @@ impl KeyRig {
         answers: &[&str],
     ) -> (
         Result<(), Failure>,
-        Vec<String>,
+        Vec<SecretAsk>,
         Vec<String>,
         Vec<viy_http::Request>,
     ) {
@@ -719,8 +719,8 @@ impl KeyRig {
             &self.home,
             "me@a.com",
             &keys,
-            &mut |prompt| {
-                asked.push(prompt.to_string());
+            &mut |ask| {
+                asked.push(ask.clone());
                 answers.next().ok_or_else(|| "nothing was given".into())
             },
             &mut |line| said.push(line.to_string()),
@@ -745,9 +745,18 @@ fn a_new_abliteration_key_is_checked_then_kept_in_the_home() {
     let rig = key_rig();
     let (done, asked, said, sent) = rig.take(vec![credits()], &["ak_new"]);
     done.unwrap();
+    // The box says what it wants and how to get it.
     assert_eq!(
         asked,
-        ["abliteration.ai API key for me@a.com (ak_..., not shown): "]
+        [SecretAsk {
+            prompt: "API key for me@a.com".into(),
+            title: Some("abliteration.ai API key".into()),
+            steps: vec![
+                "1. Open https://abliteration.ai/console and sign in.".into(),
+                "2. Under API keys, click Create and copy the new key (it starts with ak_).".into(),
+                "3. Paste it here and press Enter. It stays hidden.".into(),
+            ],
+        }]
     );
     let file = rig.home.join("key.json");
     assert_eq!(

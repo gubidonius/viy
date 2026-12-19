@@ -22,13 +22,16 @@
 //! drawn whole while the input box is empty (choosing answers nothing), each
 //! one in the guard starting it again (kb d136).
 //!
-//! A secret (the tok PIN for the model's git repository) takes hidden
-//! text: nothing typed is shown, not even how much. While it is the front
-//! box it takes every key and paste, so no character of it can reach the
-//! input box, and a message being sent cannot carry it to the model; keys
-//! in its guard are dropped rather than given to the input box, so text
-//! typed before it appeared does not become the secret. Enter sends what
-//! was typed, Esc or Ctrl-C gives none.
+//! A secret (an abliteration.ai API key) takes hidden text: no character
+//! typed is shown, nor how many. Its box says what it wants: a title with
+//! a key on it, the steps to get it, the prompt, and a field that reads
+//! "paste it here" while empty and a fixed row of dots once anything is in
+//! it, so a paste can be seen to have landed. While it is the front box it
+//! takes every key and paste, so no character of it can reach the input
+//! box, and a message being sent cannot carry it to the model; keys in its
+//! guard are dropped rather than given to the input box, so text typed
+//! before it appeared does not become the secret. Enter sends what was
+//! typed, Esc or Ctrl-C gives none.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -46,6 +49,7 @@ use viy_protocol::Choices;
 use viy_protocol::Question;
 use viy_protocol::QuestionKind;
 use viy_protocol::Secret;
+use viy_protocol::SecretAsk;
 
 use crate::cells::notice_style;
 use crate::transcript::Cell;
@@ -71,6 +75,9 @@ pub struct QuestionBox {
     chosen: usize,
     /// What has been typed, for a secret; `None` for a question.
     secret: Option<String>,
+    /// A secret's title and the steps to get it ([`SecretAsk`]).
+    heading: Option<String>,
+    steps: Vec<String>,
 }
 
 impl QuestionBox {
@@ -78,13 +85,22 @@ impl QuestionBox {
         self.secret.is_some()
     }
 
-    /// What the box is titled with: `hidden input` for a secret, else
-    /// its kind's label ([`kind_label`]).
+    /// What the box is called: `hidden input` for a secret, else its
+    /// kind's label ([`kind_label`]). viy's own words, for the popup.
     pub fn title(&self) -> &'static str {
         if self.is_secret() {
             "hidden input"
         } else {
             kind_label(self.question.kind)
+        }
+    }
+
+    /// What its frame says: a secret's own title, with a key, else
+    /// [`Self::title`].
+    fn frame_title(&self) -> String {
+        match &self.heading {
+            Some(heading) if self.is_secret() => format!("🔑 {heading}"),
+            _ => self.title().to_string(),
         }
     }
 }
@@ -131,17 +147,21 @@ impl Questions {
             shown: None,
             chosen,
             secret: None,
+            heading: None,
+            steps: Vec::new(),
         });
     }
 
-    /// A request for hidden text, with `prompt`.
-    pub fn push_secret(&mut self, id: String, prompt: String) {
+    /// A request for hidden text: `ask`'s prompt, title and steps.
+    pub fn push_secret(&mut self, id: String, ask: SecretAsk) {
         self.queue.push_back(QuestionBox {
             id,
-            question: Question::yes_no(None, prompt),
+            question: Question::yes_no(None, ask.prompt),
             shown: None,
             chosen: 0,
             secret: Some(String::new()),
+            heading: ask.title,
+            steps: ask.steps,
         });
     }
 
@@ -340,7 +360,12 @@ impl Questions {
                 }
             }
             if front.is_secret() {
+                for step in &front.steps {
+                    rows.extend(wrapped(&[Span::raw(step.clone())], inner));
+                }
                 rows.extend(wrapped(&secret_prompt(&front.question), inner));
+                let typed = front.secret.as_deref().is_some_and(|t| !t.is_empty());
+                rows.extend(wrapped(&secret_field(typed), inner));
                 rows.extend(wrapped(&secret_keys(self.armed(now)), inner));
                 return rows;
             }
@@ -378,7 +403,7 @@ impl Questions {
         }
         let border = Style::new().yellow();
         let inner = inner(true);
-        let mut out = vec![top_border(front.title(), width, border)];
+        let mut out = vec![top_border(&front.frame_title(), width, border)];
         for (line, used) in rows {
             let mut spans = vec![Span::styled("│ ", border)];
             spans.extend(line.spans);
@@ -509,10 +534,24 @@ fn secret_prompt(question: &Question) -> Vec<Span<'static>> {
     vec![Span::styled(question.prompt.clone(), Style::new().yellow())]
 }
 
+/// A secret's field: where to paste while it is empty, then the same row
+/// of dots however much is in it, so neither a character nor the length
+/// shows.
+fn secret_field(typed: bool) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::raw("› ").cyan()];
+    if typed {
+        spans.push(Span::raw("••••••••").bold());
+        spans.push(Span::raw("  ✓ ").green());
+        spans.push(Span::raw("hidden").dim());
+    } else {
+        spans.push(Span::raw("paste it here (Ctrl+V)").dim().italic());
+    }
+    spans
+}
+
 /// What a secret's box takes, dim until it takes keys.
 fn secret_keys(armed: bool) -> Vec<Span<'static>> {
     let mut spans = vec![
-        Span::raw("type it (nothing is shown)   "),
         Span::raw("[Enter]").cyan(),
         Span::raw(" send   "),
         Span::raw("[Esc]").cyan(),

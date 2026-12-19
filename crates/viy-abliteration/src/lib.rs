@@ -30,3 +30,18 @@ pub const BASE: &str = "https://api.abliteration.ai";
 pub const CONSOLE: &str = "https://abliteration.ai/console";
 /// How a project API key starts.
 pub const KEY_PREFIX: &str = "ak_";
+
+/// What the box that asks for a profile's key is titled.
+pub const KEY_TITLE: &str = "abliteration.ai API key";
+
+/// How to get a key and give it to viy, a line each: the chat's
+/// hidden-input box and the terminal's prompt show the same steps.
+pub fn key_steps() -> Vec<String> {
+    vec![
+        format!("1. Open {CONSOLE} and sign in."),
+        format!(
+            "2. Under API keys, click Create and copy the new key (it starts with {KEY_PREFIX})."
+        ),
+        "3. Paste it here and press Enter. It stays hidden.".into(),
+    ]
+}

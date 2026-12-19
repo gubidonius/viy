@@ -203,6 +203,29 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// What a hidden-input box asks for: its prompt, and, for a credential the
+/// user has to fetch first (an API key), the box's title and the steps
+/// that say where to get it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretAsk {
+    pub prompt: String,
+    /// The box's title (`abliteration.ai API key`); none: `hidden input`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What to do to have it, a line each, shown above the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+}
+
+impl From<&str> for SecretAsk {
+    fn from(prompt: &str) -> Self {
+        Self {
+            prompt: prompt.to_string(),
+            ..Self::default()
+        }
+    }
+}
+
 /// A secret on its way from the user: resolves to it, or to `None` when
 /// the user gave none (Enter alone, Esc, Ctrl-C, nobody to ask).
 pub type AskingSecret = Pin<Box<dyn Future<Output = Option<Secret>> + Send>>;

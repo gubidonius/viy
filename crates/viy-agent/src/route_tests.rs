@@ -1230,8 +1230,7 @@ async fn profile_add_on_abliteration_takes_the_key_hidden() {
     assert_eq!(
         said(&seen),
         [
-            "adding abliteration new@a.com: its console opens, to make an API key there (Esc \
-             stops it)",
+            "adding abliteration new@a.com: the box below asks for its API key (Esc stops it)",
             "asked: profile add abliteration new@a.com --in-chat",
             "abliteration new@a.com was not added: the chat stays where it was",
         ]
@@ -1314,13 +1313,14 @@ async fn login_gives_a_keyless_abliteration_profile_its_key() {
     d.chat.say_route_note(&d.ctx);
     assert_eq!(said(&events(&mut d)), [waits]);
     // What `viy profile login abliteration me@a.com --in-chat` does: asks
-    // for the key, and keeps it.
+    // for the key, with the box's title and steps, and keeps it.
     let bin = ScratchDir::new("route-login").unwrap();
     let viy = bin.path().join("viy");
     write_script(
         &viy,
         &format!(
-            "echo \"asked: $*\"\nprintf '\\036secret abliteration.ai API key for me@a.com: \\n'\n\
+            "echo \"asked: $*\"\n\
+             printf '\\036secret {{\"prompt\":\"API key for me@a.com\",\"title\":\"abliteration.ai API key\",\"steps\":[\"1. Open the console.\"]}}\\n'\n\
              read key || exit 1\n\
              printf '{{\"key\": \"%s\"}}\\n' \"$key\" > '{file}'\n\
              echo 'abliteration me@a.com: key works'\n",
@@ -1329,13 +1329,23 @@ async fn login_gives_a_keyless_abliteration_profile_its_key() {
     );
     d.chat.places.viy = Some(viy);
     let asking = [
-        "a new API key for abliteration me@a.com: its console opens, to make one there (Esc \
-         stops it)",
+        "a new API key for abliteration me@a.com: the box below asks for it (Esc stops it)",
         "asked: profile login abliteration me@a.com --in-chat",
     ];
     // None given: no key still.
     let (prompts, seen) = with_secrets(&mut d, "/login", vec![None]).await;
-    assert_eq!(prompts, ["abliteration.ai API key for me@a.com:"]);
+    assert_eq!(prompts, ["API key for me@a.com"]);
+    let asked = seen.iter().find_map(|e| match e {
+        EventMsg::SecretRequest(q) => Some(q.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        asked.map(|q| (q.title, q.steps)),
+        Some((
+            Some("abliteration.ai API key".into()),
+            vec!["1. Open the console.".into()]
+        ))
+    );
     assert_eq!(
         said(&seen),
         [

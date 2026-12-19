@@ -456,6 +456,8 @@ fn the_transcript_keeps_the_reason_question_and_answer() {
         shown: None,
         chosen: 0,
         secret: None,
+        heading: None,
+        steps: Vec::new(),
     };
     let Cell::Lines { lines, .. } = b.cell(Some(Answer::Always)) else {
         panic!()
@@ -530,4 +532,59 @@ fn a_paste_at_a_secret_goes_into_it_and_nowhere_else() {
     assert_eq!(secret.map(|s| s.expose().to_string()), Some("34".into()));
     // with no secret in front, the paste is the input box's
     assert!(!q.paste("x", later));
+}
+
+/// A secret that comes with a title and steps (an abliteration.ai key)
+/// says in its box what it wants and how to get it, and its field reads
+/// "paste it here" until something is in it, then the same dots however
+/// long: no character and no length shows.
+#[test]
+fn a_key_box_says_what_it_wants_and_shows_a_paste_landed() {
+    let mut q = Questions::default();
+    let t0 = Instant::now();
+    q.push_secret(
+        "q1".into(),
+        SecretAsk {
+            prompt: "API key for me@a.com".into(),
+            title: Some("abliteration.ai API key".into()),
+            steps: vec![
+                "1. Open https://x.test/console.".into(),
+                "2. Copy a key.".into(),
+            ],
+        },
+    );
+    q.drawn(t0, true);
+    let (rows, whole) = q.rows(44, 20, t0);
+    assert!(whole);
+    assert_eq!(
+        text(&rows),
+        [
+            "┌ 🔑 abliteration.ai API key ──────────────┐",
+            "│ 1. Open https://x.test/console.          │",
+            "│ 2. Copy a key.                           │",
+            "│ API key for me@a.com                     │",
+            "│ › paste it here (Ctrl+V)                 │",
+            "│ [Enter] send   [Esc] give none           │",
+            "└──────────────────────────────────────────┘",
+        ]
+    );
+    // The popup still names it in viy's own words.
+    assert_eq!(q.front().unwrap().title(), "hidden input");
+    let later = t0 + GUARD + Duration::from_millis(1);
+    let field = |q: &Questions| text(&q.rows(44, 20, later).0)[4].clone();
+    assert!(q.paste("ak_1", later));
+    let short = field(&q);
+    assert_eq!(short, "│ › ••••••••  ✓ hidden                     │");
+    assert!(q.paste("23456789abcdefghijklmnopqrstuvwxyz", later));
+    assert_eq!(field(&q), short);
+    let all = text(&q.rows(44, 20, later).0).join("\n");
+    assert!(!all.contains("ak_") && !all.contains('9'), "{all}");
+    // A plain secret keeps its plain box.
+    let mut plain = Questions::default();
+    plain.push_secret("q2".into(), "PIN?".into());
+    let (rows, _) = plain.rows(44, 20, t0);
+    assert_eq!(
+        text(&rows)[0],
+        "┌ hidden input ────────────────────────────┐"
+    );
 }

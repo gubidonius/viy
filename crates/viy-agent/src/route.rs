@@ -35,6 +35,7 @@ use viy_protocol::EffortChangedEvent;
 use viy_protocol::EventMsg;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Question;
+use viy_protocol::SecretAsk;
 use viy_reply::Catalog;
 use viy_reply::Model;
 
@@ -882,7 +883,7 @@ impl Chat {
         };
         let id = format!("{} {email}", backend.name());
         let doing = if backend.takes_a_key() {
-            format!("adding {id}: its console opens, to make an API key there (Esc stops it)")
+            format!("adding {id}: the box below asks for its API key (Esc stops it)")
         } else {
             format!("signing in {id}: the browser opens (Esc stops it)")
         };
@@ -946,7 +947,7 @@ impl Chat {
         };
         let id = account.id();
         let doing = if backend.takes_a_key() {
-            format!("a new API key for {id}: its console opens, to make one there (Esc stops it)")
+            format!("a new API key for {id}: the box below asks for it (Esc stops it)")
         } else {
             format!("signing in {id} again: the browser opens (Esc stops it)")
         };
@@ -1225,9 +1226,10 @@ impl Chat {
 /// started may hold the streams open.
 const SIGN_IN_DRAIN: Duration = Duration::from_secs(1);
 
-/// A line `viy profile add --in-chat` writes to ask for a secret: this,
-/// then the prompt. The chat asks it in the hidden-input box and writes
-/// the answer, a line, to its stdin (kb d210).
+/// A line `viy profile add|login --in-chat` writes to ask for a secret:
+/// this, then what it asks as a [`SecretAsk`] in JSON (a plain prompt is
+/// taken too). The chat asks it in the hidden-input box and writes the
+/// answer, a line, to its stdin (kb d210).
 pub const SECRET_ASK: &str = "\u{1e}secret ";
 
 /// Runs `program args` in a group of its own, saying each line it writes
@@ -1258,8 +1260,10 @@ async fn run_sign_in(
     let mut stdin = child.stdin.take();
     // True when a secret it asked for was not given.
     let mut say = async |line: &str| -> bool {
-        if let Some(prompt) = line.strip_prefix(SECRET_ASK) {
-            let given = ctx.ask_secret(prompt.trim()).await;
+        if let Some(asked) = line.strip_prefix(SECRET_ASK) {
+            let ask = serde_json::from_str::<SecretAsk>(asked)
+                .unwrap_or_else(|_| SecretAsk::from(asked.trim()));
+            let given = ctx.ask_secret(ask).await;
             let written = match (given, stdin.as_mut()) {
                 (Some(secret), Some(pipe)) => {
                     let line = format!("{}\n", secret.expose());

@@ -254,6 +254,7 @@ fn the_tab_title_asks_for_every_box_until_none_waits() {
     f.app.event(EventMsg::SecretRequest(SecretRequestEvent {
         question_id: "q2".into(),
         prompt: "tok PIN".into(),
+        ..Default::default()
     }));
     f.screen();
     // The mode answers the first; the second still waits.

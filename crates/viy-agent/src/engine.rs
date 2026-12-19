@@ -59,6 +59,7 @@ use viy_protocol::QuestionKind;
 use viy_protocol::QuestionRequestEvent;
 use viy_protocol::QuestionResolvedEvent;
 use viy_protocol::Secret;
+use viy_protocol::SecretAsk;
 use viy_protocol::SecretRequestEvent;
 use viy_protocol::Submission;
 use viy_protocol::ToolCallBeginEvent;
@@ -206,12 +207,12 @@ impl TurnContext {
         self.questions.ask(&self.events, &self.sub_id, question)
     }
 
-    /// Asks the user for hidden text (`prompt`: what for): resolves to it,
-    /// or to `None` when they give none or nobody is there to ask. No chat
-    /// mode answers it.
-    pub fn ask_secret(&self, prompt: &str) -> AskingSecret {
+    /// Asks the user for hidden text (`ask`: what for, and where to get
+    /// it): resolves to it, or to `None` when they give none or nobody is
+    /// there to ask. No chat mode answers it.
+    pub fn ask_secret(&self, ask: impl Into<SecretAsk>) -> AskingSecret {
         self.questions
-            .ask_secret(&self.events, &self.sub_id, prompt)
+            .ask_secret(&self.events, &self.sub_id, ask.into())
     }
 
     /// Whether a person answers the questions (the terminal UI, not `viy exec`
@@ -527,7 +528,7 @@ impl Questions {
         &self,
         events: &mpsc::UnboundedSender<Event>,
         sub_id: &str,
-        prompt: &str,
+        ask: SecretAsk,
     ) -> AskingSecret {
         let (tx, rx) = oneshot::channel();
         let question_id = {
@@ -542,7 +543,7 @@ impl Questions {
                 Open {
                     asker: sub_id.to_string(),
                     answer: Reply::Secret(tx),
-                    question: Question::yes_no(None, prompt),
+                    question: Question::yes_no(None, ask.prompt.as_str()),
                 },
             );
             id
@@ -552,7 +553,9 @@ impl Questions {
             sub_id,
             EventMsg::SecretRequest(SecretRequestEvent {
                 question_id: question_id.clone(),
-                prompt: prompt.to_string(),
+                prompt: ask.prompt,
+                title: ask.title,
+                steps: ask.steps,
             }),
         );
         let waiting = Waiting {

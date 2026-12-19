@@ -7,10 +7,12 @@
 //! itself.
 //!
 //! abliteration.ai has no sign-in: a profile there is a project API key,
-//! made in its console, which has no end date. `add` takes one, typed
-//! hidden, checks it with the (unbilled) balance, and keeps it in the
-//! profile's home, mode 0600 (kb d213, d215). abliteration.ai does not say
-//! whose a key is, so the email is the profile's name as given.
+//! made in its console, which has no end date. `add` says where to make
+//! one and takes it, pasted hidden, checks it with the (unbilled) balance,
+//! and keeps it in the profile's home, mode 0600 (kb d213, d215). No
+//! browser opens: the user's own, signed in or not, is where the console
+//! is. abliteration.ai does not say whose a key is, so the email is the
+//! profile's name as given.
 
 use std::io::Write;
 use std::path::Path;
@@ -29,6 +31,7 @@ use viy_config::accounts::Accounts;
 use viy_config::accounts::Backend;
 use viy_http::HttpClient;
 use viy_http::ReqwestHttp;
+use viy_protocol::SecretAsk;
 
 use crate::Failure;
 use crate::private_browser::PrivateBrowser;
@@ -225,23 +228,6 @@ impl Installed {
     fn network() -> Result<Arc<dyn HttpClient>, String> {
         Ok(Arc::new(ReqwestHttp::new().map_err(|e| e.to_string())?))
     }
-
-    /// Opens abliteration.ai's console where a key for `email` is made: in
-    /// a private window, so the browser's own sign-in there is not taken.
-    fn open_console(&self, email: &str) {
-        let opened = self
-            .private()
-            .is_some_and(|browser| browser.open(viy_abliteration::CONSOLE).is_ok());
-        let window = match self.private() {
-            Some(browser) if opened => format!("opens in a private {} window", browser.name),
-            _ => format!("is at {}", viy_abliteration::CONSOLE),
-        };
-        say_now(&format!(
-            "abliteration.ai's console {window}: sign in there as {email}, make an API key \
-             (API keys, Create), and paste it here. It has no end date; viy keeps it in the \
-             profile's folder, where only you can read it."
-        ));
-    }
 }
 
 /// A line at the terminal (or, in a chat's `/profile add`, a notice).
@@ -251,19 +237,28 @@ fn say_now(line: &str) {
     let _ = out.flush();
 }
 
-/// What `prompt` is answered with, not shown: typed at the terminal with
-/// echo off, or, in a chat, asked in its hidden-input box and read from
-/// stdin. An empty answer is none.
-fn ask_hidden(prompt: &str, in_chat: bool) -> Result<String, Failure> {
+/// What `ask` is answered with, not shown: at the terminal its title and
+/// steps, then its prompt, typed with echo off; in a chat, asked in its
+/// hidden-input box, which shows the same, and read from stdin. An empty
+/// answer is none.
+fn ask_hidden(ask: &SecretAsk, in_chat: bool) -> Result<String, Failure> {
     let answer = if in_chat {
-        say_now(&format!("{}{prompt}", viy_agent::chat::route::SECRET_ASK));
+        let ask = serde_json::to_string(ask).map_err(|e| Failure::from(e.to_string()))?;
+        say_now(&format!("{}{ask}", viy_agent::chat::route::SECRET_ASK));
         let mut line = String::new();
         std::io::stdin()
             .read_line(&mut line)
             .map_err(|e| Failure::from(e.to_string()))?;
         line
     } else {
-        read_hidden(prompt).map_err(|e| Failure::from(format!("no terminal to type it in: {e}")))?
+        if let Some(title) = &ask.title {
+            say_now(&format!("🔑 {title}"));
+        }
+        for step in &ask.steps {
+            say_now(&format!("  {step}"));
+        }
+        read_hidden(&format!("{}: ", ask.prompt))
+            .map_err(|e| Failure::from(format!("no terminal to type it in: {e}")))?
     };
     let answer = answer.trim().to_string();
     if answer.is_empty() {
@@ -320,7 +315,7 @@ pub(crate) fn take_key(
     home: &Path,
     email: &str,
     keys: &Keys<'_>,
-    ask: &mut dyn FnMut(&str) -> Result<String, Failure>,
+    ask: &mut dyn FnMut(&SecretAsk) -> Result<String, Failure>,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), Failure> {
     let home = viy_abliteration::Home::new(home);
@@ -336,9 +331,11 @@ pub(crate) fn take_key(
             .map_err(|f| Failure::from(format!("{}: nothing was kept", f.message)))
     };
     let noted = |e: std::io::Error| Failure::from(format!("{}: {e}", home.key_file().display()));
-    let key = ask(&format!(
-        "abliteration.ai API key for {email} (ak_..., not shown): "
-    ))?;
+    let key = ask(&SecretAsk {
+        prompt: format!("API key for {email}"),
+        title: Some(viy_abliteration::KEY_TITLE.into()),
+        steps: viy_abliteration::key_steps(),
+    })?;
     if !key.starts_with(viy_abliteration::KEY_PREFIX) || key.contains(char::is_whitespace) {
         return Err(format!(
             "that is not an abliteration.ai project API key (one starts with {}): nothing was \
@@ -386,7 +383,6 @@ impl Programs for Installed {
     fn login(&self, backend: Backend, home: &Path, email: &str, how: &How) -> Result<(), Failure> {
         match backend {
             Backend::Abliteration => {
-                self.open_console(email);
                 let keys = Keys {
                     http: Self::network()?,
                     base: viy_abliteration::BASE,

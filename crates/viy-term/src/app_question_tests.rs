@@ -433,6 +433,7 @@ fn ask_secret(f: &mut Fixture, id: &str) {
         .event(EventMsg::SecretRequest(viy_protocol::SecretRequestEvent {
             question_id: id.into(),
             prompt: "  tok PIN to open the model's git repository (Enter skips):".into(),
+            ..Default::default()
         }));
 }
 
@@ -703,6 +704,7 @@ fn only_a_turn_stopping_or_answering_pops_up() {
         .event(EventMsg::SecretRequest(viy_protocol::SecretRequestEvent {
             question_id: "q2".into(),
             prompt: "tok PIN".into(),
+            ..Default::default()
         }));
     f.screen();
     f.app

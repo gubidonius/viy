@@ -373,6 +373,7 @@ async fn a_secret_question_takes_the_clipboards_text() {
         .event(EventMsg::SecretRequest(viy_protocol::SecretRequestEvent {
             question_id: "s1".into(),
             prompt: "  tok PIN (Enter skips):".into(),
+            ..Default::default()
         }));
     f.screen();
     f.ctrl('v');

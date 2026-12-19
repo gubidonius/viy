@@ -54,6 +54,7 @@ use viy_protocol::ImageInput;
 use viy_protocol::NoticeEvent;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Op;
+use viy_protocol::SecretAsk;
 use viy_protocol::StatusPhase;
 use viy_protocol::ToolCallEndEvent;
 use viy_protocol::ToolCallStatus;
@@ -774,7 +775,14 @@ impl App {
             }
             EventMsg::SecretRequest(e) => {
                 let first = self.questions.front().is_none();
-                self.questions.push_secret(e.question_id, e.prompt);
+                self.questions.push_secret(
+                    e.question_id,
+                    SecretAsk {
+                        prompt: e.prompt,
+                        title: e.title,
+                        steps: e.steps,
+                    },
+                );
                 self.asked(first);
             }
             EventMsg::QuestionResolved(e) => {

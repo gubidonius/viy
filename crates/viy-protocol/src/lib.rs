@@ -27,6 +27,7 @@ pub use question::Choices;
 pub use question::Question;
 pub use question::QuestionKind;
 pub use question::Secret;
+pub use question::SecretAsk;
 
 #[cfg(test)]
 #[path = "protocol_tests.rs"]

@@ -171,6 +171,7 @@ fn a_secret_is_a_request_answered_by_its_own_op_and_never_shown() {
         &EventMsg::SecretRequest(SecretRequestEvent {
             question_id: "q2".into(),
             prompt: "  tok PIN:".into(),
+            ..Default::default()
         }),
         json!({"type": "secret_request", "question_id": "q2", "prompt": "  tok PIN:"}),
     );

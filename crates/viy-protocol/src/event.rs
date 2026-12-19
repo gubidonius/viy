@@ -73,10 +73,16 @@ pub struct QuestionRequestEvent {
     pub question: Question,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretRequestEvent {
     pub question_id: String,
     pub prompt: String,
+    /// The box's title; none: `hidden input` ([`crate::SecretAsk`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Where to get the secret, a line each, above the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
