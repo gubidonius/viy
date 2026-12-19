@@ -1,0 +1,135 @@
+# Builds viy for a version tag and publishes it as a GitHub Release: a
+# static Linux x86_64 binary (musl), its license files and SHA256SUMS, with
+# build provenance. Only the repository's admins can push a v* tag (a
+# ruleset). The crates go to crates.io by hand, not from here.
+#
+# x86_64 only: viy's seccomp filter is x86_64-only, so on another CPU the
+# sandbox does not run.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  build:
+    name: build x86_64-unknown-linux-musl
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is on main and names the workspace version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] \
+            || { echo "::error::tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+      - name: Install musl, bubblewrap and sshd
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends musl-tools bubblewrap openssh-server
+      # Ubuntu's AppArmor stops unprivileged user namespaces, which bubblewrap
+      # needs for the scenarios below.
+      - name: Allow user namespaces
+        run: |
+          if sudo sysctl -a 2>/dev/null | grep -q '^kernel.apparmor_restrict_unprivileged_userns'; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Install the toolchain in rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      # The release profile as `cargo install viy --locked` builds it; ring's
+      # C code goes through musl-gcc.
+      - name: cargo build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: cargo build --release --locked -p viy --target "$TARGET"
+      - name: Scenarios against the release binary
+        run: |
+          failed=0
+          for s in tests/scenarios/*.json; do
+            grep -q '"viy_waits"' "$s" && continue
+            python3 -I tools/drive_rp.py "$s" --check --viy "target/$TARGET/release/viy" || failed=1
+          done
+          exit "$failed"
+      - name: Package
+        run: |
+          set -eu
+          name="viy-${GITHUB_REF_NAME#v}-$TARGET"
+          dir="dist/$name"
+          mkdir -p "$dir/licenses"
+          cp "target/$TARGET/release/viy" README.md LICENSE THIRD_PARTY_NOTICES "$dir/"
+          python3 -I tools/ci/third_party.py --target "$TARGET" --out "$dir/THIRD_PARTY_LICENSES"
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$dir/licenses/rust-standard-library.html"
+          cp /usr/share/doc/musl/copyright "$dir/licenses/musl.txt"
+          tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: publish the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dist
+          path: dist
+      # GitHub keeps attestations for public repositories on every plan.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: dist/*.tar.gz
+      # A draft first, so the assets are in place before the release is
+      # published and, with immutable releases on, locked.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          prerelease=false
+          case "$version" in *-*) prerelease=true ;; esac
+          cat > notes.md <<EOF
+          viy $version for Linux x86_64, built from this tag by GitHub Actions.
+
+          Unpack the archive and put \`viy\` on your PATH. viy also needs bubblewrap (\`bwrap\`) and \`python3\` for its sandbox.
+
+          To check a download: \`sha256sum -c SHA256SUMS\`, and \`gh attestation verify viy-$version-$TARGET.tar.gz -R $GITHUB_REPOSITORY\` shows it was built here.
+          EOF
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft --title "viy $version" --notes-file notes.md --generate-notes \
+              --prerelease="$prerelease"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
