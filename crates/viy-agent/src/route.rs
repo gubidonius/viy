@@ -9,9 +9,13 @@
 //! can be picked before it has a profile: the chat is on it with none, and
 //! a turn waits, with a warning, until `/profile` gives it one; an
 //! abliteration.ai profile with no key waits for `/login` the same way.
-//! The choice is the chat's: kept in its log, so
-//! `/resume` and `/fork` go on where it was, and `/new` keeps it; a chat
-//! that never chose is on the pod.
+//! The choice is the chat's: kept in its log, so `/resume` and `/fork` go
+//! on where it was, the pod's effort included. The last one picked
+//! (`/backend`, `/profile`, `/model`, `/effort`) is where a new chat
+//! starts, `viy`'s first or `/new`'s, as Codex and Claude Code start one
+//! on the model `/model` saved: `route.json` in the state folder keeps it.
+//! Resuming a chat picks nothing. With nothing picked yet, viy opens on
+//! the pod and `/new` goes where the chat it leaves went.
 //!
 //! Only the address changes. The system prompt, the history, the tools and
 //! every safeguard are the pod's; the tools run here, as they do for the
@@ -93,6 +97,9 @@ fn choice_names() -> String {
 
 /// The pod's efforts (`/effort` on the pod).
 const POD_EFFORTS: [&str; 3] = ["xhigh", "medium", "low"];
+
+/// The last route picked, in viy's state folder: where new chats start.
+pub const PICK_FILE: &str = "route.json";
 
 /// A profile's client: where the chat's requests go, and the models it
 /// offers. One per chat, for the account last used; its Codex app-server
@@ -296,8 +303,66 @@ impl Chat {
                 backend: POD.into(),
                 profile: None,
                 model: None,
-                effort: None,
+                effort: Some(self.settings.reasoning_effort.clone()),
             },
+        }
+    }
+
+    /// The file that keeps the last route picked, for new chats.
+    fn pick_file(&self) -> PathBuf {
+        self.places.state_dir.join(PICK_FILE)
+    }
+
+    /// The route the user picked last, in this chat or another; `None`
+    /// before the first pick, or when the file cannot be read.
+    fn last_pick(&self) -> Option<Route> {
+        let bytes = std::fs::read(self.pick_file()).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Keeps the chat's route as the one new chats start on: the user
+    /// picked it.
+    fn keep_pick(&self, ctx: &TurnContext) {
+        let kept = serde_json::to_string(&self.route())
+            .map_err(std::io::Error::other)
+            .and_then(|text| {
+                viy_config::atomic::write_atomically(&self.pick_file(), &format!("{text}\n"))
+            });
+        if let Err(e) = kept {
+            notice(
+                ctx,
+                NoticeLevel::Warn,
+                "backend",
+                format!("not kept for new chats: {e}"),
+            );
+        }
+    }
+
+    /// Writes the route into the chat's log and keeps it for new chats.
+    fn save_pick(&mut self, ctx: &TurnContext) {
+        self.save_route(ctx);
+        self.keep_pick(ctx);
+    }
+
+    /// Puts a new chat where the user last picked; true when there was a
+    /// pick to go to. A pick that cannot be gone to leaves the chat on the
+    /// pod, with a note.
+    pub(crate) fn take_last_pick(&mut self) -> bool {
+        let Some(route) = self.last_pick() else {
+            return false;
+        };
+        self.go_to(Some(&route), "new chats go to", "this one is on the pod");
+        true
+    }
+
+    /// `viy` (or `viy chat`) opening: the new chat starts where the user
+    /// last picked, and its log keeps that route.
+    pub fn open_where_last_picked(&mut self) {
+        if self.take_last_pick() {
+            let route = self.route();
+            if let Some(log) = lock(&self.session).as_mut() {
+                let _ = log.set_route(route);
+            }
         }
     }
 
@@ -552,9 +617,15 @@ impl Chat {
     /// Goes where a resumed chat's log says its turns went: its profile's
     /// email, or the backend's default for a log from before profiles were
     /// their emails (kb d207); a subscription with no profile, as it was
-    /// left (kb d208). A profile that is gone leaves the chat on the pod,
-    /// with a note to say so.
+    /// left (kb d208); the pod, at the effort it was left on. A profile
+    /// that is gone leaves the chat on the pod, with a note to say so.
     pub(crate) fn follow_route(&mut self, route: Option<&Route>) {
+        self.go_to(route, "this chat went to", "it is on the pod");
+    }
+
+    /// [`Self::follow_route`], its notes saying `went` the profile that
+    /// cannot be gone to, and `now` that the chat is on the pod.
+    fn go_to(&mut self, route: Option<&Route>, went: &str, now: &str) {
         self.route_note = None;
         if let Some(Route {
             backend,
@@ -573,7 +644,15 @@ impl Chat {
             effort,
         }) = route
         else {
-            return self.use_pod();
+            self.use_pod();
+            if let Some(effort) = route
+                .filter(|r| r.backend == POD)
+                .and_then(|r| r.effort.as_deref())
+                .filter(|e| POD_EFFORTS.contains(e))
+            {
+                self.settings.reasoning_effort = effort.to_string();
+            }
+            return;
         };
         let Some(wanted) = Backend::parse(backend) else {
             return self.use_pod();
@@ -590,8 +669,7 @@ impl Chat {
                 |email| format!("{} {email}", wanted.name()),
             );
             self.route_note = Some(format!(
-                "this chat went to {was}, which is not a profile now: it is on the pod \
-                 (/backend picks another)"
+                "{went} {was}, which is not a profile now: {now} (/backend picks another)"
             ));
             return;
         };
@@ -602,8 +680,7 @@ impl Chat {
         if let Err(why) = self.use_account(&account, model, &effort, known.as_ref()) {
             self.use_pod();
             self.route_note = Some(format!(
-                "this chat went to {}, which cannot be reached ({why}): it is on the pod \
-                 (/backend picks another)",
+                "{went} {}, which cannot be reached ({why}): {now} (/backend picks another)",
                 account.id()
             ));
             return;
@@ -732,8 +809,8 @@ impl Chat {
                 if self.on_subscription() {
                     self.use_pod();
                     self.refresh_gauge_limits(ctx);
-                    self.save_route(ctx);
                 }
+                self.save_pick(ctx);
                 self.announce_effort(ctx);
                 say(format!(
                     "backend {wanted} (pod): {}, effort {}",
@@ -750,11 +827,15 @@ impl Chat {
             Choice::Sub(backend) => backend,
         };
         match self.profile_for(&accounts, backend) {
-            Some(account) => self.switch_to(ctx, "backend", &account).await,
+            Some(account) => {
+                if self.switch_to(ctx, "backend", &account).await {
+                    self.keep_pick(ctx);
+                }
+            }
             None => {
                 self.use_backend(backend);
                 self.refresh_gauge_limits(ctx);
-                self.save_route(ctx);
+                self.save_pick(ctx);
                 self.announce_effort(ctx);
                 warn(format!(
                     "backend {}: no profile yet: /profile add <email> {} (nothing is sent \
@@ -860,7 +941,9 @@ impl Chat {
                 }
             }
         };
-        self.switch_to(ctx, "profile", &account).await;
+        if self.switch_to(ctx, "profile", &account).await {
+            self.keep_pick(ctx);
+        }
     }
 
     /// `/profile add <email>` (kb d208, d210): `viy profile add <backend>
@@ -905,7 +988,11 @@ impl Chat {
             .accounts()
             .map(|accounts| accounts.get(backend, &email).cloned());
         match added {
-            Ok(Some(account)) => self.switch_to(ctx, "profile", &account).await,
+            Ok(Some(account)) => {
+                if self.switch_to(ctx, "profile", &account).await {
+                    self.keep_pick(ctx);
+                }
+            }
             Ok(None) => warn(format!(
                 "{id} is not a profile after all: viy profile lists them"
             )),
@@ -968,7 +1055,8 @@ impl Chat {
             Err(why) => return warn(why),
         }
         // The client holds the old key or sign-in: the next one reads the
-        // new.
+        // new. Signing in again picks nothing: new chats start where they
+        // did.
         self.subscription = None;
         self.switch_to(ctx, "login", &account).await;
     }
@@ -986,8 +1074,8 @@ impl Chat {
     /// backend and the account offers it, else the account's default. An
     /// abliteration.ai profile without a key is gone to all the same, from
     /// the model list its home keeps, with a warning: its turns wait for
-    /// `/login`.
-    async fn switch_to(&mut self, ctx: &TurnContext, what: &str, account: &Account) {
+    /// `/login`. True when the turns go to `account` now.
+    async fn switch_to(&mut self, ctx: &TurnContext, what: &str, account: &Account) -> bool {
         let keyless = self.keyless(account);
         let listed = match self.subscription(account) {
             Ok(sub) => sub.models().await,
@@ -1006,24 +1094,27 @@ impl Chat {
                     ),
                     None => why,
                 };
-                return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
+                notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
+                return false;
             }
         };
         let same = self.account().is_some_and(|a| a.backend == account.backend);
         let current = same.then(|| catalog.get(&self.settings.model)).flatten();
         let Some(model) = current.or_else(|| catalog.default_model().cloned()) else {
-            return notice(
+            notice(
                 ctx,
                 NoticeLevel::Warn,
                 account.backend.name(),
                 format!("{} offers no model", account.backend.title()),
             );
+            return false;
         };
         let effort = model
             .effort_for(&self.settings.reasoning_effort)
             .unwrap_or_else(|| self.settings.reasoning_effort.clone());
         if let Err(why) = self.use_account(account, &model.slug, &effort, Some(&model)) {
-            return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
+            notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
+            return false;
         }
         self.refresh_gauge_limits(ctx);
         self.save_route(ctx);
@@ -1053,6 +1144,7 @@ impl Chat {
                 format!("{why} (nothing is sent until it has one)"),
             );
         }
+        true
     }
 
     /// `, $10.92 left` on abliteration.ai, whose turns are paid from a
@@ -1137,7 +1229,7 @@ impl Chat {
             return notice(ctx, NoticeLevel::Warn, account.backend.name(), why);
         }
         self.refresh_gauge_limits(ctx);
-        self.save_route(ctx);
+        self.save_pick(ctx);
         self.announce_effort(ctx);
         notice(
             ctx,
@@ -1157,6 +1249,7 @@ impl Chat {
         let Some(account) = self.account().cloned() else {
             if POD_EFFORTS.contains(&arg) {
                 self.settings.reasoning_effort = arg.to_string();
+                self.save_pick(ctx);
                 self.announce_effort(ctx);
             } else if !arg.is_empty() {
                 return notice(
@@ -1213,7 +1306,7 @@ impl Chat {
             );
         };
         self.settings.reasoning_effort = effort;
-        self.save_route(ctx);
+        self.save_pick(ctx);
         self.announce_effort(ctx);
         say(format!(
             "reasoning effort = {}",

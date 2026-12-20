@@ -78,6 +78,14 @@ fn add_claude(state: &std::path::Path, email: &str) {
 /// fresh catalog, and whose CODEX_BIN and CLAUDE_BIN are not there.
 fn rig() -> (Direct, ScratchDir) {
     let state = ScratchDir::new("route").unwrap();
+    let d = chat_in(state.path());
+    add_profile(state.path(), "me@x.com", &catalog());
+    (d, state)
+}
+
+/// A chat whose state folder is `state`, whose CODEX_BIN and CLAUDE_BIN
+/// are not there.
+fn chat_in(state: &std::path::Path) -> Direct {
     let mut d = direct(
         json!([{"stream": [{"content": "from the pod"}]}]),
         &[
@@ -85,10 +93,32 @@ fn rig() -> (Direct, ScratchDir) {
             ("CLAUDE_BIN", "/nonexistent/claude"),
         ],
     );
-    d.chat.places.state_dir = state.path().to_path_buf();
-    d.chat.places.claude_run = Some(state.path().join("claude-run"));
-    add_profile(state.path(), "me@x.com", &catalog());
-    (d, state)
+    d.chat.places.state_dir = state.to_path_buf();
+    d.chat.places.claude_run = Some(state.join("claude-run"));
+    d
+}
+
+/// viy opened again on the machine whose state folder is `state`: a new
+/// chat, as `viy` opens one.
+fn reopened(state: &std::path::Path) -> Direct {
+    let mut d = chat_in(state);
+    d.chat.open_where_last_picked();
+    d.chat.opened(&d.ctx);
+    d
+}
+
+/// What `route.json` keeps: the last route picked.
+fn last_pick(state: &std::path::Path) -> String {
+    std::fs::read_to_string(state.join(PICK_FILE)).unwrap()
+}
+
+fn pod(effort: &str) -> Route {
+    Route {
+        backend: "pod".into(),
+        profile: None,
+        model: None,
+        effort: Some(effort.into()),
+    }
 }
 
 fn claude(email: &str, model: &str, effort: &str) -> Route {
@@ -421,7 +451,7 @@ async fn the_log_keeps_the_route_for_resume_and_new() {
     d.send("hi").await;
     let first = d.chat.session_id().unwrap();
     assert_eq!(replayed(&d, &store).route, Some(chatgpt("gpt-sol", "high")));
-    // A new chat goes on where this one went.
+    // A new chat starts where the user last picked: here.
     d.chat.command(&d.ctx, "/new").await;
     d.send("again").await;
     assert_ne!(d.chat.session_id().unwrap(), first);
@@ -1356,7 +1386,14 @@ async fn login_gives_a_keyless_abliteration_profile_its_key() {
     );
     assert!(d.chat.missing_key().is_some());
     // Given: the chat stays on the profile and its turns carry the key.
+    // Signing in again picks nothing: new chats start where they did.
+    let pick = state.path().join(PICK_FILE);
+    std::fs::write(&pick, "{\"backend\":\"pod\",\"effort\":\"low\"}\n").unwrap();
     let (_, seen) = with_secrets(&mut d, "/login", vec![Some("ak_new")]).await;
+    assert_eq!(
+        last_pick(state.path()),
+        "{\"backend\":\"pod\",\"effort\":\"low\"}\n"
+    );
     assert_eq!(
         said(&seen),
         [
@@ -1463,4 +1500,135 @@ async fn login_needs_the_chat_on_a_profile() {
             "usage: /login (it signs in the chat's profile; /profile picks another)",
         ]
     );
+}
+
+/// The last pick is where a new chat starts, as Codex and Claude Code
+/// start one on the model `/model` saved, and each chat keeps its own:
+/// chat A picks Mini, chat B Sol at high; viy opened again starts on Sol
+/// at high, A resumed is still on Mini, and a new chat after A is on Sol.
+#[tokio::test]
+async fn a_new_chat_starts_where_the_user_last_picked_and_each_chat_keeps_its_own() {
+    let (mut d, state) = rig();
+    let store = d.chat.sessions.clone().unwrap();
+    // Nothing picked yet: viy opens on the pod.
+    let fresh = reopened(state.path());
+    assert!(!fresh.chat.on_subscription());
+    assert!(!state.path().join(PICK_FILE).exists());
+    // Chat A: Mini.
+    d.chat.command(&d.ctx, "/backend chatgpt").await;
+    d.chat.command(&d.ctx, "/model gpt-mini").await;
+    d.send("a").await;
+    let a = d.chat.session_id().unwrap();
+    // Chat B starts on Mini, the last pick, and picks Sol at high.
+    d.chat.command(&d.ctx, "/new").await;
+    assert_eq!(d.chat.route(), chatgpt("gpt-mini", "medium"));
+    d.chat.command(&d.ctx, "/model gpt-sol").await;
+    d.chat.command(&d.ctx, "/effort high").await;
+    d.send("b").await;
+    assert_eq!(
+        last_pick(state.path()),
+        "{\"backend\":\"chatgpt\",\"profile\":\"me@x.com\",\"model\":\"gpt-sol\",\
+         \"effort\":\"high\"}\n"
+    );
+    // viy opened again: its new chat is on Sol at high, the footer says
+    // so, and its log keeps it.
+    let mut again = reopened(state.path());
+    assert_eq!(again.chat.route(), chatgpt("gpt-sol", "high"));
+    assert_eq!(again.chat.max_model_len(), 380_000);
+    let seen = events(&mut again);
+    assert_eq!(
+        efforts(&seen),
+        [EffortChangedEvent {
+            effort: "high".into(),
+            backend: Some("chatgpt".into()),
+            profile: Some("me@x.com".into()),
+            model: Some("gpt-sol".into()),
+        }]
+    );
+    again.send("c").await;
+    let again_store = again.chat.sessions.clone().unwrap();
+    assert_eq!(
+        replayed(&again, &again_store).route,
+        Some(chatgpt("gpt-sol", "high"))
+    );
+    // Chat A resumed: Mini, as A was left; resuming picks nothing.
+    events(&mut d);
+    assert!(d.chat.attach_session(&d.ctx, &a).await);
+    assert_eq!(d.chat.route(), chatgpt("gpt-mini", "medium"));
+    assert!(last_pick(state.path()).contains("\"gpt-sol\""));
+    // A left for a new chat: Sol at high, kept in the new chat's log.
+    events(&mut d);
+    d.chat.command(&d.ctx, "/new").await;
+    assert_eq!(d.chat.route(), chatgpt("gpt-sol", "high"));
+    let seen = events(&mut d);
+    assert_eq!(
+        efforts(&seen)
+            .last()
+            .map(|e| (e.model.clone(), e.effort.clone())),
+        Some((Some("gpt-sol".into()), "high".into()))
+    );
+    d.send("d").await;
+    assert_eq!(replayed(&d, &store).route, Some(chatgpt("gpt-sol", "high")));
+    // And A's log still says Mini.
+    let st = crate::sessions::replay(&store.path_of(&a)).unwrap();
+    assert_eq!(st.route, Some(chatgpt("gpt-mini", "medium")));
+}
+
+/// The pod's `/effort` is a pick too: the chat's log keeps it for resume,
+/// and new chats start on it.
+#[tokio::test]
+async fn the_pods_effort_is_kept_for_the_chat_and_for_new_chats() {
+    let (mut d, state) = rig();
+    let store = d.chat.sessions.clone().unwrap();
+    d.chat.command(&d.ctx, "/effort low").await;
+    assert_eq!(said(&events(&mut d)), ["reasoning effort = low"]);
+    d.send("hi").await;
+    let first = d.chat.session_id().unwrap();
+    assert_eq!(replayed(&d, &store).route, Some(pod("low")));
+    assert_eq!(
+        last_pick(state.path()),
+        "{\"backend\":\"pod\",\"effort\":\"low\"}\n"
+    );
+    // A new chat starts on low, and picks xhigh.
+    d.chat.command(&d.ctx, "/new").await;
+    assert_eq!(d.chat.settings.reasoning_effort, "low");
+    d.chat.command(&d.ctx, "/effort xhigh").await;
+    // viy opened again: on the pod at xhigh.
+    let again = reopened(state.path());
+    assert!(!again.chat.on_subscription());
+    assert_eq!(again.chat.settings.reasoning_effort, "xhigh");
+    // The first chat resumed: low, as it was left.
+    assert!(d.chat.attach_session(&d.ctx, &first).await);
+    assert_eq!(d.chat.settings.reasoning_effort, "low");
+    // `/backend runpod` on the pod is a pick of the pod.
+    d.chat.command(&d.ctx, "/backend chatgpt").await;
+    d.chat.command(&d.ctx, "/backend runpod").await;
+    assert_eq!(
+        last_pick(state.path()),
+        "{\"backend\":\"pod\",\"effort\":\"low\"}\n"
+    );
+}
+
+/// A last pick on a profile that is gone: a new chat is on the pod, and
+/// says why.
+#[tokio::test]
+async fn a_last_pick_whose_profile_is_gone_starts_new_chats_on_the_pod() {
+    let (mut d, state) = rig();
+    d.chat.command(&d.ctx, "/backend chatgpt").await;
+    let mut accounts = Accounts::load(state.path()).unwrap();
+    accounts.remove(Backend::Chatgpt, "me@x.com");
+    accounts.save().unwrap();
+    events(&mut d);
+    d.chat.command(&d.ctx, "/new").await;
+    assert!(!d.chat.on_subscription());
+    assert_eq!(
+        said(&events(&mut d)),
+        [
+            "new chat",
+            "new chats go to chatgpt me@x.com, which is not a profile now: this one is on the \
+             pod (/backend picks another)",
+        ]
+    );
+    let again = reopened(state.path());
+    assert!(!again.chat.on_subscription());
 }

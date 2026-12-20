@@ -107,6 +107,9 @@ pub fn cmd_chat(
             start,
             true,
         )?;
+        // Where the user last picked; a chat resumed below goes where it
+        // went instead.
+        chat.open_where_last_picked();
         if let Some(system) = &opening.system {
             chat.set_system(Some(system.clone()));
         }

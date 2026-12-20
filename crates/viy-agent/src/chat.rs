@@ -818,6 +818,9 @@ impl Chat {
         self.ssh_note = self.ssh_hosts_note();
         // `!` output belonged to the old chat.
         self.shell_records.clear();
+        // A new chat starts where the user last picked; before any pick,
+        // where this one went.
+        let picked = self.take_last_pick();
         let fresh = match (&old, &self.sessions) {
             (Some(_), Some(store)) => {
                 Some(store.create(self.project.as_deref(), Some(&self.settings.model)))
@@ -826,14 +829,18 @@ impl Chat {
         };
         *lock(&self.session) = None;
         if let Some(mut log) = fresh {
-            // A new chat goes where this one went (kb d204).
-            if self.on_subscription() {
+            if picked || self.on_subscription() {
                 let _ = log.set_route(self.route());
             }
             self.install(log);
         }
+        if picked {
+            self.refresh_gauge_limits(ctx);
+            self.announce_effort(ctx);
+        }
         self.announce_label(ctx, None);
         notice(ctx, NoticeLevel::Info, "new_chat", "new chat");
+        self.say_route_note(ctx);
     }
 
     /// Continues a saved chat (`/resume`). Offers a copy when another chat

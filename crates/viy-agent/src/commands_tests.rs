@@ -715,6 +715,9 @@ async fn chats_lists_this_projects_chats_newest_first() {
 #[tokio::test]
 async fn settings_commands_say_what_they_set() {
     let mut d = direct(ok(0), &[]);
+    // `/effort` keeps its pick for new chats in the state folder.
+    let state = viy_testkit::scratch::ScratchDir::new("settings-state").unwrap();
+    d.chat.places.state_dir = state.path().to_path_buf();
     for (line, said) in [
         ("/temp 0.7", "temperature = 0.7"),
         ("/temp 1", "temperature = 1.0"),

@@ -8,6 +8,8 @@ mod live_images;
 #[cfg(test)]
 mod nebius_login;
 #[cfg(test)]
+mod pick_pty;
+#[cfg(test)]
 mod resume_pty;
 #[cfg(test)]
 mod shell_op;

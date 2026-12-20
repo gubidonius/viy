@@ -163,7 +163,8 @@ familiar. Everything happens inside it, with commands such as `/resume`,
 `/compact`, `/rewind` and many others. `/help` lists them all.
 
 `/backend` without an argument lists the five backends and marks the ones
-that need a pod. A chat you resume goes back to the backend it was on.
+that need a pod. A chat you resume goes back to the backend it was on. A
+new chat starts with what you picked last, in this chat or in another one.
 
 On RunPod and Nebius the GPU is yours, you rent it, so you start it and end
 it. `/up` creates or resumes the pod and waits for the model. `/stop` stops
