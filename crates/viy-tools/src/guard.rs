@@ -5,11 +5,14 @@
 //! and `viy` at the project root, rp's installed package and viy's own binary
 //! and source tree ([`client_paths`]).
 
+use std::collections::BTreeSet;
 use std::io::Read as _;
+use std::num::NonZero;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -17,6 +20,7 @@ use std::time::Instant;
 /// How long `git config` may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+use crate::mounts::WALK_SKIP;
 use crate::resolve::resolve;
 use crate::secrets::secret_name_reason;
 
@@ -74,13 +78,15 @@ pub fn protected_reason(
     } else {
         vec![&ws, &proj]
     };
-    for root in &roots {
-        if git_hooks_dir(root).is_some_and(|hooks| path.starts_with(hooks)) {
-            return Some(
-                "it is git's hooks directory (core.hooksPath): git runs it outside the sandbox"
-                    .into(),
-            );
-        }
+    let mut gits = nested_gits(&ws);
+    gits.insert(proj.join(".git"));
+    if git_hooks_dirs(&gits, &ws)
+        .iter()
+        .any(|hooks| path.starts_with(hooks))
+    {
+        return Some(
+            "it is git's hooks directory (core.hooksPath): git runs it outside the sandbox".into(),
+        );
     }
     let name = path
         .file_name()
@@ -107,19 +113,73 @@ pub fn secret_reason(path: &Path) -> Option<&'static str> {
     secret_name_reason(&path.file_name()?.to_string_lossy())
 }
 
-/// The directory core.hooksPath names for the repository at `root/.git`,
-/// when it lies inside `root`, else `None`. Hooks there run on the host at
-/// the next commit, like `.git/hooks`. Only the real .git's config is read,
-/// and `git config` runs nothing.
-pub fn git_hooks_dir(root: &Path) -> Option<PathBuf> {
-    let root = resolve(root);
-    if !root.join(".git").is_dir() {
-        return None;
+/// Every `.git` (a folder, a file or a link) in workspace `ws`, outside the
+/// folders [`WALK_SKIP`] names: those the sandbox binds read-only, so their
+/// config is the user's. Links to folders are not followed.
+pub fn nested_gits(ws: &Path) -> BTreeSet<PathBuf> {
+    let mut found = BTreeSet::new();
+    let mut stack = vec![resolve(ws)];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            if name == ".git" {
+                found.insert(e.path());
+            } else if e.file_type().is_ok_and(|t| t.is_dir())
+                && !WALK_SKIP.iter().any(|skip| name == *skip)
+            {
+                stack.push(e.path());
+            }
+        }
     }
+    found
+}
+
+/// The hooks folders that core.hooksPath names for the repositories whose
+/// `.git` is in `gits`, and for those `ws` itself lies in, where they are in
+/// workspace `ws` or hold it ([`git_hooks_dir`]).
+pub fn git_hooks_dirs(gits: &BTreeSet<PathBuf>, ws: &Path) -> BTreeSet<PathBuf> {
+    let ws = resolve(ws);
+    let mut gits = gits.clone();
+    gits.extend(ws.ancestors().map(|d| d.join(".git")));
+    let gits: Vec<PathBuf> = gits.into_iter().collect();
+    // One git per repository: a folder of many projects asks them together.
+    let workers = thread::available_parallelism().map_or(1, NonZero::get);
+    let (found, hooks) = mpsc::channel();
+    thread::scope(|s| {
+        for some in gits.chunks(gits.len().div_ceil(workers)) {
+            let (found, ws) = (found.clone(), &ws);
+            s.spawn(move || {
+                for dir in some.iter().filter_map(|git| git_hooks_dir(git, ws)) {
+                    let _ = found.send(dir);
+                }
+            });
+        }
+    });
+    drop(found);
+    hooks.into_iter().collect()
+}
+
+/// The directory core.hooksPath names for the repository whose `.git` (a
+/// folder, or a file as a worktree or a submodule has) is `git`, when it lies
+/// in workspace `ws` or `ws` lies in it, else `None`. Hooks there run on the
+/// host at the next commit, like `.git/hooks`. One that holds both the
+/// workspace and the repository (core.hooksPath=.) is not counted: nothing
+/// could be written. Only the real .git's config is read, and `git config`
+/// runs nothing.
+pub fn git_hooks_dir(git: &Path, ws: &Path) -> Option<PathBuf> {
+    let ws = resolve(ws);
+    // git takes a relative core.hooksPath from the top of the working tree.
+    let top = resolve(git.parent()?);
+    let git_dir = if git.is_dir() {
+        git.to_path_buf()
+    } else {
+        gitdir_target(git)?
+    };
     let mut child = Command::new("git")
         .arg("--git-dir")
-        .arg(root.join(".git"))
-        .args(["config", "--get", "core.hooksPath"])
+        .arg(git_dir)
+        // git expands ~/ and ~name/.
+        .args(["config", "--type=path", "--get", "core.hooksPath"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -145,13 +205,11 @@ pub fn git_hooks_dir(root: &Path) -> Option<PathBuf> {
     if !status.success() || value.is_empty() {
         return None;
     }
-    let value = match value.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME")
-            .map_or_else(|| PathBuf::from(&value), |h| PathBuf::from(h).join(rest)),
-        None => PathBuf::from(&value),
-    };
-    let hooks = resolve(&root.join(value));
-    (hooks != root && hooks.starts_with(&root)).then_some(hooks)
+    let hooks = resolve(&top.join(value));
+    if ws.starts_with(&hooks) {
+        return (!top.starts_with(&hooks)).then_some(hooks);
+    }
+    hooks.starts_with(&ws).then_some(hooks)
 }
 
 /// The folder a `.git` file names (`gitdir: <path>`, as a worktree or a

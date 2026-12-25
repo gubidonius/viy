@@ -24,9 +24,9 @@ pub const MAX_DIRS: usize = 200_000;
 
 /// Every auto-running path in workspace `ws`: an entry with one of
 /// [`AUTORUN_NAMES`] anywhere (not walked into), a bare repository below
-/// the root (not walked into), and git's hooks folder when core.hooksPath
-/// names one inside. Links are not followed.
-pub fn autorun_paths(ws: &Path) -> BTreeSet<PathBuf> {
+/// the root (not walked into), and those of `hooks` that exist (from
+/// [`hooks_in`]). Links are not followed.
+pub fn autorun_paths(ws: &Path, hooks: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
     let ws = resolve(ws);
     let mut found = BTreeSet::new();
     let mut stack = vec![ws.clone()];
@@ -59,12 +59,22 @@ pub fn autorun_paths(ws: &Path) -> BTreeSet<PathBuf> {
         }
         stack.extend(dirs.into_iter().rev());
     }
-    if let Some(hooks) = crate::guard::git_hooks_dir(&ws)
-        && fs::symlink_metadata(&hooks).is_ok()
-    {
-        found.insert(hooks);
-    }
+    found.extend(
+        hooks
+            .iter()
+            .filter(|h| fs::symlink_metadata(h).is_ok())
+            .cloned(),
+    );
     found
+}
+
+/// The hooks folders below the root of `ws` that its repositories' configs
+/// name, there or not ([`crate::guard::git_hooks_dirs`]).
+pub fn hooks_in(ws: &Path) -> BTreeSet<PathBuf> {
+    let ws = resolve(ws);
+    let mut hooks = crate::guard::git_hooks_dirs(&crate::guard::nested_gits(&ws), &ws);
+    hooks.retain(|h| !ws.starts_with(h));
+    hooks
 }
 
 /// What is at an auto-running path.
@@ -101,24 +111,42 @@ fn kind(p: &Path) -> Kind {
 /// something else counts as new: a `.git` that was a link to the user's
 /// repository is bound read-only at the link's target, so the link itself can
 /// be swapped for a real `.git` with hooks (flags F52).
-pub fn autorun_snapshot(ws: &Path) -> BTreeMap<PathBuf, Kind> {
-    autorun_paths(ws)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    paths: BTreeMap<PathBuf, Kind>,
+    /// The hooks folders configured when the first snapshot was taken.
+    hooks: BTreeSet<PathBuf>,
+}
+
+/// The snapshot from before a command.
+pub fn autorun_snapshot(ws: &Path) -> Snapshot {
+    snapshot(ws, hooks_in(ws))
+}
+
+/// The snapshot from after it. The hooks folders are `before`'s: the command
+/// could not change the configs that name them, and git never reads one the
+/// command made (it could be a FIFO, or name a folder of the user's).
+pub fn autorun_snapshot_after(ws: &Path, before: &Snapshot) -> Snapshot {
+    snapshot(ws, before.hooks.clone())
+}
+
+fn snapshot(ws: &Path, hooks: BTreeSet<PathBuf>) -> Snapshot {
+    let paths = autorun_paths(ws, &hooks)
         .into_iter()
         .map(|p| {
             let k = kind(&p);
             (p, k)
         })
-        .collect()
+        .collect();
+    Snapshot { paths, hooks }
 }
 
 /// The paths of snapshot `after` that `before` lacks or knew as something else.
-pub fn autorun_new(
-    before: &BTreeMap<PathBuf, Kind>,
-    after: &BTreeMap<PathBuf, Kind>,
-) -> Vec<PathBuf> {
+pub fn autorun_new(before: &Snapshot, after: &Snapshot) -> Vec<PathBuf> {
     after
+        .paths
         .iter()
-        .filter(|(p, k)| before.get(*p) != Some(*k))
+        .filter(|(p, k)| before.paths.get(*p) != Some(*k))
         .map(|(p, _)| p.clone())
         .collect()
 }

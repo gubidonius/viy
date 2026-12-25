@@ -446,7 +446,13 @@ impl FileTools {
             None => (self.workspace.clone(), self.project_dir.clone()),
         };
         let reason = if write {
-            guard::protected_reason(path, &root, &proj, &self.clients)
+            // It walks the workspace for repositories.
+            let (path, clients) = (path.to_path_buf(), self.clients.clone());
+            tokio::task::spawn_blocking(move || {
+                guard::protected_reason(&path, &root, &proj, &clients)
+            })
+            .await
+            .unwrap_or_else(|e| Some(format!("it could not be checked: {e}")))
         } else {
             guard::secret_reason(path).map(str::to_string)
         }?;

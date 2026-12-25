@@ -1045,14 +1045,16 @@ impl Chat {
                 .places
                 .quarantine_dir
                 .join(chrono::Local::now().format("%Y%m%d-%H%M%S").to_string());
-            let new = quarantine::autorun_new(&before, &quarantine::autorun_snapshot(&ws));
+            let new =
+                quarantine::autorun_new(&before, &quarantine::autorun_snapshot_after(&ws, &before));
             if !new.is_empty() {
                 let (m, f) = quarantine::quarantine(&new, &ws, &dest);
                 moved.extend(m);
                 failed_move = f;
             }
             for (i, (root, old)) in rw.iter().zip(&before_rw).enumerate() {
-                let new = quarantine::autorun_new(old, &quarantine::autorun_snapshot(root));
+                let new =
+                    quarantine::autorun_new(old, &quarantine::autorun_snapshot_after(root, old));
                 if !new.is_empty() {
                     // A folder of its own per mount: the same name made in
                     // the workspace and a mount must not collide.

@@ -239,9 +239,10 @@ fn entries(dir: &Path) -> Vec<(PathBuf, String, Entry)> {
 
 /// The existing paths in workspace `ws` to bind read-only: the clients' code
 /// inside it; at the workspace root, and at the project root when that is
-/// inside the workspace, every protected name, git's hooks folder and
-/// `*.egg-info`; and a protected folder anywhere below (a vendored repository's
-/// `.git`, a subproject's venv). Resolved, parents before children.
+/// inside the workspace, every protected name and `*.egg-info`; a protected
+/// folder anywhere below (a vendored repository's `.git`, a subproject's
+/// venv); and the hooks folder of each of those repositories, or the workspace
+/// itself when it lies in one. Resolved, parents before children.
 pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) -> Vec<PathBuf> {
     let ws = resolve(ws);
     let project_dir = resolve(project_dir);
@@ -265,11 +266,6 @@ pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) ->
             if p.exists() {
                 out.push(p);
             }
-        }
-        if let Some(hooks) = guard::git_hooks_dir(root)
-            && hooks.exists()
-        {
-            out.push(hooks);
         }
         // As pathlib's glob, hidden names match too; a broken link has
         // nothing to protect, and bwrap refuses a missing source.
@@ -302,11 +298,28 @@ pub fn protected_existing(ws: &Path, project_dir: &Path, clients: &[PathBuf]) ->
             }
         }
     }
-    // What a .git file points git at, when it lies in the workspace: its
-    // hooks run on the host like .git/hooks.
-    let targets: Vec<PathBuf> = out
+    let gits: BTreeSet<PathBuf> = out
         .iter()
         .filter(|p| p.file_name().is_some_and(|n| n == ".git"))
+        .cloned()
+        .collect();
+    out.extend(
+        guard::git_hooks_dirs(&gits, &ws)
+            .into_iter()
+            // One that holds the workspace makes all of it read-only.
+            .map(|hooks| {
+                if ws.starts_with(&hooks) {
+                    ws.clone()
+                } else {
+                    hooks
+                }
+            })
+            .filter(|hooks| hooks.exists()),
+    );
+    // What a .git file points git at, when it lies in the workspace: its
+    // hooks run on the host like .git/hooks.
+    let targets: Vec<PathBuf> = gits
+        .iter()
         .filter_map(|p| guard::gitdir_target(p))
         .filter(|t| t != &ws && t.starts_with(&ws) && t.exists())
         .collect();

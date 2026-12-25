@@ -188,15 +188,16 @@ fn bwrap_argv_equals_rpctls() {
             .collect();
         assert_eq!(ours, normalized(&theirs), "case {name}");
         // viy also counts its own folder (kb d014).
-        let ours: Vec<String> = crate::quarantine::autorun_paths(&ws)
-            .iter()
-            .map(|p| {
-                p.display()
-                    .to_string()
-                    .replace(root.to_str().unwrap(), "$T")
-            })
-            .filter(|p| !p.ends_with("/.viy"))
-            .collect();
+        let ours: Vec<String> =
+            crate::quarantine::autorun_paths(&ws, &crate::quarantine::hooks_in(&ws))
+                .iter()
+                .map(|p| {
+                    p.display()
+                        .to_string()
+                        .replace(root.to_str().unwrap(), "$T")
+                })
+                .filter(|p| !p.ends_with("/.viy"))
+                .collect();
         let theirs: Vec<String> = case["autorun"]
             .as_array()
             .unwrap()
@@ -205,7 +206,10 @@ fn bwrap_argv_equals_rpctls() {
             .collect();
         assert_eq!(ours, theirs, "autorun {name}");
         if name == "autorun" {
-            assert!(crate::quarantine::autorun_paths(&ws).contains(&ws.join(".viy")));
+            assert!(
+                crate::quarantine::autorun_paths(&ws, &crate::quarantine::hooks_in(&ws))
+                    .contains(&ws.join(".viy"))
+            );
         }
     }
 }

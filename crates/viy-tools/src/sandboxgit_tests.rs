@@ -529,7 +529,7 @@ fn without_it_nothing_changes() {
 #[test]
 fn no_hooks_path() {
     let f = bind_fixture();
-    assert_eq!(crate::guard::git_hooks_dir(&f.ws), None);
+    assert_eq!(crate::guard::git_hooks_dir(&f.ws.join(".git"), &f.ws), None);
 }
 
 #[test]
@@ -538,7 +538,10 @@ fn hooks_path_in_the_workspace_is_protected() {
     let ws = std::fs::canonicalize(&f.ws).unwrap();
     git(&ws, &["config", "core.hooksPath", ".githooks"]);
     let hooks = ws.join(".githooks");
-    assert_eq!(crate::guard::git_hooks_dir(&ws), Some(hooks.clone()));
+    assert_eq!(
+        crate::guard::git_hooks_dir(&ws.join(".git"), &ws),
+        Some(hooks.clone())
+    );
     let why = crate::guard::protected_reason(&hooks.join("pre-commit"), &ws, &ws, &[]);
     assert!(why.is_some_and(|w| w.contains("hooks")));
     assert_eq!(
@@ -546,9 +549,13 @@ fn hooks_path_in_the_workspace_is_protected() {
         None
     );
     // Missing: a command that creates it is quarantined.
-    assert!(!crate::quarantine::autorun_paths(&ws).contains(&hooks));
+    assert!(
+        !crate::quarantine::autorun_paths(&ws, &crate::quarantine::hooks_in(&ws)).contains(&hooks)
+    );
     std::fs::create_dir(&hooks).unwrap();
-    assert!(crate::quarantine::autorun_paths(&ws).contains(&hooks));
+    assert!(
+        crate::quarantine::autorun_paths(&ws, &crate::quarantine::hooks_in(&ws)).contains(&hooks)
+    );
     assert!(sandbox::protected_existing(&ws, &ws, &[]).contains(&hooks));
 }
 
@@ -560,7 +567,7 @@ fn hooks_path_outside_the_workspace_is_not_ours() {
         &f.ws,
         &["config", "core.hooksPath", &elsewhere.display().to_string()],
     );
-    assert_eq!(crate::guard::git_hooks_dir(&f.ws), None);
+    assert_eq!(crate::guard::git_hooks_dir(&f.ws.join(".git"), &f.ws), None);
 }
 
 // From the WP 8.1 review: the lock is not held while the password is asked

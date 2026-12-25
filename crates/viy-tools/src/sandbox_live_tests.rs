@@ -601,7 +601,7 @@ async fn a_cancelled_proxied_run_still_closes_the_proxy() {
 
 #[tokio::test]
 async fn a_linked_git_replaced_by_a_real_one_is_new() {
-    use crate::quarantine::{autorun_new, autorun_snapshot};
+    use crate::quarantine::{autorun_new, autorun_snapshot, autorun_snapshot_after};
     let Some(b) = sandbox().await else { return };
     let real = b._scratch.path().join("real.git");
     fs::create_dir_all(&real).unwrap();
@@ -612,7 +612,7 @@ async fn a_linked_git_replaced_by_a_real_one_is_new() {
         .await;
     assert_eq!(r.exit_code, Some(0), "{r:?}");
     assert_eq!(
-        autorun_new(&before, &autorun_snapshot(&b.ws)),
+        autorun_new(&before, &autorun_snapshot_after(&b.ws, &before)),
         [b.ws.join(".git")]
     );
     assert_eq!(autorun_new(&before, &before), Vec::<PathBuf>::new());
@@ -620,7 +620,7 @@ async fn a_linked_git_replaced_by_a_real_one_is_new() {
 
 #[test]
 fn a_link_pointed_elsewhere_is_new() {
-    use crate::quarantine::{autorun_new, autorun_snapshot};
+    use crate::quarantine::{autorun_new, autorun_snapshot, autorun_snapshot_after};
     let scratch = ScratchDir::new("autorun-link").unwrap();
     let ws = scratch.path().join("ws");
     fs::create_dir_all(&ws).unwrap();
@@ -629,14 +629,14 @@ fn a_link_pointed_elsewhere_is_new() {
     fs::remove_file(ws.join(".vscode")).unwrap();
     std::os::unix::fs::symlink(scratch.path().join("b"), ws.join(".vscode")).unwrap();
     assert_eq!(
-        autorun_new(&before, &autorun_snapshot(&ws)),
+        autorun_new(&before, &autorun_snapshot_after(&ws, &before)),
         [ws.join(".vscode")]
     );
 }
 
 #[tokio::test]
 async fn a_dangling_link_whose_target_appears_is_new() {
-    use crate::quarantine::{autorun_new, autorun_snapshot};
+    use crate::quarantine::{autorun_new, autorun_snapshot, autorun_snapshot_after};
     let Some(b) = sandbox().await else { return };
     std::os::unix::fs::symlink(b.ws.join("later"), b.ws.join(".git")).unwrap();
     fs::create_dir_all(b.ws.join("sub")).unwrap();
@@ -651,7 +651,7 @@ async fn a_dangling_link_whose_target_appears_is_new() {
         "a broken nested link stops nothing: {r:?}"
     );
     assert_eq!(
-        autorun_new(&before, &autorun_snapshot(&b.ws)),
+        autorun_new(&before, &autorun_snapshot_after(&b.ws, &before)),
         [b.ws.join(".git")]
     );
 }
@@ -682,6 +682,90 @@ async fn a_gitdir_target_in_the_workspace_is_read_only() {
         2,
         "{r:?}"
     );
+}
+
+/// Runs git in `dir`, which must succeed.
+fn git_in(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[tokio::test]
+async fn nested_repositories_hooks_are_read_only() {
+    use crate::quarantine::{autorun_new, autorun_snapshot, autorun_snapshot_after};
+    let Some(b) = sandbox().await else { return };
+    let ws = fs::canonicalize(&b.ws).unwrap();
+    for repo in ["code", "sub", "bare-hooks"] {
+        fs::create_dir_all(ws.join(repo)).unwrap();
+        git_in(&ws.join(repo), &["init", "-q"]);
+    }
+    // As viy's own checkout: the clone's hooks in the folder around it.
+    let shared = ws.join("hooks").display().to_string();
+    git_in(&ws.join("code"), &["config", "core.hooksPath", &shared]);
+    git_in(&ws.join("sub"), &["config", "core.hooksPath", ".githooks"]);
+    git_in(&ws.join("bare-hooks"), &["config", "core.hooksPath", "h"]);
+    for d in ["hooks", "sub/.githooks", "src"] {
+        fs::create_dir_all(ws.join(d)).unwrap();
+        fs::write(ws.join(d).join("pre-commit"), "user\n").unwrap();
+    }
+    fs::create_dir_all(ws.join("dist/x")).unwrap();
+    git_in(&ws.join("dist/x"), &["init", "-q"]);
+    let before = autorun_snapshot(&ws);
+    let r = b
+        .sh(
+            "for f in hooks sub/.githooks src; do echo model > $f/pre-commit; done
+             mkdir bare-hooks/h && echo model > bare-hooks/h/pre-commit
+             mkdir new && cd new && git init -q && git config core.hooksPath ../src
+             git -C ../dist/x config core.hooksPath ../../src
+             mkdir ../pipe && cd ../pipe && git init -q && rm .git/config && mkfifo .git/config",
+        )
+        .await;
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
+    assert_eq!(
+        r.stderr.matches("Read-only file system").count(),
+        2,
+        "{r:?}"
+    );
+    let started = Instant::now();
+    let after = autorun_snapshot_after(&ws, &before);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "git read the FIFO"
+    );
+    let text = |p: &str| fs::read_to_string(ws.join(p)).unwrap();
+    assert!(text("dist/x/.git/config").contains("../../src"));
+    assert_eq!(text("hooks/pre-commit"), "user\n");
+    assert_eq!(text("sub/.githooks/pre-commit"), "user\n");
+    assert_eq!(text("src/pre-commit"), "model\n");
+    // A hooks folder the command made for a repository of the user's is moved
+    // out; the user's src, which only configs the command wrote name, is not.
+    assert_eq!(
+        autorun_new(&before, &after),
+        ["bare-hooks/h", "new/.git", "pipe/.git"].map(|p| ws.join(p))
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_in_a_hooks_folder_is_read_only() {
+    let Some(b) = sandbox().await else { return };
+    let repo = fs::canonicalize(b._scratch.path()).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["config", "core.hooksPath", "ws"]);
+    let r = b.sh("echo x > pre-commit").await;
+    assert_eq!(
+        r.stderr.matches("Read-only file system").count(),
+        1,
+        "{r:?}"
+    );
+    // Nothing would be left to work in.
+    git_in(&repo, &["config", "core.hooksPath", "."]);
+    let r = b.sh("echo x > a").await;
+    assert_eq!(r.exit_code, Some(0), "{r:?}");
 }
 
 #[test]

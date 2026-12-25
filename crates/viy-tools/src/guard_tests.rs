@@ -73,16 +73,92 @@ fn hooks_path_inside_the_project_is_protected() {
             .unwrap()
     };
     git(&["init", "-q"]);
-    assert_eq!(git_hooks_dir(ws), None);
+    let dot_git = ws.join(".git");
+    assert_eq!(git_hooks_dir(&dot_git, ws), None);
     git(&["config", "core.hooksPath", ".githooks"]);
-    assert_eq!(git_hooks_dir(ws), Some(ws.join(".githooks")));
+    assert_eq!(git_hooks_dir(&dot_git, ws), Some(ws.join(".githooks")));
     assert!(
         protected_reason(&ws.join(".githooks/pre-commit"), ws, ws, &[])
             .unwrap()
             .contains("hooks directory")
     );
     git(&["config", "core.hooksPath", "/elsewhere"]);
-    assert_eq!(git_hooks_dir(ws), None);
+    assert_eq!(git_hooks_dir(&dot_git, ws), None);
+}
+
+/// Runs git in `dir`, which must succeed.
+fn git_in(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn hooks_of_every_repository_in_the_workspace_are_protected() {
+    let scratch = ScratchDir::new("guard-nested-hooks").unwrap();
+    let ws = &std::fs::canonicalize(scratch.path()).unwrap();
+    let hooked = |p: &str| {
+        protected_reason(&ws.join(p), ws, ws, &[]).is_some_and(|r| r.contains("hooks directory"))
+    };
+    // A clone whose hooks are in the folder around it, and one with its own.
+    for (repo, hooks) in [
+        ("code", ws.join("hooks").display().to_string()),
+        ("deep/er/sub", ".githooks".into()),
+    ] {
+        std::fs::create_dir_all(ws.join(repo)).unwrap();
+        git_in(&ws.join(repo), &["init", "-q"]);
+        git_in(&ws.join(repo), &["config", "core.hooksPath", &hooks]);
+    }
+    // A submodule: its .git is a file.
+    std::fs::create_dir_all(ws.join("mod")).unwrap();
+    git_in(
+        &ws.join("mod"),
+        &["init", "-q", "--separate-git-dir", "../module.git"],
+    );
+    git_in(&ws.join("mod"), &["config", "core.hooksPath", "h"]);
+    assert!(ws.join("mod/.git").is_file());
+
+    for p in [
+        "hooks/pre-commit",
+        "deep/er/sub/.githooks/pre-commit",
+        "mod/h/pre-commit",
+    ] {
+        assert!(hooked(p), "{p}");
+    }
+    for p in ["code/a.rs", ".githooks/pre-commit", "deep/h/x", "h/x"] {
+        assert_eq!(protected_reason(&ws.join(p), ws, ws, &[]), None, "{p}");
+    }
+}
+
+#[test]
+fn hooks_of_a_repository_around_the_workspace_are_protected() {
+    let scratch = ScratchDir::new("guard-outer-hooks").unwrap();
+    let repo = std::fs::canonicalize(scratch.path()).unwrap();
+    let ws = &repo.join("web");
+    std::fs::create_dir_all(ws).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["config", "core.hooksPath", "web/.husky"]);
+    assert!(protected_reason(&ws.join(".husky/pre-commit"), ws, ws, &[]).is_some());
+    assert_eq!(protected_reason(&ws.join("a.js"), ws, ws, &[]), None);
+    // The workspace is the hooks folder, or lies in it.
+    for hooks in ["web", "."] {
+        git_in(&repo, &["config", "core.hooksPath", hooks]);
+        for project in [&repo, ws] {
+            assert_eq!(
+                protected_reason(&ws.join("pre-commit"), ws, project, &[]).is_some(),
+                hooks == "web",
+                "{hooks}"
+            );
+        }
+    }
+    let inner = &ws.join("inner");
+    std::fs::create_dir_all(inner).unwrap();
+    git_in(&repo, &["config", "core.hooksPath", "web"]);
+    assert!(protected_reason(&inner.join("x"), inner, inner, &[]).is_some());
 }
 
 #[test]
