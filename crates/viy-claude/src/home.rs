@@ -43,9 +43,11 @@ const PASSED_ENV: &[&str] = &[
 /// telemetry, update checks, error reports or surveys; and a tool call
 /// that waits as long as the chat does (the user may take hours to
 /// approve a command), at Claude Code's maximum (2^31-1 ms) where its
-/// default is 1e8 ms.
+/// default is 1e8 ms, and without its idle check, which would end a call
+/// that says nothing for 30 minutes (kb f237).
 const SWITCHES: &[(&str, &str)] = &[
     ("MCP_TOOL_TIMEOUT", "2147483647"),
+    ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "0"),
     ("DISABLE_AUTO_COMPACT", "1"),
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),

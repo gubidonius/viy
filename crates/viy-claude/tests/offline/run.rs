@@ -101,7 +101,9 @@ async fn offline_run_of_the_installed_claude_code() {
     assert_eq!((status, finish.as_str()), (200, "tool_calls"), "{sse}");
     let id = calls[0]["id"].as_str().unwrap().to_string();
     assert_eq!(calls[0]["function"]["name"], "run_shell");
-    // 2. Its result goes back to the same turn.
+    // 2. Its result goes back to the same turn, after Claude Code has sent
+    // a heartbeat for the held call (every 30 s, kb f236).
+    tokio::time::sleep(std::time::Duration::from_secs(33)).await;
     history.push(call_message(&id));
     history.push(json!({"role": "tool", "tool_call_id": id, "content": "a.txt b.txt"}));
     let (status, sse) = post(&sub, &body(&history, "high")).await;

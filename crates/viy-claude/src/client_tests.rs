@@ -61,6 +61,8 @@ struct Fake {
     signed_in: Option<SignedIn>,
     init: Init,
     end: End,
+    /// What it says while a call is held, before the result comes.
+    held: Vec<Value>,
     turns: Mutex<VecDeque<Vec<Vec<Act>>>>,
     seen: Mutex<Vec<Arc<Mutex<Seen>>>>,
 }
@@ -78,6 +80,7 @@ impl Fake {
                 extra_tool: None,
             },
             end: End::Ok,
+            held: Vec::new(),
             turns: Mutex::new(turns.into()),
             seen: Mutex::default(),
         }
@@ -284,6 +287,9 @@ async fn claude(
             .await;
             event(&mut out, json!({"type": "message_stop"})).await;
             for (id, name, input) in calls {
+                for line in &fake.held {
+                    emit(&mut out, line.clone()).await;
+                }
                 let tool = name.strip_prefix("mcp__local__").unwrap_or(name);
                 let answer = mcp
                     .call(
@@ -766,4 +772,76 @@ async fn a_history_that_ends_with_a_reply_is_refused() {
     assert_eq!(status, 400);
     assert!(text.contains("nothing for Claude to answer"));
     assert_eq!(r.fake.starts(), 0);
+}
+
+/// One `run_shell` call answered by the chat, with `held` said while it
+/// ran: the round after the call.
+async fn after_a_held_call(held: Vec<Value>) -> (u16, String) {
+    let r = rig(Fake {
+        held,
+        ..Fake::new(vec![vec![
+            vec![Act::Call(
+                "toolu_1",
+                "mcp__local__run_shell",
+                json!({"command": "ls"}),
+            )],
+            vec![Act::Text("two files")],
+        ]])
+    });
+    let (status, sse) = post(&r.sub, &body(json!([{"role": "user", "content": "go"}]))).await;
+    assert_eq!((status, read(&sse).3.as_str()), (200, "tool_calls"));
+    let reply = post(
+        &r.sub,
+        &body(json!([
+            {"role": "user", "content": "go"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "toolu_1", "type": "function",
+                 "function": {"name": "run_shell", "arguments": r#"{"command":"ls"}"#}}]},
+            {"role": "tool", "tool_call_id": "toolu_1", "content": "a b"},
+        ])),
+    )
+    .await;
+    assert_eq!(r.fake.starts(), 1, "the same process went on");
+    reply
+}
+
+/// A `tool_progress` line as Claude Code 2.1.358 sends it (kb f236).
+fn heartbeat(n: u64) -> Value {
+    json!({"type": "tool_progress", "tool_use_id": format!("toolu_1-heartbeat-{n}"),
+        "tool_name": "mcp__local__run_shell", "parent_tool_use_id": "toolu_1",
+        "elapsed_time_seconds": 30 * (n + 1), "heartbeat": true})
+}
+
+#[tokio::test]
+async fn a_held_calls_heartbeats_are_not_work_of_its_own() {
+    let (status, sse) = after_a_held_call(vec![heartbeat(0), heartbeat(1)]).await;
+    assert_eq!(status, 200, "{sse}");
+    let (text, _, _, finish) = read(&sse);
+    assert_eq!((text.as_str(), finish.as_str()), ("two files", "stop"));
+}
+
+#[tokio::test]
+async fn any_other_line_with_a_parent_stops_the_turn() {
+    let with = |key: &str, value: Value| {
+        let mut line = heartbeat(0);
+        line[key] = value;
+        line
+    };
+    for line in [
+        // A call the model did not make through the chat.
+        with("parent_tool_use_id", json!("toolu_other")),
+        // Progress that is not the heartbeat.
+        with("heartbeat", json!(false)),
+        with("heartbeat", Value::Null),
+        // A sub-agent's messages, under the chat's own call too.
+        with("type", json!("assistant")),
+        with("type", json!("stream_event")),
+    ] {
+        let (status, text) = after_a_held_call(vec![line.clone()]).await;
+        assert_eq!(status, 502, "{line}: {text}");
+        assert!(
+            text.contains("began work of its own (a task of its own)"),
+            "{line}: {text}"
+        );
+    }
 }

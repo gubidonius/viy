@@ -606,7 +606,25 @@ impl<'a> Round<'a> {
         }
     }
 
+    /// Claude Code's sign, every 30 s, that a call this side holds still
+    /// runs (kb f236): it names one of the chat's calls as its parent, and
+    /// nothing was done. The ones sent while the chat ran the tool are read
+    /// in the round that brings its result.
+    fn heartbeat(&self, v: &Value) -> bool {
+        v["type"] == "tool_progress"
+            && v["heartbeat"] == true
+            && v["parent_tool_use_id"].as_str().is_some_and(|parent| {
+                self.parsed
+                    .entries
+                    .iter()
+                    .any(|e| matches!(&e.mark, Mark::Tool(id, _) if id == parent))
+            })
+    }
+
     fn line(&mut self, v: &Value) -> Step {
+        if self.heartbeat(v) {
+            return Step::Go(Vec::new());
+        }
         if !v["parent_tool_use_id"].is_null() {
             return own_work("a task of its own");
         }

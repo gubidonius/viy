@@ -19,6 +19,10 @@ fn claude_code_gets_the_home_the_switches_and_nothing_that_picks_a_credential() 
     assert_eq!(get("HOME").as_deref(), Some("/h/claude2"));
     assert_eq!(get("DISABLE_AUTO_COMPACT").as_deref(), Some("1"));
     assert_eq!(get("MCP_TOOL_TIMEOUT").as_deref(), Some("2147483647"));
+    assert_eq!(
+        get("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT").as_deref(),
+        Some("0")
+    );
     let allowed: Vec<&str> = ["PATH", "HOME", "CLAUDE_CONFIG_DIR", "LANG", "NO_COLOR"]
         .into_iter()
         .chain(PASSED_ENV.iter().copied())
