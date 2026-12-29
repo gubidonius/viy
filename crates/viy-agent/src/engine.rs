@@ -28,6 +28,11 @@
 //! beside the queue, a pod command, takes a [`TurnContext::background`] of
 //! its own, whose questions stay open after the command that started it;
 //! Ctrl-C with no turn running reaches it through [`Turns::interrupt`].
+//!
+//! A draft's rewrite ([`Op::EnhancePrompt`], Alt+E) queues as a turn does and
+//! is admitted as one, but is not a turn: it ends with
+//! [`EventMsg::PromptEnhanced`], and [`Op::CancelEnhance`] stops it alone.
+//! So does a draft thought over (Alt+R), the same op's `rethink`.
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -47,6 +52,7 @@ use viy_protocol::Answer;
 use viy_protocol::Asking;
 use viy_protocol::AskingSecret;
 use viy_protocol::CommandCompleteEvent;
+use viy_protocol::EnhanceOutcome;
 use viy_protocol::Event;
 use viy_protocol::EventMsg;
 use viy_protocol::ImageInput;
@@ -54,6 +60,7 @@ use viy_protocol::ModeChangedEvent;
 use viy_protocol::NoticeEvent;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Op;
+use viy_protocol::PromptEnhancedEvent;
 use viy_protocol::Question;
 use viy_protocol::QuestionKind;
 use viy_protocol::QuestionRequestEvent;
@@ -74,6 +81,7 @@ use viy_protocol::TurnStartedEvent;
 use viy_tools::modes;
 use viy_tools::modes::Mode;
 
+use crate::chat::rethink::Advice;
 use crate::images;
 use crate::trace::Tracer;
 
@@ -114,6 +122,30 @@ pub trait Turns: Send + Sync + 'static {
     fn admit(self: Arc<Self>, ctx: TurnContext) -> BoxFuture<'static, Result<(), String>> {
         let _ = ctx;
         Box::pin(async { Ok(()) })
+    }
+
+    /// Rewrites `draft`, which the user is still writing, so it says what
+    /// they mean ([`Op::EnhancePrompt`]); `Err` says why there is no
+    /// rewrite. Nothing of it reaches the history.
+    fn enhance(
+        self: Arc<Self>,
+        ctx: TurnContext,
+        draft: String,
+    ) -> BoxFuture<'static, Result<String, String>> {
+        let _ = (ctx, draft);
+        Box::pin(async { Err("nothing here rewrites a draft".into()) })
+    }
+
+    /// Thinks `draft` over (Alt+R): what the model makes of it, and what the
+    /// user could send. Nothing of it reaches the history.
+    fn rethink(
+        self: Arc<Self>,
+        ctx: TurnContext,
+        request_id: u64,
+        draft: String,
+    ) -> BoxFuture<'static, Result<Advice, String>> {
+        let _ = (ctx, request_id, draft);
+        Box::pin(async { Err("nothing here thinks a draft over".into()) })
     }
 
     /// [`Op::OpenSession`]: go on in a saved chat, named or picked.
@@ -781,6 +813,11 @@ enum Work {
         model_sees: bool,
         began: std::time::Instant,
     },
+    /// [`Op::EnhancePrompt`].
+    Enhance {
+        request_id: u64,
+        rethink: bool,
+    },
 }
 
 /// Milliseconds since `began`, for a [`ToolCallEndEvent`].
@@ -827,6 +864,10 @@ impl Running {
                 duration_ms: millis_since(began),
                 sandboxed: false,
                 network: false,
+            }),
+            Work::Enhance { request_id, .. } => EventMsg::PromptEnhanced(PromptEnhancedEvent {
+                request_id,
+                outcome: EnhanceOutcome::Cancelled,
             }),
         };
         emit(events, &self.sub_id, msg);
@@ -876,8 +917,19 @@ async fn submission_loop(
                     Op::UserTurn { .. }
                     | Op::Command { .. }
                     | Op::OpenSession { .. }
-                    | Op::Shell { .. } => {
+                    | Op::Shell { .. }
+                    | Op::EnhancePrompt { .. } => {
                         queued.push_back(sub);
+                    }
+                    Op::CancelEnhance { request_id: gone } => {
+                        queued.retain(|sub| {
+                            !matches!(sub.op, Op::EnhancePrompt { request_id, .. } if request_id == gone)
+                        });
+                        if let Some(task) = running.take_if(|r| {
+                            matches!(r.work, Work::Enhance { request_id, .. } if request_id == gone)
+                        }) {
+                            task.cancel(&questions, &events).await;
+                        }
                     }
                     Op::QuestionAnswer { id, answer } => questions.answer(&id, answer),
                     Op::SecretAnswer { id, secret } => questions.answer_secret(&id, secret),
@@ -970,6 +1022,17 @@ fn start(
                 command,
             )
         }
+        Op::EnhancePrompt {
+            request_id,
+            text,
+            rethink,
+        } => (
+            Work::Enhance {
+                request_id,
+                rethink,
+            },
+            text,
+        ),
         _ => return None,
     };
     let turns = Arc::clone(turns);
@@ -977,10 +1040,10 @@ fn start(
     let sub_id = sub.id.clone();
     let shown = text.clone();
     // What cancelling it says: a turn aborted, a command ended, a shell
-    // command interrupted.
+    // command interrupted, a rewrite cancelled.
     let kind = match &work {
         Work::Turn => Work::Turn,
-        Work::Shell { .. } => work.clone(),
+        Work::Shell { .. } | Work::Enhance { .. } => work.clone(),
         _ => Work::Command,
     };
     let task = tokio::spawn(async move {
@@ -1059,6 +1122,28 @@ fn start(
                     network: false,
                 }));
             }
+            Work::Enhance {
+                request_id,
+                rethink,
+            } => {
+                let outcome = match enhance(&turns, &ctx, request_id, text, rethink).await {
+                    Ok(outcome) => outcome,
+                    Err(message) => {
+                        let not = if rethink {
+                            "not rethought"
+                        } else {
+                            "not enhanced"
+                        };
+                        EnhanceOutcome::Failed {
+                            message: message.replacen("not sent", not, 1),
+                        }
+                    }
+                };
+                ctx.emit(EventMsg::PromptEnhanced(PromptEnhancedEvent {
+                    request_id,
+                    outcome,
+                }));
+            }
         }
         let _ = done.send(ctx.sub_id);
     });
@@ -1068,6 +1153,27 @@ fn start(
         text: shown,
         task,
     })
+}
+
+/// Rewrites `draft`, or thinks it over, where its turn would go: the
+/// endpoint pinned and the request admitted as a turn's.
+async fn enhance(
+    turns: &Arc<dyn Turns>,
+    ctx: &TurnContext,
+    request_id: u64,
+    draft: String,
+    rethink: bool,
+) -> Result<EnhanceOutcome, String> {
+    let _lease = turns.turn_lease()?;
+    Arc::clone(turns).admit(ctx.clone()).await?;
+    if rethink {
+        let Advice { verdict, options } = Arc::clone(turns)
+            .rethink(ctx.clone(), request_id, draft)
+            .await?;
+        return Ok(EnhanceOutcome::Advice { verdict, options });
+    }
+    let text = Arc::clone(turns).enhance(ctx.clone(), draft).await?;
+    Ok(EnhanceOutcome::Enhanced { text })
 }
 
 /// The dim line after a turn: how many questions the mode answered.

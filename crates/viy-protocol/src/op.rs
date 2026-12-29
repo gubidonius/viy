@@ -52,6 +52,24 @@ pub enum Op {
     /// was pressed at, which the new mode answers if it answers its kind; a
     /// question the user was not looking at is never answered this way.
     CycleMode { question: Option<String> },
+    /// Alt+E: rewrite the draft `text` so it says what the user means, as
+    /// the chat's own model reads it from the whole chat. Nothing of it
+    /// reaches the history; the engine answers with
+    /// [`crate::EventMsg::PromptEnhanced`] naming `request_id`, and the
+    /// rewrite is a message only once the user sends it.
+    ///
+    /// With `rethink`, Alt+R: think the draft over instead, the idea and not
+    /// the wording, and answer with [`crate::EnhanceOutcome::Advice`]. The
+    /// draft may be empty: what to ask next.
+    EnhancePrompt {
+        request_id: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        rethink: bool,
+    },
+    /// Stop that request if it is still going: Esc, or the draft was edited
+    /// or sent. Unlike [`Op::Interrupt`] it stops nothing else.
+    CancelEnhance { request_id: u64 },
     /// `viy resume` and `viy fork` (kb d083): go on in saved chat `id`, or
     /// without one in the chat picked from the saved chats, as Codex's
     /// resume picker; in a copy of it with `fork`. `all`: every project's

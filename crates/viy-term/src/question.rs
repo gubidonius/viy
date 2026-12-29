@@ -628,7 +628,7 @@ fn keys_spans(question: &Question, armed: bool, shown: bool) -> Vec<Span<'static
 }
 
 /// `spans` word-wrapped to `width`, each row with the cells it takes.
-fn wrapped(spans: &[Span<'_>], width: usize) -> Vec<(Line<'static>, usize)> {
+pub(crate) fn wrapped(spans: &[Span<'_>], width: usize) -> Vec<(Line<'static>, usize)> {
     wrap_spans(spans, width)
         .into_iter()
         .map(|row| (Line::from(row.spans), row.width))
@@ -636,7 +636,7 @@ fn wrapped(spans: &[Span<'_>], width: usize) -> Vec<(Line<'static>, usize)> {
 }
 
 /// `┌ title ───┐` across `width`; the title is cut to fit.
-fn top_border(title: &str, width: usize, style: Style) -> Line<'static> {
+pub(crate) fn top_border(title: &str, width: usize, style: Style) -> Line<'static> {
     let room = width - 4;
     let title: String = if text_width(title) + 2 > room {
         title.chars().take(room.saturating_sub(2)).collect()

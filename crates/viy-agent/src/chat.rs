@@ -2500,6 +2500,31 @@ impl Turns for ChatTurns {
         })
     }
 
+    fn enhance(
+        self: Arc<Self>,
+        ctx: TurnContext,
+        draft: String,
+    ) -> BoxFuture<'static, Result<String, String>> {
+        Box::pin(async move {
+            let mut lease = Lease::take(&self, &ctx).ok_or("the chat is busy")?;
+            let chat = lease.chat.as_mut().ok_or("the chat is busy")?;
+            chat.enhance(&draft).await
+        })
+    }
+
+    fn rethink(
+        self: Arc<Self>,
+        ctx: TurnContext,
+        request_id: u64,
+        draft: String,
+    ) -> BoxFuture<'static, Result<rethink::Advice, String>> {
+        Box::pin(async move {
+            let mut lease = Lease::take(&self, &ctx).ok_or("the chat is busy")?;
+            let chat = lease.chat.as_mut().ok_or("the chat is busy")?;
+            chat.rethink(&ctx, request_id, &draft).await
+        })
+    }
+
     fn open_session(
         self: Arc<Self>,
         ctx: TurnContext,
@@ -2629,6 +2654,10 @@ mod commands;
 pub mod compact;
 #[path = "consult.rs"]
 pub mod consult;
+#[path = "enhance.rs"]
+mod enhance;
+#[path = "rethink.rs"]
+pub mod rethink;
 #[path = "route.rs"]
 pub mod route;
 #[path = "tools.rs"]

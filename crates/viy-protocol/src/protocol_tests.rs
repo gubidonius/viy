@@ -106,6 +106,48 @@ fn ops_are_tagged_like_events() {
         },
         json!({"type": "question_answer", "id": "q1", "answer": "always"}),
     );
+    round_trip(
+        &Op::EnhancePrompt {
+            request_id: 3,
+            text: "fix it".into(),
+            rethink: false,
+        },
+        json!({"type": "enhance_prompt", "request_id": 3, "text": "fix it"}),
+    );
+    round_trip(
+        &EventMsg::PromptEnhanced(PromptEnhancedEvent {
+            request_id: 3,
+            outcome: EnhanceOutcome::Enhanced {
+                text: "Fix it".into(),
+            },
+        }),
+        json!({"type": "prompt_enhanced", "request_id": 3,
+            "outcome": {"kind": "enhanced", "text": "Fix it"}}),
+    );
+    round_trip(
+        &Op::EnhancePrompt {
+            request_id: 4,
+            text: String::new(),
+            rethink: true,
+        },
+        json!({"type": "enhance_prompt", "request_id": 4, "text": "", "rethink": true}),
+    );
+    round_trip(
+        &EventMsg::PromptEnhanced(PromptEnhancedEvent {
+            request_id: 4,
+            outcome: EnhanceOutcome::Advice {
+                verdict: "Weak".into(),
+                options: vec![Suggestion {
+                    title: "T".into(),
+                    why: "W".into(),
+                    text: "do x".into(),
+                }],
+            },
+        }),
+        json!({"type": "prompt_enhanced", "request_id": 4,
+            "outcome": {"kind": "advice", "verdict": "Weak",
+                "options": [{"title": "T", "why": "W", "text": "do x"}]}}),
+    );
 }
 
 #[test]

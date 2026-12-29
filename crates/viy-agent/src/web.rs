@@ -276,6 +276,15 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The URLs written in `text`, without the punctuation that ends a sentence
+/// or closes a bracket after one.
+pub(crate) fn urls_in(text: &str) -> impl Iterator<Item = &str> {
+    URL_RE.find_iter(text).map(|u| {
+        u.as_str()
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"'])
+    })
+}
+
 /// Text of a user message's content: a string, or its text parts. Of a
 /// `!` command's record only the command counts: its output is not the
 /// user's word for a URL (kb d149). A skill a `$name` attached does not
@@ -306,12 +315,20 @@ impl Chat {
     /// compaction's summary is filed as a user message but the model wrote it,
     /// so its URLs are not the user's (kb d196).
     pub(crate) fn note_user_urls(&mut self) {
+        for c in self.user_texts() {
+            for u in urls_in(&c) {
+                self.web.note_user_url(u);
+            }
+        }
+    }
+
+    /// What the user wrote in this chat, the turn under way first.
+    pub(crate) fn user_texts(&self) -> Vec<String> {
         let summary = |c: &Value| {
             c.as_str()
                 .is_some_and(|c| c.starts_with(crate::sessions::SUMMARY_PREFIX))
         };
-        let texts: Vec<String> = self
-            .turn_user
+        self.turn_user
             .iter()
             .chain(
                 self.messages
@@ -320,15 +337,7 @@ impl Chat {
                     .map(|m| &m["content"]),
             )
             .map(user_text)
-            .collect();
-        for c in texts.iter().filter(|c| c.contains("://")) {
-            for u in URL_RE.find_iter(c) {
-                let u = u
-                    .as_str()
-                    .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"']);
-                self.web.note_user_url(u);
-            }
-        }
+            .collect()
     }
 
     /// What fetch_url does with `url`; the secrets the URL must not carry

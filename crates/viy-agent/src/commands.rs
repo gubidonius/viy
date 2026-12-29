@@ -139,6 +139,14 @@ const HELP: &str = "  /help              show this
   /redraw            draw the screen again (Ctrl-L)
   /exit              quit  (the pod keeps running - use viy stop)
 
+  Alt-E              rewrite what you are typing so it says what you mean: the
+                     chat's model reads the whole chat for it, and nothing is
+                     sent until you press Enter. Alt-E again: back to your text
+  Alt-R              a second look before you send: the model thinks your idea
+                     over with the whole chat and your files, says if it holds
+                     up, and offers better ones to pick from. With nothing
+                     typed: what to ask next
+
   !<command>         run it here in your shell, outside the sandbox; the
                      model sees the output with your next message
   !!<command>        the same, but only you see the output. Either asks

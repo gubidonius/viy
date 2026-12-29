@@ -115,6 +115,8 @@ pub struct Counts<'a> {
     pub rows_below: usize,
     /// The input box is in shell mode (kb d149): who sees the output.
     pub shell: Option<crate::history::Shell>,
+    /// The draft is being rewritten, or the box holds a rewrite (Alt+E).
+    pub enhance: Option<&'a str>,
     /// What the last copy did, for a few seconds (kb d150), and whether
     /// it failed.
     pub copied: Option<(&'a str, bool)>,
@@ -289,6 +291,9 @@ impl Status {
         }
         if let Some(title) = &self.title {
             items.push(Item::new(1, title.clone(), dim()));
+        }
+        if let Some(enhance) = counts.enhance {
+            items.push(Item::new(9, enhance.to_string(), Style::new().cyan()));
         }
         if let Some((notice, failed)) = counts.copied {
             let style = if failed {

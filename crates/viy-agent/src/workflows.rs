@@ -97,13 +97,13 @@ impl ExploreSettings {
 
 /// One task: a question and where to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Task {
-    question: String,
-    paths: Vec<String>,
+pub(super) struct Task {
+    pub(super) question: String,
+    pub(super) paths: Vec<String>,
 }
 
 /// What every helper of one explore call shares.
-struct Shared {
+pub(super) struct Shared {
     endpoint: Endpoint,
     settings: Settings,
     files: FileTools,
@@ -112,25 +112,28 @@ struct Shared {
     /// rest.
     git_dir: Option<std::path::PathBuf>,
     shell_ok: bool,
+    /// The tools its requests name; whatever they are, [`Helper::dispatch`]
+    /// runs the read-only three.
+    pub(super) specs: Vec<Value>,
     touch: crate::chat::Touch,
     ctx: TurnContext,
     /// The most message characters a helper request may carry.
-    ceiling: usize,
-    max_rounds: usize,
-    max_chars: usize,
+    pub(super) ceiling: usize,
+    pub(super) max_rounds: usize,
+    pub(super) max_chars: usize,
 }
 
 /// One helper's run.
-struct Helper<'a> {
-    shared: &'a Shared,
+pub(super) struct Helper<'a> {
+    pub(super) shared: &'a Shared,
     i: usize,
     task: &'a Task,
-    mon: TurnMonitor,
-    files: Vec<String>,
-    msgs: Vec<Value>,
+    pub(super) mon: TurnMonitor,
+    pub(super) files: Vec<String>,
+    pub(super) msgs: Vec<Value>,
 }
 
-fn size_of(msgs: &[Value]) -> usize {
+pub(super) fn size_of(msgs: &[Value]) -> usize {
     msgs.iter().map(|m| m.to_string().chars().count()).sum()
 }
 
@@ -144,7 +147,18 @@ fn io_kind(e: &std::io::Error) -> &'static str {
     }
 }
 
-impl Helper<'_> {
+impl<'a> Helper<'a> {
+    pub(super) fn new(shared: &'a Shared, i: usize, task: &'a Task, mon: TurnMonitor) -> Self {
+        Self {
+            shared,
+            i,
+            task,
+            mon,
+            files: Vec::new(),
+            msgs: Vec::new(),
+        }
+    }
+
     fn say(&self, text: String) {
         notice(&self.shared.ctx, NoticeLevel::Info, "explore", text);
     }
@@ -302,7 +316,7 @@ impl Helper<'_> {
 
     /// One helper request: `tools` `auto`, `none` (in the prompt, not
     /// callable) or `omit`.
-    async fn request(&self, msgs: &[Value], tools: &str) -> Result<Round, String> {
+    pub(super) async fn request(&self, msgs: &[Value], tools: &str) -> Result<Round, String> {
         let s = self.shared;
         let mut body = s.settings.payload(msgs, &[], Tools::Omit, true);
         body["stream"] = json!(false);
@@ -310,7 +324,7 @@ impl Helper<'_> {
             m.remove("stream_options");
         }
         if tools != "omit" {
-            body["tools"] = Value::Array(explore::helper_tools(s.shell_ok));
+            body["tools"] = Value::Array(s.specs.clone());
             body["tool_choice"] = json!(tools);
         }
         let bytes = serde_json::to_vec(&body).unwrap_or_default();
@@ -381,9 +395,63 @@ impl Helper<'_> {
         cut
     }
 
+    /// Puts `out`'s calls and their results after the messages; `looked` is
+    /// told each call's tool and arguments once it has run.
+    pub(super) async fn answer_calls(
+        &mut self,
+        r: usize,
+        out: &Round,
+        ceiling: usize,
+        looked: &(dyn Fn(&str, &str) + Sync),
+    ) {
+        let calls: Vec<Value> = out
+            .tool_calls
+            .iter()
+            .enumerate()
+            .map(|(k, tc)| {
+                let id = if tc.id.is_empty() {
+                    format!("h{}_{r}_{k}", self.i)
+                } else {
+                    tc.id.clone()
+                };
+                json!({"id": id, "type": "function",
+                       "function": {"name": tc.name, "arguments": tc.arguments}})
+            })
+            .collect();
+        let mut am = json!({"role": "assistant",
+                            "content": if out.text.is_empty() { Value::Null } else { json!(out.text) },
+                            "tool_calls": calls.clone()});
+        if !out.reasoning.is_empty() {
+            am["reasoning"] = json!(out.reasoning);
+        }
+        self.msgs.push(am);
+        for (k, tc) in out.tool_calls.iter().enumerate() {
+            let t1 = Instant::now();
+            let mut payload = self.dispatch(&tc.name, &tc.arguments).await;
+            if let Some(note) = self.mon.on_tool(
+                &tc.name,
+                &tc.arguments,
+                &payload,
+                t1.elapsed().as_secs_f64(),
+            ) {
+                payload = with_note(&payload, &note);
+            }
+            looked(&tc.name, &tc.arguments);
+            let size = size_of(&self.msgs);
+            let payload = Self::fit(
+                payload,
+                size + explore::BUDGET_NOTICE.chars().count() + 200,
+                ceiling,
+            );
+            self.msgs
+                .push(json!({"role": "tool", "tool_call_id": calls[k]["id"],
+                                  "content": payload}));
+        }
+    }
+
     /// The helper's status and report.
     async fn run(&mut self) -> Result<(&'static str, String), String> {
-        let s = self.shared;
+        let (s, i) = (self.shared, self.i);
         let ceiling = s.ceiling;
         // The soft cap that ends exploration leaves the final round room.
         let max_chars = s.max_chars.min((ceiling as f64 * 0.8) as usize);
@@ -419,54 +487,15 @@ impl Helper<'_> {
                 }
                 break;
             }
-            let calls: Vec<Value> = out
-                .tool_calls
-                .iter()
-                .enumerate()
-                .map(|(k, tc)| {
-                    let id = if tc.id.is_empty() {
-                        format!("h{}_{r}_{k}", self.i)
-                    } else {
-                        tc.id.clone()
-                    };
-                    json!({"id": id, "type": "function",
-                           "function": {"name": tc.name, "arguments": tc.arguments}})
-                })
-                .collect();
-            let mut am = json!({"role": "assistant",
-                                "content": if out.text.is_empty() { Value::Null } else { json!(out.text) },
-                                "tool_calls": calls.clone()});
-            if !out.reasoning.is_empty() {
-                am["reasoning"] = json!(out.reasoning);
-            }
-            self.msgs.push(am);
-            for (k, tc) in out.tool_calls.iter().enumerate() {
-                let t1 = Instant::now();
-                let mut payload = self.dispatch(&tc.name, &tc.arguments).await;
-                if let Some(note) = self.mon.on_tool(
-                    &tc.name,
-                    &tc.arguments,
-                    &payload,
-                    t1.elapsed().as_secs_f64(),
-                ) {
-                    payload = with_note(&payload, &note);
-                }
-                self.say(format!(
-                    "  [explore {}] {} {}",
-                    self.i,
-                    tc.name,
-                    short_args(&tc.arguments)
-                ));
-                let size = size_of(&self.msgs);
-                let payload = Self::fit(
-                    payload,
-                    size + explore::BUDGET_NOTICE.chars().count() + 200,
-                    ceiling,
+            self.answer_calls(r, &out, ceiling, &|name, args| {
+                notice(
+                    &s.ctx,
+                    NoticeLevel::Info,
+                    "explore",
+                    format!("  [explore {i}] {name} {}", short_args(args)),
                 );
-                self.msgs
-                    .push(json!({"role": "tool", "tool_call_id": calls[k]["id"],
-                                      "content": payload}));
-            }
+            })
+            .await;
         }
         if report.trim().is_empty() {
             let mut sent = self.msgs.clone();
@@ -487,7 +516,7 @@ impl Helper<'_> {
 }
 
 /// A call's path or command, on one line, for the notice.
-fn short_args(raw: &str) -> String {
+pub(super) fn short_args(raw: &str) -> String {
     let v = match serde_json::from_str::<Value>(raw) {
         Ok(Value::Object(a)) => {
             let pick = |k: &str| {
@@ -555,11 +584,36 @@ fn tasks_of(args: &Map<String, Value>, max: usize) -> Result<(Vec<Task>, usize),
 
 impl Chat {
     /// Whether bubblewrap works here, probed once.
-    async fn sandbox_ok(&mut self) -> bool {
+    pub(super) async fn sandbox_ok(&mut self) -> bool {
         if self.sandbox_check.is_none() {
             self.sandbox_check = Some(sandbox::available(&self.sandbox_host()).await);
         }
         matches!(self.sandbox_check, Some(Ok(())))
+    }
+
+    /// What a helper works with: this chat's model, workspace and sandbox.
+    pub(super) fn helper_shared(
+        &self,
+        ctx: &TurnContext,
+        shell_ok: bool,
+        specs: Vec<Value>,
+        max_rounds: usize,
+        max_chars: usize,
+    ) -> Shared {
+        Shared {
+            endpoint: self.endpoint.clone(),
+            settings: self.settings.clone(),
+            files: self.files.clone(),
+            host: self.sandbox_host(),
+            git_dir: self.prepared_git(),
+            shell_ok,
+            specs,
+            touch: Arc::clone(&self.touch),
+            ctx: ctx.clone(),
+            ceiling: (self.prompt_budget() as f64 * self.estimator.chars_per_token * 0.9) as usize,
+            max_rounds,
+            max_chars,
+        }
     }
 
     /// One explore call: the tasks fanned out to helpers, their reports
@@ -618,19 +672,13 @@ impl Chat {
             "explore_start",
             json!({"turn": turn, "tasks": task_rows, "parallel": parallel, "run": run_id}),
         );
-        let shared = Shared {
-            endpoint: self.endpoint.clone(),
-            settings: self.settings.clone(),
-            files: self.files.clone(),
-            host: self.sandbox_host(),
-            git_dir: self.prepared_git(),
+        let shared = self.helper_shared(
+            ctx,
             shell_ok,
-            touch: Arc::clone(&self.touch),
-            ctx: ctx.clone(),
-            ceiling: (self.prompt_budget() as f64 * self.estimator.chars_per_token * 0.9) as usize,
-            max_rounds: es.max_rounds,
-            max_chars: es.max_chars,
-        };
+            explore::helper_tools(shell_ok),
+            es.max_rounds,
+            es.max_chars,
+        );
         let tracer = self.tracer.clone();
         let echo_ctx = ctx.clone();
         let echo: crate::trace::Echo = Arc::new(move |sev, line| {
@@ -652,14 +700,7 @@ impl Chat {
             );
             async move {
                 let mon = TurnMonitor::new(tracer.clone(), &format!("helper{}", i + 1), turn, echo);
-                let mut h = Helper {
-                    shared,
-                    i: i + 1,
-                    task,
-                    mon,
-                    files: Vec::new(),
-                    msgs: Vec::new(),
-                };
+                let mut h = Helper::new(shared, i + 1, task, mon);
                 let t0 = Instant::now();
                 let (mut status, report) = match h.run().await {
                     Ok(r) => r,

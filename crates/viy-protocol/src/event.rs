@@ -49,6 +49,10 @@ pub enum EventMsg {
     ContextCompacted(ContextCompactedEvent),
     /// Text for the input box, to edit and send (a rewound message).
     InputPrefill(InputPrefillEvent),
+    /// How the rewrite asked for with [`crate::Op::EnhancePrompt`] ended.
+    PromptEnhanced(PromptEnhancedEvent),
+    /// What a draft being thought over (Alt+R) made the model look at.
+    EnhanceProgress(EnhanceProgressEvent),
     /// A question for the user, answered by [`crate::Op::QuestionAnswer`]
     /// with its `question_id` (kb d036).
     QuestionRequest(QuestionRequestEvent),
@@ -377,6 +381,47 @@ pub struct InputPrefillEvent {
     /// Images that go back into the input box with it (`/rewind`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptEnhancedEvent {
+    pub request_id: u64,
+    pub outcome: EnhanceOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum EnhanceOutcome {
+    /// The draft rewritten; the draft itself when it was clear already.
+    Enhanced {
+        text: String,
+    },
+    /// What the model makes of the draft, and up to three messages the user
+    /// could send, best first; none when it only has something to say.
+    Advice {
+        verdict: String,
+        options: Vec<Suggestion>,
+    },
+    /// No rewrite, and why, for the user.
+    Failed {
+        message: String,
+    },
+    Cancelled,
+}
+
+/// A message the user could send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+    pub title: String,
+    pub why: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnhanceProgressEvent {
+    pub request_id: u64,
+    pub looked: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

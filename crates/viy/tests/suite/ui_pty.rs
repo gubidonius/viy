@@ -3,6 +3,7 @@
 //! screen out through a recording vt100 emulator.
 
 use std::process::Command;
+use std::time::Duration;
 
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -750,5 +751,84 @@ fn context_footer_tracks_a_paused_stream_and_keeps_the_final_usage() {
         let screen = s.contents();
         screen.contains("Footer test") && screen.contains("ctx 25% 131K/524K")
     });
+    close(&pty, child);
+}
+
+/// Alt+E (ESC e, as terminals send it) puts the model's rewrite in the
+/// input box, and Enter sends that; the request for it is in no later one.
+#[test]
+fn alt_e_rewrites_the_draft_and_enter_sends_it() {
+    let mock = MockLlm::start(&json!({
+        "name": "alt-e",
+        "max_model_len": 65536,
+        "responses": [
+            {"stream": [{"content": "Fix the typo in README.md"}]},
+            {"stream": [{"content": "the answer"}]},
+            {"message": "A title"},
+        ],
+    }))
+    .unwrap();
+    let dir = ScratchDir::new("ui-alt-e").unwrap();
+    let pty = Pty::open(ROWS, COLS).unwrap();
+    let child = open_chat(&pty, &mock, dir.path());
+    pty.send(b"fix teh typo").unwrap();
+    pty.wait_for("the draft", |s| s.contents().contains("› fix teh typo"));
+    pty.send(b"\x1be").unwrap();
+    pty.wait_for("the rewrite in the input box", |s| {
+        s.contents().contains("› Fix the typo in README.md")
+    });
+    pty.send(b"\r").unwrap();
+    pty.wait_for("the answer", |s| s.contents().contains("the answer"));
+    let turn = &mock.chat_bodies()[1];
+    let users: Vec<&Value> = turn["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .map(|m| &m["content"])
+        .collect();
+    assert_eq!(users, ["Fix the typo in README.md"]);
+    close(&pty, child);
+}
+
+/// Alt+R shows a second look at the draft; Enter puts the better idea in
+/// the input box and the next one sends it. The draft and the advice are in
+/// no later request.
+#[test]
+fn alt_r_offers_a_better_idea_and_enter_sends_it() {
+    let mock = MockLlm::start(&json!({
+        "name": "alt-r",
+        "max_model_len": 65536,
+        "responses": [
+            {"message": "<verdict>That hides the bug.</verdict><option><title>Fix the \
+                parser</title><why>One line.</why><message>fix the parser in \
+                main.rs</message></option>"},
+            {"stream": [{"content": "the answer"}]},
+            {"message": "A title"},
+        ],
+    }))
+    .unwrap();
+    let dir = ScratchDir::new("ui-alt-r").unwrap();
+    let pty = Pty::open(ROWS, COLS).unwrap();
+    let child = open_chat(&pty, &mock, dir.path());
+    pty.send(b"skip the test").unwrap();
+    pty.wait_for("the draft", |s| s.contents().contains("› skip the test"));
+    pty.send(b"\x1br").unwrap();
+    pty.wait_for("the second look", |s| {
+        s.contents().contains("That hides the bug.") && s.contents().contains("› skip the test")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    pty.send(b"\r").unwrap();
+    pty.wait_for("the idea in the input box", |s| {
+        !s.contents().contains("That hides the bug.")
+            && s.contents().contains("› fix the parser in main.rs")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    pty.send(b"\r").unwrap();
+    pty.wait_for("the answer", |s| s.contents().contains("the answer"));
+    let turn = mock.chat_bodies()[1]["messages"].to_string();
+    assert!(turn.contains("fix the parser in main.rs"), "{turn}");
+    assert!(!turn.contains("skip the test"), "{turn}");
+    assert!(!turn.contains("hides the bug"), "{turn}");
     close(&pty, child);
 }

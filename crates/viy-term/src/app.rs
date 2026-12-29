@@ -47,6 +47,7 @@ use tokio::signal::unix::signal;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use viy_protocol::ContextCompactedEvent;
+use viy_protocol::EnhanceOutcome;
 use viy_protocol::Event;
 use viy_protocol::EventMsg;
 use viy_protocol::HistoryItem;
@@ -54,12 +55,14 @@ use viy_protocol::ImageInput;
 use viy_protocol::NoticeEvent;
 use viy_protocol::NoticeLevel;
 use viy_protocol::Op;
+use viy_protocol::PromptEnhancedEvent;
 use viy_protocol::SecretAsk;
 use viy_protocol::StatusPhase;
 use viy_protocol::ToolCallEndEvent;
 use viy_protocol::ToolCallStatus;
 use viy_protocol::TurnOutcome;
 
+use crate::advice::Advice;
 use crate::cells::Reasoning;
 use crate::cells::Running;
 use crate::cells::ToolCard;
@@ -78,6 +81,7 @@ use crate::image_paste;
 use crate::markdown;
 use crate::markdown::Row;
 use crate::notification::Notification;
+use crate::question::GUARD;
 use crate::question::QuestionBox;
 use crate::question::Questions;
 use crate::question::Taken;
@@ -155,6 +159,27 @@ struct Turn {
     /// ends with its call.
     shell: bool,
 }
+
+/// A rewrite of the draft under way (Alt+E), or a second look at it (Alt+R).
+struct Enhancing {
+    request_id: u64,
+    rethink: bool,
+    /// What a second look last looked at.
+    looked: Option<String>,
+    /// The box's text it was asked for.
+    draft: String,
+    started: Instant,
+}
+
+/// The last rewrite put in the box, and the user's text it replaced.
+struct Enhanced {
+    draft: String,
+    images: Vec<ImageInput>,
+    rewrite: String,
+}
+
+/// How much of what a second look looked at the footer shows.
+const LOOKED_SHOWN: usize = 36;
 
 /// What `!` and `!!` with nothing after them answer.
 const SHELL_HELP: &str = "!<command> runs it here in your shell, outside the sandbox; the \
@@ -256,6 +281,15 @@ pub struct App {
     input_drag: bool,
     /// The last press in the input box: when, where, how many clicks.
     input_click: Option<(Instant, u16, u16, u8)>,
+    /// The draft's rewrite the engine is asked for, the last one made, and
+    /// how many were asked for.
+    enhancing: Option<Enhancing>,
+    enhanced: Option<Enhanced>,
+    enhance_requests: u64,
+    /// The second look at the draft, open or closed, until something is
+    /// sent; and when one of its options went into the box.
+    advice: Option<Advice>,
+    advice_used: Option<Instant>,
 }
 
 /// How long the footer says what was copied.
@@ -300,6 +334,11 @@ impl App {
             input_at: (0, 0, 0),
             input_drag: false,
             input_click: None,
+            enhancing: None,
+            enhanced: None,
+            enhance_requests: 0,
+            advice: None,
+            advice_used: None,
             ops,
             cells: Vec::new(),
             view: TranscriptView::default(),
@@ -489,16 +528,207 @@ impl App {
                 }
             }
         }
+        self.drop_stale_enhancing();
         self.dirty = true;
     }
 
     /// The footer says why nothing was pasted.
     fn not_pasted(&mut self, why: &str) {
-        self.copied = Some((
-            format!("not pasted: {why}"),
-            true,
-            Instant::now() + COPIED_SHOWN,
-        ));
+        self.footer_says(format!("not pasted: {why}"), true);
+    }
+
+    /// The footer says `what` for a few seconds, in red when it `failed`.
+    fn footer_says(&mut self, what: String, failed: bool) {
+        self.copied = Some((what, failed, Instant::now() + COPIED_SHOWN));
+    }
+
+    /// Alt+E: asks the engine to rewrite the draft so it says what the user
+    /// means. At a rewrite not edited since, it brings the user's own text
+    /// back instead. Only between turns: the rewrite reads the whole chat,
+    /// the answer being written included.
+    fn enhance(&mut self) {
+        if self.enhancing.is_some() || self.closing {
+            return;
+        }
+        let draft = self.composer.text().to_string();
+        if let Some(last) = self.enhanced.take_if(|last| last.rewrite == draft) {
+            self.composer.replace(&last.draft, last.images);
+            self.footer_says("your own text is back".into(), false);
+            return;
+        }
+        let refused = if self.composer.shell().is_some() {
+            Some("a shell command stays as you typed it")
+        } else if draft.trim().is_empty() {
+            Some("type a message first, then Alt+E")
+        } else if draft.trim_start().starts_with('/') {
+            Some("a command stays as you typed it")
+        } else if self.turn.is_some() || !self.queued.is_empty() || self.commands > 0 {
+            Some("Alt+E works once the turn has ended")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            self.footer_says(why.into(), true);
+            return;
+        }
+        self.ask_enhance(draft, false);
+    }
+
+    /// Alt+R: asks the engine to think the draft over, or what to ask next
+    /// when there is none. At the draft last thought over, its second look
+    /// opens again instead.
+    fn rethink(&mut self) {
+        if self.enhancing.is_some() || self.closing {
+            return;
+        }
+        let draft = self.composer.text().to_string();
+        let refused = if self.composer.shell().is_some() {
+            Some("a shell command gets no second look")
+        } else if draft.trim_start().starts_with('/') {
+            Some("a command gets no second look")
+        } else if self.turn.is_some() || !self.queued.is_empty() || self.commands > 0 {
+            Some("Alt+R works once the turn has ended")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            self.footer_says(why.into(), true);
+            return;
+        }
+        if let Some(advice) = self.advice.as_mut().filter(|a| a.draft == draft) {
+            advice.reopen();
+            return;
+        }
+        self.advice = None;
+        self.ask_enhance(draft, true);
+    }
+
+    fn ask_enhance(&mut self, draft: String, rethink: bool) {
+        self.enhance_requests += 1;
+        let request_id = self.enhance_requests;
+        let _ = self.ops.send(Op::EnhancePrompt {
+            request_id,
+            text: draft.clone(),
+            rethink,
+        });
+        self.enhancing = Some(Enhancing {
+            request_id,
+            rethink,
+            looked: None,
+            draft,
+            started: Instant::now(),
+        });
+    }
+
+    /// A key for the open second look; `false` leaves it to the rest.
+    fn advice_key(&mut self, key: KeyEvent, now: Instant) -> bool {
+        let Some(advice) = self.advice.as_mut().filter(|a| a.open) else {
+            return false;
+        };
+        if self.questions.front().is_some() || !self.composer.popup().is_empty() {
+            return false;
+        }
+        advice.see(self.composer.text());
+        match key.code {
+            KeyCode::Esc => advice.close(),
+            KeyCode::Char('c') if key.modifiers == KeyModifiers::CONTROL => advice.close(),
+            KeyCode::Up | KeyCode::Down if key.modifiers.is_empty() => {
+                return advice.choose(key.code == KeyCode::Up);
+            }
+            KeyCode::Enter if key.modifiers.is_empty() => {
+                let Some(text) = advice.pick(now).map(str::to_string) else {
+                    return false;
+                };
+                advice.close();
+                self.use_advice(text, now);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Puts an option in the input box, for the user to read and send. The
+    /// draft's images stay with it, unless it needs none.
+    fn use_advice(&mut self, text: String, now: Instant) {
+        let (draft, images) = (self.composer.text().to_string(), self.composer.images());
+        self.advice_used = Some(now);
+        if text == draft {
+            return;
+        }
+        if Composer::imageless(&text) {
+            self.composer.replace(&text, Vec::new());
+        } else if !self.composer.rewrite(&text) {
+            self.footer_says("it lost an image: your text is kept".into(), true);
+            return;
+        }
+        self.enhanced = Some(Enhanced {
+            draft,
+            images,
+            rewrite: text,
+        });
+    }
+
+    /// What is sent ends the rewrite or second look at it.
+    fn end_enhance(&mut self) {
+        self.stop_enhancing();
+        self.enhanced = None;
+        self.advice = None;
+    }
+
+    fn stop_enhancing(&mut self) {
+        if let Some(asked) = self.enhancing.take() {
+            let _ = self.ops.send(Op::CancelEnhance {
+                request_id: asked.request_id,
+            });
+        }
+    }
+
+    /// Stops the rewrite of a draft that was edited or sent since: what the
+    /// user types is never replaced. A second look goes on, as it replaces
+    /// nothing; once the draft it was for is edited, Enter sends the draft.
+    fn drop_stale_enhancing(&mut self) {
+        if self
+            .enhancing
+            .as_ref()
+            .is_some_and(|asked| !asked.rethink && asked.draft != self.composer.text())
+        {
+            self.stop_enhancing();
+        }
+    }
+
+    /// The rewrite came, or why there is none.
+    fn prompt_enhanced(&mut self, e: PromptEnhancedEvent) {
+        self.drop_stale_enhancing();
+        let Some(asked) = self
+            .enhancing
+            .take_if(|asked| asked.request_id == e.request_id)
+        else {
+            return;
+        };
+        match e.outcome {
+            EnhanceOutcome::Enhanced { text } if text == asked.draft.trim() => {
+                self.footer_says("clear already: your text is unchanged".into(), false);
+            }
+            EnhanceOutcome::Advice { verdict, options } => {
+                self.advice = Some(Advice::new(asked.draft, verdict, options));
+            }
+            EnhanceOutcome::Enhanced { text } => {
+                let images = self.composer.images();
+                if self.composer.rewrite(&text) {
+                    self.enhanced = Some(Enhanced {
+                        draft: asked.draft,
+                        images,
+                        rewrite: text,
+                    });
+                } else {
+                    self.footer_says("the rewrite lost an image: your text is kept".into(), true);
+                }
+            }
+            EnhanceOutcome::Failed { message } => {
+                self.push(Cell::lines(vec![Line::from(message.yellow())]));
+            }
+            _ => {}
+        }
     }
 
     /// Why an image cannot attach now, if it cannot (kb d191): only the
@@ -598,7 +828,7 @@ impl App {
         if self.dirty || self.art_moved.is_some() {
             return Some(self.limiter.deadline(now));
         }
-        let animating = self.turn.is_some() || self.closing;
+        let animating = self.turn.is_some() || self.closing || self.enhancing.is_some();
         let next = if animating {
             Some(self.last_frame.map_or(now, |t| t + SPINNER_FRAME))
         } else {
@@ -798,6 +1028,7 @@ impl App {
                 }
             }
             EventMsg::HistoryRewritten(e) => {
+                self.advice = None;
                 self.picking = None;
                 self.sent = false;
                 self.cells.clear();
@@ -827,6 +1058,14 @@ impl App {
                 self.push(compacted_cell(&e));
             }
             EventMsg::InputPrefill(e) => self.composer.set_draft(&e.text, e.images),
+            EventMsg::PromptEnhanced(e) => self.prompt_enhanced(e),
+            EventMsg::EnhanceProgress(e) => {
+                if let Some(asked) = &mut self.enhancing
+                    && asked.request_id == e.request_id
+                {
+                    asked.looked = Some(e.looked);
+                }
+            }
             EventMsg::ShutdownComplete => self.stopped = true,
             _ => {}
         }
@@ -838,9 +1077,10 @@ impl App {
         B: Backend<Error = io::Error> + Write,
     {
         self.dirty = true;
+        let mut flow = None;
         match input {
             Input::Key(key) if key.kind != KeyEventKind::Release => {
-                return self.key(key, Instant::now());
+                flow = self.key(key, Instant::now());
             }
             // A release ends Ctrl+V's repeat window, as any other key.
             Input::Key(_) => self.paste_until = None,
@@ -853,7 +1093,8 @@ impl App {
                 self.close();
             }
         }
-        None
+        self.drop_stale_enhancing();
+        flow
     }
 
     /// The mouse (kb d150): the wheel scrolls; the left button selects in
@@ -1028,6 +1269,28 @@ impl App {
             self.pick_key(key);
             return None;
         }
+        // Esc and Ctrl-C stop the draft's rewrite first, and keep the draft.
+        if self.enhancing.is_some()
+            && self.questions.front().is_none()
+            && (key.code == KeyCode::Esc || is_ctrl(key, 'c'))
+        {
+            self.stop_enhancing();
+            return None;
+        }
+        // An Enter right behind the one that picked an option would send it
+        // unread.
+        if key.code == KeyCode::Enter
+            && self
+                .advice_used
+                .take()
+                .is_some_and(|used| now < used + GUARD)
+        {
+            self.advice_used = Some(now);
+            return None;
+        }
+        if self.advice_key(key, now) {
+            return None;
+        }
         // A secret in front takes every key, Esc and Ctrl-C included.
         let secret_front = self
             .questions
@@ -1113,6 +1376,8 @@ impl App {
             }
             KeyCode::Char('z') if ctrl => return Some(Flow::Suspend),
             KeyCode::Char('l') if ctrl => self.repaint = true,
+            KeyCode::Char('e') if key.modifiers == KeyModifiers::ALT => self.enhance(),
+            KeyCode::Char('r') if key.modifiers == KeyModifiers::ALT => self.rethink(),
             KeyCode::Char('t') if ctrl => {
                 self.expanded = !self.expanded;
                 self.view.set_expanded(self.expanded);
@@ -1158,6 +1423,7 @@ impl App {
             self.queued.push_back((text.clone(), images.clone()));
             Op::UserTurn { text, images }
         };
+        self.end_enhance();
         let _ = self.ops.send(op);
         self.sent = true;
         self.view.end();
@@ -1173,6 +1439,7 @@ impl App {
         }
         self.queued
             .push_back((format!("{}{command}", shell.bang()), Vec::new()));
+        self.end_enhance();
         let _ = self.ops.send(Op::Shell {
             command,
             model_sees: shell == Shell::Shared,
@@ -1521,9 +1788,18 @@ impl App {
             input_cursor.y = u16::try_from(at - start).unwrap_or(0);
         }
         let fixed = input_rows.len() + 1;
-        let (question, whole) =
+        let (mut question, whole) =
             self.questions
                 .rows(usize::from(size.width), room.saturating_sub(fixed), now);
+        // The second look stands where a question would, and behind one.
+        let looking = self.questions.front().is_none() && self.picking.is_none();
+        if let Some(advice) = self.advice.as_mut().filter(|a| a.open) {
+            advice.see(self.composer.text());
+            if looking {
+                question = advice.rows(usize::from(size.width), room.saturating_sub(fixed));
+            }
+            advice.drawn(now, looking);
+        }
         let mut tail = self.queued_lines(usize::from(width));
         tail.extend(self.popup_lines(usize::from(width)));
         // The rows furthest from the input give way first.
@@ -1665,7 +1941,6 @@ impl App {
             return lines;
         };
         let elapsed = turn.started.elapsed();
-        let frame = (elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % SPINNER.len();
         let phase = match turn.phase {
             _ if turn.shell => "running",
             None | Some(StatusPhase::Waiting) => "waiting",
@@ -1680,7 +1955,7 @@ impl App {
         }
         activity.push_str(&format!("{:.0} s · Esc stops", elapsed.as_secs_f32()));
         lines.push(Line::from(vec![
-            SPINNER[frame].magenta(),
+            spinner(elapsed).magenta(),
             " ".into(),
             activity.dim(),
         ]));
@@ -1711,11 +1986,10 @@ impl App {
             let skip = turn.answer_cell.is_some() && !ends_blank(&turn.answer[..turn.committed]);
             rows.extend(answer.into_iter().skip(usize::from(skip)));
         }
-        let elapsed = turn.started.elapsed();
-        let frame = (elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % SPINNER.len();
+        let spinner = spinner(turn.started.elapsed());
         for (card, started) in &turn.tools {
             let running = Running {
-                spinner: SPINNER[frame],
+                spinner,
                 elapsed: started.elapsed(),
             };
             rows.extend(card.rows(width, false, Some(running)));
@@ -1780,7 +2054,29 @@ impl App {
             let hint = "Esc again to edit previous message";
             return Line::from(hint.chars().take(width).collect::<String>().dim());
         }
+        let enhance = match (&self.enhancing, &self.enhanced) {
+            (Some(asked), _) if asked.rethink => {
+                let looked = asked.looked.as_deref().map_or_else(String::new, |looked| {
+                    let looked: String = looked.chars().take(LOOKED_SHOWN).collect();
+                    format!(" · {}", looked.trim_end())
+                });
+                Some(format!(
+                    "{} thinking it over, {}s{looked} (Esc stops)",
+                    spinner(asked.started.elapsed()),
+                    asked.started.elapsed().as_secs()
+                ))
+            }
+            (Some(asked), _) => Some(format!(
+                "{} rewriting your text (Esc stops)",
+                spinner(asked.started.elapsed())
+            )),
+            (None, Some(last)) if last.rewrite == self.composer.text() => {
+                Some("rewritten: read it, then Enter. Alt+E: back to yours".into())
+            }
+            _ => None,
+        };
         let counts = Counts {
+            enhance: enhance.as_deref(),
             questions: self.questions.waiting(),
             queued: if self.turn.is_some() {
                 self.queued.len()
@@ -1824,6 +2120,11 @@ impl App {
         self.tab_shown = Some(title);
         Ok(())
     }
+}
+
+/// The spinner's frame `elapsed` after it began.
+fn spinner(elapsed: Duration) -> &'static str {
+    SPINNER[(elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % SPINNER.len()]
 }
 
 /// Whether `text` ends with a blank line: where the answer's next block

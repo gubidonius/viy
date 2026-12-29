@@ -212,7 +212,7 @@ pub fn clean_title(text: &str) -> Option<String> {
 }
 
 /// `text` without its `<think>` blocks; one never closed runs to the end.
-fn without_think(text: &str) -> String {
+pub(crate) fn without_think(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("<think>") {

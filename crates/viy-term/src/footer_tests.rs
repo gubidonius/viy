@@ -249,6 +249,7 @@ fn narrow_drops_the_least_important_first() {
     let mut s = full(now);
     s.title = Some("Pod costs".into());
     let counts = Counts {
+        enhance: None,
         questions: 2,
         queued: 1,
         rows_below: 21,

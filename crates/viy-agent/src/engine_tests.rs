@@ -101,6 +101,38 @@ impl Turns for StandIn {
         })
     }
 
+    /// The draft in capitals; "hang" never ends.
+    fn enhance(
+        self: Arc<Self>,
+        _ctx: TurnContext,
+        draft: String,
+    ) -> BoxFuture<'static, Result<String, String>> {
+        Box::pin(async move {
+            if draft.contains("hang") {
+                std::future::pending::<()>().await;
+            }
+            Ok(draft.to_uppercase())
+        })
+    }
+
+    /// The draft as the verdict, and one option.
+    fn rethink(
+        self: Arc<Self>,
+        _ctx: TurnContext,
+        request_id: u64,
+        draft: String,
+    ) -> BoxFuture<'static, Result<Advice, String>> {
+        Box::pin(async move {
+            if draft.contains("hang") {
+                std::future::pending::<()>().await;
+            }
+            Ok(Advice {
+                verdict: format!("{request_id}: {draft}"),
+                options: Vec::new(),
+            })
+        })
+    }
+
     /// Says what it ran and who sees it; "hang" never ends.
     fn shell(
         self: Arc<Self>,
@@ -1367,4 +1399,120 @@ async fn ctrl_c_ends_a_shell_command_as_interrupted() {
         })
         .unwrap();
     until(&mut engine, turn_done(&next)).await;
+}
+
+fn enhance_op(request_id: u64, text: &str) -> Op {
+    Op::EnhancePrompt {
+        request_id,
+        text: text.into(),
+        rethink: false,
+    }
+}
+
+fn enhanced(request_id: u64, outcome: EnhanceOutcome) -> EventMsg {
+    EventMsg::PromptEnhanced(PromptEnhancedEvent {
+        request_id,
+        outcome,
+    })
+}
+
+/// A draft's rewrite is no turn: one event, naming its request.
+#[tokio::test]
+async fn a_rewrite_answers_with_one_event() {
+    let mut engine = engine();
+    engine.submit(enhance_op(7, "fix it")).unwrap();
+    assert_eq!(
+        engine.next_event().await.unwrap().msg,
+        enhanced(
+            7,
+            EnhanceOutcome::Enhanced {
+                text: "FIX IT".into()
+            }
+        )
+    );
+}
+
+/// The draft sent while its rewrite runs: the turn does not wait for it,
+/// and cancelling a rewrite that is gone stops nothing else.
+#[tokio::test]
+async fn cancelling_a_rewrite_stops_it_alone() {
+    let mut engine = engine();
+    engine.submit(enhance_op(1, "hang")).unwrap();
+    engine.submit(enhance_op(2, "queued")).unwrap();
+    let turn = engine
+        .submit(Op::UserTurn {
+            text: "fix it".into(),
+            images: Vec::new(),
+        })
+        .unwrap();
+    engine.submit(Op::CancelEnhance { request_id: 2 }).unwrap();
+    engine.submit(Op::CancelEnhance { request_id: 1 }).unwrap();
+    engine.submit(Op::CancelEnhance { request_id: 1 }).unwrap();
+    let events = msgs(&until(&mut engine, turn_done(&turn)).await);
+    assert_eq!(events[0], enhanced(1, EnhanceOutcome::Cancelled));
+    assert!(matches!(events[1], EventMsg::TurnStarted(_)), "{events:?}");
+    assert!(matches!(events.last(), Some(EventMsg::TurnComplete(_))));
+}
+
+/// Where a turn would be refused, so is a rewrite, in the same words.
+#[tokio::test]
+async fn a_rewrite_is_admitted_as_a_turn() {
+    struct NoPod;
+    impl Turns for NoPod {
+        fn turn(
+            self: Arc<Self>,
+            ctx: TurnContext,
+            text: String,
+            images: Vec<String>,
+        ) -> BoxFuture<'static, TurnOutcome> {
+            Arc::new(StandIn).turn(ctx, text, images)
+        }
+
+        fn command(self: Arc<Self>, ctx: TurnContext, text: String) -> BoxFuture<'static, ()> {
+            Arc::new(StandIn).command(ctx, text)
+        }
+
+        fn admit(self: Arc<Self>, _ctx: TurnContext) -> BoxFuture<'static, Result<(), String>> {
+            Box::pin(async { Err("not sent: no pod is running".into()) })
+        }
+    }
+    let mut engine = Engine::spawn(Arc::new(NoPod));
+    engine.submit(enhance_op(1, "fix it")).unwrap();
+    assert_eq!(
+        engine.next_event().await.unwrap().msg,
+        enhanced(
+            1,
+            EnhanceOutcome::Failed {
+                message: "not enhanced: no pod is running".into()
+            }
+        )
+    );
+}
+
+/// A second look is asked for, answered and stopped as a rewrite is.
+#[tokio::test]
+async fn a_second_look_answers_with_advice_and_can_be_stopped() {
+    let look = |request_id, text: &str| Op::EnhancePrompt {
+        request_id,
+        text: text.into(),
+        rethink: true,
+    };
+    let mut engine = engine();
+    engine.submit(look(1, "hang")).unwrap();
+    engine.submit(Op::CancelEnhance { request_id: 1 }).unwrap();
+    engine.submit(look(2, "add redis")).unwrap();
+    assert_eq!(
+        engine.next_event().await.unwrap().msg,
+        enhanced(1, EnhanceOutcome::Cancelled)
+    );
+    assert_eq!(
+        engine.next_event().await.unwrap().msg,
+        enhanced(
+            2,
+            EnhanceOutcome::Advice {
+                verdict: "2: add redis".into(),
+                options: Vec::new(),
+            }
+        )
+    );
 }

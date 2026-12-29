@@ -244,6 +244,34 @@ impl Composer {
         self.splice(0..0, "", text, images, "");
     }
 
+    /// Puts `text`, a rewrite of what the box holds, in its place with the
+    /// same images; `false`, and nothing changed, when `text` does not have
+    /// their placeholders as they stand.
+    pub fn rewrite(&mut self, text: &str) -> bool {
+        let labels = |text: &str| -> Vec<String> {
+            labels_in(text)
+                .into_iter()
+                .map(|range| text[range].to_string())
+                .collect()
+        };
+        if labels(text) != labels(self.text()) {
+            return false;
+        }
+        self.replace(text, self.images());
+        true
+    }
+
+    /// Puts another text in place of all the box holds, with its `images`.
+    pub fn replace(&mut self, text: &str, images: Vec<ImageInput>) {
+        self.burst.clear();
+        self.set_draft(text, images);
+    }
+
+    /// Whether `text` has no `[Image #N]` in it.
+    pub fn imageless(text: &str) -> bool {
+        labels_in(text).is_empty()
+    }
+
     /// Writes `before`, `text` and `after` in place of `range` (which holds
     /// no image), `text`'s `[Image #N]` placeholders standing for `images`
     /// in order; images it has no placeholder for get one after it. The

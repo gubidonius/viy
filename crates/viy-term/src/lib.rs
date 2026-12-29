@@ -4,6 +4,7 @@
 //! questions, the footer, the terminal-escape sanitizer and the tab title;
 //! plus the plain renderer for pipes and `viy exec` (ROADMAP phase 3).
 
+pub mod advice;
 pub mod app;
 pub mod cells;
 pub mod clipboard;
